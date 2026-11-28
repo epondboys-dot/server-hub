@@ -120,6 +120,26 @@ if [ -f "$SRC/../jarvis-retro/retro-test" ] && [ -d "$AGENT_HOME/projects/retro-
   install -m 755 -o "$AGENT_USER" -g staff "$SRC/../jarvis-retro/retro-test" "$AGENT_HOME/bin/retro-test" && echo "    retro-test (with time limits)"
 fi
 
+say "4e. Push guard in every project copy: only jarvis/T<n> branches, never main (root-owned)"
+for g in "$AGENT_HOME"/projects/*/.git; do
+  [ -d "$g" ] || continue
+  install -d -o root -g wheel -m 755 "$g/hooks"
+  cat > "$g/hooks/pre-push" <<'HK'
+#!/bin/sh
+# Jarvis may only push his own task branches (jarvis/T<n>); main and everything else is the owner's.
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in refs/heads/jarvis/T[0-9]*) ;; *) echo "Refused: Jarvis only pushes jarvis/T<n> branches (tried $remote_ref)." >&2; exit 1 ;; esac
+  [ "$local_sha" = 0000000000000000000000000000000000000000 ] && { echo "Refused: Jarvis never deletes remote branches." >&2; exit 1; }
+done
+exit 0
+HK
+  chown root:wheel "$g/hooks/pre-push"; chmod 755 "$g/hooks/pre-push"
+  echo "    $(basename "$(dirname "$g")")"
+done
+if ! grep -q '^JARVIS_PUSH_TOKEN=' "$ENV_FILE"; then
+  printf '\n# push T<n>: fine-grained GitHub token, Contents read/write on the project repos (see README "Push tokens")\nJARVIS_PUSH_TOKEN=\n' >> "$ENV_FILE"
+fi
+
 say "4c. Self-updates (com.pondboys.hub-update, root): Jarvis asks for them when idle; nightly fallback 04:20"
 LIB=/usr/local/libexec/pondboys; mkdir -p "$LIB" /usr/local/var/pondboys
 if [ -f "$SRC/../jarvis-update/hub-update.sh" ]; then

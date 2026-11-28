@@ -80,3 +80,16 @@ One-time setup:
 3. Rerun `sudo bash ~/jarvis-bot/install.sh`.
 
 Tasks use your Claude plan's usage limits. One task runs at a time; planning times out after 10 minutes, approved work after 30.
+
+## Push tokens (`push T<n>`)
+
+Agents never push. When a task on Jarvis is done, the owner sends `push T<n>` (or just "push" for the latest one) and
+Jarvis sends branch `jarvis/T<n>` to GitHub with a review link; merging stays on GitHub. Two locks keep main safe:
+the bot only ever pushes `refs/heads/jarvis/T<n>`, and a root-owned `pre-push` hook in every project copy refuses
+anything else (installed by install.sh step 4e). A node_modules link committed by mistake is removed before pushing.
+
+One-time setup: GitHub > Settings > Developer settings > Fine-grained tokens > Generate new token. Name "Jarvis push",
+resource owner epondboys-dot, repositories: ai-daytrading-bot, retro-game-platform, the-crease, x3-discord-admin-ai,
+server-hub; permission Contents: Read and write. Then on Jarvis: `sudo nano /Users/jarvis/.jarvis-bot.env`, paste it
+after `JARVIS_PUSH_TOKEN=`, save, and `sudo launchctl kickstart -k system/com.pondboys.jarvis-bot`.
+Bridges uses its own deploy key and pushes automatically; Sixes and Crease push from the PA PC (`push sixes`).

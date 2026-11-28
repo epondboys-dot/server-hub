@@ -494,7 +494,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       return reply([
         `**${t.id} done** (${t.repo}, ${NAMES[t.doneBy] || ''}, branch \`${branch}\`)`, t.summary, '',
         '```', log, stat.split('\n').slice(-12).join('\n'), '```',
-        'Review and push it yourself from a PC:',
+        `Send \`push ${t.id}\` to put it on GitHub as branch \`${branch}\` for review (never main), or review and push it yourself from a PC:`,
         '```', `git fetch epondboys@10.10.10.240:/Users/jarvis/work/${t.id} ${branch}:${branch}`, `git log -p ${t.base.slice(0, 7)}..${branch}`, `git push origin ${branch}`, '```',
         `Or \`discard ${t.id}\` to throw it away.`,
       ].join('\n'));
@@ -510,6 +510,40 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (!running || running.id !== id) return reply(`${id || 'That task'} is not running.`);
     running.child.kill('SIGTERM');
     return reply(`Stopping ${id}.`);
+  }
+
+  // `push T26` (owner, Nov 28): send a finished task's branch jarvis/T<n> to GitHub for review. Never main: this code
+  // only pushes refs/heads/jarvis/T<n>, and a root-owned pre-push hook in each clone refuses anything else.
+  // Uses JARVIS_PUSH_TOKEN (fine-grained, Contents read/write) only for this push; agents never see it.
+  if (v === 'push' && /^T\d+$/i.test(String(rest[0] || ''))) {
+    const t = state.tasks[String(rest[0]).toUpperCase()];
+    if (!t) return reply('No such task. Send `tasks` to see them.');
+    if (machineFor(t.repo, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
+    if (t.status !== 'done') return reply(`${t.id} is ${t.status}; only a finished task can be pushed.`);
+    const token = (cfg.JARVIS_PUSH_TOKEN || '').trim();
+    if (!token) return reply('Pushing needs a GitHub token with write access for Jarvis (one-time setup): see `jarvis-bot/README.md`, "Push tokens". Until then: review and push it from a PC.');
+    const src = path.join(PROJECTS_DIR, t.repo), wt = path.join(WORK_DIR, t.id), branch = `jarvis/${t.id}`;
+    if (!/^jarvis\/T\d+$/.test(branch)) return reply('Refusing: not a Jarvis task branch.');
+    const dir = fs.existsSync(wt) ? wt : src;
+    try {
+      // Never ship a node_modules link (T11 committed one by accident): drop it from the branch first.
+      if (git(dir, ['ls-tree', '--name-only', branch, '--', 'node_modules'])) {
+        if (dir !== wt) return reply(`${t.id}'s branch contains a node_modules link and its copy is gone; \`retry ${t.id}\` to redo it cleanly.`);
+        git(wt, ['rm', '-q', '--cached', 'node_modules']);
+        git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', 'Remove accidental node_modules link']);
+      }
+      const commits = git(dir, ['rev-list', '--count', `${t.base}..${branch}`]);
+      if (commits === '0') return reply(`${t.id} has no changes to push.`);
+      const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
+      execFileSync('git', ['-C', dir, '-c', `http.https://github.com/.extraheader=Authorization: Basic ${auth}`, '-c', 'credential.helper=',
+        'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      t.pushed = new Date().toISOString(); save();
+      const url = remoteWebUrl(src);
+      return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\n${url ? `Review and merge: ${url}/compare/main...${branch}?expand=1` : ''}`);
+    } catch (e) {
+      const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token, '***').slice(0, 300);
+      return reply(`Couldn't push ${t.id}: ${msg}`);
+    }
   }
 
   if (v === 'discard') {
@@ -631,6 +665,11 @@ async function converse(text, author, cfg, reply, ctx = {}) {
       return true;
     }
   }
+  if (/^(push|push it|push that|push to github|send it to github)[.! ]*$/i.test(t0)) {
+    const t = latestTask(channel, ['done'], 3 * 24 * 3600 * 1000);
+    if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
+    await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
+  }
   if (STOP_RE.test(t0) && busy()) {
     if (running) { running.child.kill('SIGTERM'); await reply(`Stopping ${running.id}.`); }
     else await reply(`${busy()} is between steps; send \`tasks\` to see it.`);
@@ -750,4 +789,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 module.exports = { loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
-  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^(plan|approve|retry|details|cancel|discard|tasks|agents)\b|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents)\b|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
