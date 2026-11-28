@@ -155,7 +155,18 @@ if (-not $prompt.Trim()) { Fail 'No prompt on stdin' }
 if (-not $env:APPDATA) { $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming' }
 $NpmDir = Join-Path $env:APPDATA 'npm'
 if ((Test-Path $NpmDir) -and ($env:Path -notlike "*$NpmDir*")) { $env:Path = "$NpmDir;$env:Path" }
+foreach ($d in @('C:\Program Files\nodejs', (Join-Path $env:USERPROFILE 'AppData\Local\Programs\nodejs'))) { if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path = "$env:Path;$d" } }
 $agentCmd = Get-Command "$agent.cmd" -ErrorAction SilentlyContinue
+if (-not $agentCmd) {
+  foreach ($c in @((Join-Path $NpmDir "$agent.cmd"), "C:\Users\$env:USERNAME\AppData\Roaming\npm\$agent.cmd")) {
+    try { $item = Get-Item -LiteralPath $c -ErrorAction Stop; $agentCmd = Get-Command $item.FullName -ErrorAction Stop; break }
+    catch { Note "look for ${c}: $($_.Exception.GetType().Name): $($_.Exception.Message)" }
+  }
+}
+if (-not $agentCmd) {
+  try { $null = Get-ChildItem -LiteralPath $NpmDir -ErrorAction Stop | Select-Object -First 1; Note "npm folder readable" } catch { Note "npm folder: $($_.Exception.Message)" }
+  Note "whoami: $(whoami); groups admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')); PATH has npm: $($env:Path -like "*$NpmDir*")"
+}
 Note "agent start $id ${agent}: prompt $($prompt.Length) chars; user $env:USERNAME; APPDATA '$env:APPDATA'; found '$(if ($agentCmd) { $agentCmd.Source } else { 'NOT FOUND' })'; repo $(Test-Path $repo)"
 if (-not $agentCmd) { Fail "$agent.cmd not found for this session (APPDATA '$env:APPDATA')" 3 }
 trap { Note "ERROR in $id at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; [Console]::Error.WriteLine("Worker error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"); exit 3 }
