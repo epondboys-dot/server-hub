@@ -740,9 +740,30 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (t.repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app). I only push its branches.');
     if (t.merged) return reply(`${t.id} is already merged.`);
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`;
+    // Commits on the task's local branch (its own copy, else the main clone, like `push`); null when unknown.
+    const localCommits = () => {
+      if (!t.base) return null;
+      const wt = path.join(WORK_DIR, t.id), src = path.join(PROJECTS_DIR, t.repo);
+      for (const dir of [wt, src]) {
+        if (!fs.existsSync(dir)) continue;
+        try { return Number(git(dir, ['rev-list', '--count', `${t.base}..refs/heads/${branch}`])); } catch {}
+      }
+      return null;
+    };
+    // GitHub 404 on the branch: no commits, never pushed, or (rarely) a wrong repo name or token without access.
+    const nothingToMerge = () => {
+      const n = localCommits();
+      if (n === 0) return `${t.id} has nothing to merge (no changes were made).`;
+      return `Nothing to merge yet: ${t.id}'s branch isn't on GitHub.` +
+        (n ? ` Send \`push ${t.id}\` first, then \`merge ${t.id}\`.` : '') +
+        ` If you did push it, check the repo name (${slug}) and the GitHub token.`;
+    };
+    if (localCommits() === 0) return reply(`${t.id} has nothing to merge (no changes were made).`);
     try {
       if (!confirming) {
-        const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`);
+        let cmp;
+        try { cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`); }
+        catch (e) { if (/GitHub 404/.test(e.message)) return reply(nothingToMerge()); throw e; }
         if (!cmp.ahead_by) return reply(`${t.id}'s branch has nothing that isn't already on main.`);
         pendingMerge.set(t.id, { at: Date.now() });
         const files = (cmp.files || []).map(f => f.filename);
@@ -766,7 +787,11 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       }
       t.merged = new Date().toISOString(); if (pr) t.pr = pr.number; save();
       return reply(`Merged **${t.id}** into main (${pr ? `PR #${pr.number}, ` : 'direct merge, '}${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
-    } catch (e) { return reply(`Couldn't merge ${t.id}: ${e.message}`); }
+    } catch (e) {
+      // e.g. the branch was deleted on GitHub between `merge` and `confirm merge`.
+      if (/GitHub 404/.test(e.message)) return reply(nothingToMerge());
+      return reply(`Couldn't merge ${t.id}: ${e.message}`);
+    }
   }
 
   // `think <question>` (owner, Nov 28): talk something through with the strongest Claude model. It can read every
