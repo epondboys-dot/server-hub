@@ -318,7 +318,14 @@ function resolveProject(word) {
   return fs.existsSync(path.join(dir, '.git')) ? { repo, dir } : null;
 }
 
-function short(s, n = 80) { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function short(s, n = 80) {
+  s = String(s).replace(/\s+/g, ' ').trim();
+  if (s.length <= n) return s;
+  let cut = s.slice(0, n - 1);
+  if ((cut.match(/`/g) || []).length % 2) cut = cut.replace(/`[^`]*$/, '').trimEnd(); // don't leave a code span open
+  cut = cut.replace(/\*\*[^*]*$/, m => (cut.match(/\*\*/g) || []).length % 2 ? '' : m).trimEnd(); // nor bold
+  return cut + '…';
+}
 
 const PROJECT_LIST = 'trading|retro|crease|x3|sixes|bridges|hub';
 const USAGE = [
@@ -780,8 +787,10 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     'intent "undo": the owner wants an earlier task undone or thrown away ("undo that", "scrap T30", "revert the crease change"). Put its id in "task".',
     'same_as: when the owner says "do the same for/on <project>" or "that again for <project>", the id of the task being repeated; its request is reused on the new project.',
     'then: further steps in the SAME message, in order, each {"intent","action","project","request","task"} (e.g. "check the desk, then plan what\'s next on retro" = action desk_report, then work retro). Empty list if one step.',
+    'order_matters: true only if the owner made the order explicit ("then", "after that", "first ... then", "once that\'s done") or a later step depends on an earlier one; false for a plain list of separate things.',
+    'urgent: true on a step the owner flags as most important / first / asap / urgent.',
     'clarify: ONLY if the message could reasonably mean clearly different things that lead to different actions (not just a missing project, which is asked separately), one short question to ask the owner; otherwise "".',
-    'Answer JSON only: {"intent":"action|work|look|task|undo|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","then":[],"clarify":""}',
+    'Answer JSON only: {"intent":"action|work|look|task|undo|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","urgent":false,"then":[],"order_matters":false,"clarify":""}',
   ].join('\n');
   const learned = loadPhrases().slice(-40).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
@@ -799,11 +808,12 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
   const step = (o, fallback) => {
     const intent = ['action', 'work', 'look', 'task', 'undo', 'chat'].includes(o.intent) ? o.intent : 'chat';
     return { intent: intent === 'action' && !actions[o.action] ? 'chat' : intent, action: actions[o.action] ? o.action : null,
-      project: PROJECTS[o.project] ? o.project : null, task: tid(o.task), sameAs: tid(o.same_as), request: String(o.request || fallback || '').trim() || fallback };
+      project: PROJECTS[o.project] ? o.project : null, task: tid(o.task), sameAs: tid(o.same_as), urgent: o.urgent === true, request: String(o.request || fallback || '').trim() || fallback };
   };
   const main = step(j, text);
   return { ...main, revise: j.revise === true, corrects: j.corrects_previous === true,
     then: (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')).filter(x => x.intent !== 'chat'),
+    orderMatters: j.order_matters === true,
     clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '' };
 }
 
@@ -896,8 +906,20 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     return true;
   }
   if (c.intent === 'chat' && !(c.then || []).length) return false;
-  if (c.intent !== 'chat') await runStep(c, repo, true);
-  for (const st of c.then || []) await runStep(st, PROJECTS[st.project] || null, false);
+  let steps = [...(c.intent !== 'chat' ? [{ ...c, repo, first: true }] : []), ...(c.then || []).map(st => ({ ...st, repo: PROJECTS[st.project] || null }))];
+  if (steps.length > 1) {
+    // Several things in one message: quick things first (instant reports, questions about earlier tasks), then research,
+    // then plans, unless the owner set the order. Anything marked urgent goes to the front. Agent jobs run one at a
+    // time, so putting the slow ones last means the quick answers never wait minutes behind them.
+    const RANK = { action: 0, task: 0, undo: 0, look: 1, work: 2 };
+    if (!c.orderMatters) steps = steps.map((st, i) => ({ st, i })).sort((a, b) => ((a.st.urgent ? -1 : RANK[a.st.intent]) - (b.st.urgent ? -1 : RANK[b.st.intent])) || a.i - b.i).map(x => x.st);
+    const what = st => st.intent === 'action' ? (actions[st.action].label || st.action)
+      : st.intent === 'task' ? `how ${st.task || 'that task'} went` : st.intent === 'undo' ? `undo ${st.task || 'that'}`
+      : `${st.intent === 'look' ? 'look into' : 'plan'} ${st.repo ? NAME_OF[st.repo] : '(which project?)'}: ${short(st.request, 60)}`;
+    await reply(`Got ${steps.length} things${c.orderMatters ? ', in the order you gave' : ''}:\n${steps.map((st, i) => `${i + 1}. ${st.urgent ? '**(urgent)** ' : ''}${what(st)}`).join('\n')}` +
+      `${!c.orderMatters ? '\nQuick ones first; agent work runs one at a time.' : ''}`);
+  }
+  for (const st of steps) await runStep(st, st.repo, !!st.first);
   return true;
 
   // One understood step: an instant action, a question about an earlier task, an undo, or agent work/look.
