@@ -753,12 +753,19 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge ${t.id}\` first so you can see what it changes.`);
       pendingMerge.delete(t.id);
       const owner = slug.split('/')[0];
-      const open = await gh(cfg, 'GET', `${slug}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
-      const pr = open[0] || await gh(cfg, 'POST', `${slug}/pulls`, { title: `${t.id}: ${short(t.request, 70)}`, head: branch, base: 'main',
-        body: `Jarvis task ${t.id}.\n\nRequest: ${t.request}\n\n${t.summary ? `Result: ${short(t.summary, 1500)}` : ''}` });
-      const m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
-      t.merged = new Date().toISOString(); t.pr = pr.number; save();
-      return reply(`Merged **${t.id}** into main (PR #${pr.number}, ${String(m.sha || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
+      let pr = null, m;
+      try {
+        const open = await gh(cfg, 'GET', `${slug}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+        pr = open[0] || await gh(cfg, 'POST', `${slug}/pulls`, { title: `${t.id}: ${short(t.request, 70)}`, head: branch, base: 'main',
+          body: `Jarvis task ${t.id}.\n\nRequest: ${t.request}\n\n${t.summary ? `Result: ${short(t.summary, 1500)}` : ''}` });
+        m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
+      } catch (e) {
+        // A token with Contents write but no Pull requests permission (403): merge the branch into main directly.
+        if (!/GitHub 403/.test(e.message) || (pr && pr.number)) throw e;
+        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: branch, commit_message: `Merge ${t.id}: ${short(t.request, 60)}` });
+      }
+      t.merged = new Date().toISOString(); if (pr) t.pr = pr.number; save();
+      return reply(`Merged **${t.id}** into main (${pr ? `PR #${pr.number}, ` : 'direct merge, '}${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
     } catch (e) { return reply(`Couldn't merge ${t.id}: ${e.message}`); }
   }
 
