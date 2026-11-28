@@ -88,7 +88,7 @@ Jarvis sends branch `jarvis/T<n>` to GitHub with a review link; merging stays on
 the bot only ever pushes `refs/heads/jarvis/T<n>`, and a root-owned `pre-push` hook in every project copy refuses
 anything else (installed by install.sh step 4e). A node_modules link committed by mistake is removed before pushing.
 
-One-time setup: GitHub > Settings > Developer settings > Fine-grained tokens > Generate new token. Name "Jarvis push",
+Optional: by default Jarvis pushes with his saved GitHub login (read and write). To use a separate token instead: GitHub > Settings > Developer settings > Fine-grained tokens > Generate new token. Name "Jarvis push",
 resource owner epondboys-dot, repositories: ai-daytrading-bot, retro-game-platform, the-crease, x3-discord-admin-ai,
 server-hub; permission Contents: Read and write. Then on Jarvis: `sudo nano /Users/jarvis/.jarvis-bot.env`, paste it
 after `JARVIS_PUSH_TOKEN=`, save, and `sudo launchctl kickstart -k system/com.pondboys.jarvis-bot`.

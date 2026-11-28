@@ -521,7 +521,6 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (machineFor(t.repo, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
     if (t.status !== 'done') return reply(`${t.id} is ${t.status}; only a finished task can be pushed.`);
     const token = (cfg.JARVIS_PUSH_TOKEN || '').trim();
-    if (!token) return reply('Pushing needs a GitHub token with write access for Jarvis (one-time setup): see `jarvis-bot/README.md`, "Push tokens". Until then: review and push it from a PC.');
     const src = path.join(PROJECTS_DIR, t.repo), wt = path.join(WORK_DIR, t.id), branch = `jarvis/${t.id}`;
     if (!/^jarvis\/T\d+$/.test(branch)) return reply('Refusing: not a Jarvis task branch.');
     const dir = fs.existsSync(wt) ? wt : src;
@@ -534,14 +533,15 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       }
       const commits = git(dir, ['rev-list', '--count', `${t.base}..${branch}`]);
       if (commits === '0') return reply(`${t.id} has no changes to push.`);
-      const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
-      execFileSync('git', ['-C', dir, '-c', `http.https://github.com/.extraheader=Authorization: Basic ${auth}`, '-c', 'credential.helper=',
+      // A separate JARVIS_PUSH_TOKEN if set; otherwise Jarvis's saved GitHub login (owner, Nov 28: it has read and write).
+      const authArgs = token ? ['-c', `http.https://github.com/.extraheader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`, '-c', 'credential.helper='] : [];
+      execFileSync('git', ['-C', dir, ...authArgs,
         'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
       t.pushed = new Date().toISOString(); save();
       const url = remoteWebUrl(src);
       return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\n${url ? `Review and merge: ${url}/compare/main...${branch}?expand=1` : ''}`);
     } catch (e) {
-      const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token, '***').slice(0, 300);
+      const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token || '\u0000', '***').slice(0, 300);
       return reply(`Couldn't push ${t.id}: ${msg}`);
     }
   }
