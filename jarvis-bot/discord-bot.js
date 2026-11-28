@@ -228,6 +228,7 @@ const HELP = [
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30)',
   '- `knowledge`: what the knowledge base holds and when it last learned',
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
+  '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `updates`: version and what is new · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
@@ -284,6 +285,8 @@ function actionsFor(msg) {
     briefing: { label: 'the briefing', desc: 'the daily briefing: what needs the owner\'s attention across projects', run: cmd('briefing') },
     crease_status: { label: 'The Crease status on the PA PC', desc: 'The Crease working folder on the PA PC: branch, changes, last backup', run: cmd('crease status') },
     sixes_status: { label: 'the Sixes status on the PA PC', desc: 'the Sixes lacrosse game working folder on the PA PC: branch, changes, last backup', run: cmd('sixes status') },
+    usage: { label: 'the agent usage report', desc: 'how much the agents (Claude Code, Codex) have been used: runs, time, tokens by project and model; whether either is at its limit', run: cmd('usage') },
+    models: { label: 'the model tiers', desc: 'which AI model tier each project uses (top, mid, light)', run: cmd('models') },
     phrases: { label: 'the learned phrases', desc: 'what phrases Jarvis has learned from the owner', run: cmd('phrases') },
   };
 }

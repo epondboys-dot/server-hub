@@ -42,8 +42,14 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
+# Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
+$tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
+$ClaudeModel = @{ top = 'opus'; mid = 'sonnet'; light = 'haiku' }[$tier]
+$CodexEffort = @{ top = 'high'; mid = 'medium'; light = 'low' }[$tier]
+$script:UsageLine = $null
+$script:AgentStart = $null
 if (-not $Repos.ContainsKey($repoName)) { Fail "Unknown project '$repoName' on this machine" }
 $P = $Repos[$repoName]; $repo = $P.Path
 Note "$action $id $repoName $agent"
@@ -187,7 +193,10 @@ function RunAgent($write) {
   try {
     if ($agent -eq 'codex') {
       $outFile = Join-Path $env:TEMP "jarvis-codex-$id-$([guid]::NewGuid().ToString('N')).txt"
-      $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) -o $outFile - 2>&1
+      $script:AgentStart = Get-Date
+      $effortArgs = if ($CodexEffort) { @('-c', "model_reasoning_effort=`"$CodexEffort`"") } else { @() }
+      $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) @effortArgs -o $outFile - 2>&1
+      $script:UsageLine = '@@usage ' + (@{ ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
       $code = $LASTEXITCODE
       Note "codex $id exit $code, output file $(Test-Path $outFile)"
       $last = if (Test-Path $outFile) { Get-Content $outFile -Raw; Remove-Item $outFile -Force } else { '' }
@@ -198,11 +207,30 @@ function RunAgent($write) {
     $tools = if ($write) { $readTools + @('Edit', 'Write') } else { $readTools }
     $deny = if ($write) { $blocked } else { $blocked + @('Edit', 'Write') }
     $env:CLAUDE_CODE_USE_POWERSHELL_TOOL = '0'
-    $res = $prompt | & $agentCmd.Source -p --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format text 2>&1
+    $script:AgentStart = Get-Date
+    $modelArgs = if ($ClaudeModel) { @('--model', $ClaudeModel) } else { @() }
+    $res = $prompt | & $agentCmd.Source -p @modelArgs --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format json 2>&1
     $code = $LASTEXITCODE
+    if ($code -ne 0 -and $ClaudeModel) {   # the plan may not include that model: once more on the default
+      Note "claude $id exit $code with --model $ClaudeModel; retrying on the default model"
+      $ClaudeModel = $null
+      $res = $prompt | & $agentCmd.Source -p --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format json 2>&1
+      $code = $LASTEXITCODE
+    }
     # Keep the answer (stdout) apart from warnings (stderr records), so an empty answer can't pass as a result.
-    $answer = ($res | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
+    $raw = ($res | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
     $errs = ($res | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { $_.ToString() }) -join ' '
+    $answer = $raw
+    try {
+      $j = $raw.Substring([Math]::Max(0, $raw.IndexOf('{'))) | ConvertFrom-Json
+      if ($null -ne $j.result) {
+        $answer = "$($j.result)".Trim()
+        $u = $j.usage
+        $in = 0; foreach ($k in 'input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens') { if ($u.$k) { $in += [int64]$u.$k } }
+        $script:UsageLine = '@@usage ' + (@{ in = $in; out = [int64]$u.output_tokens; cost = $j.total_cost_usd; model = $(if ($ClaudeModel) { $ClaudeModel } else { 'default' }); ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
+        if ($j.is_error) { [Console]::Error.WriteLine("Claude Code: $answer"); exit 3 }
+      }
+    } catch { }
     Note "claude $id exit $code, answer $($answer.Length) chars, prompt $($prompt.Length) chars$(if ($errs) { ', stderr: ' + $errs.Substring(0, [Math]::Min(300, $errs.Length)) })"
     if ($code -ne 0) { [Console]::Error.WriteLine("Claude Code failed (exit $code): $errs"); exit 3 }
     if (-not $answer) { [Console]::Error.WriteLine("Claude Code returned nothing (exit $code; prompt $($prompt.Length) chars). $errs"); exit 3 }
@@ -210,7 +238,7 @@ function RunAgent($write) {
   } finally { Pop-Location }
 }
 
-if ($action -eq 'plan') { Write-Output (RunAgent $false); exit 0 }
+if ($action -eq 'plan') { Write-Output (RunAgent $false); if ($script:UsageLine) { Write-Output $script:UsageLine }; exit 0 }
 
 # do
 $before = Checkpoint "before $id"
@@ -251,4 +279,5 @@ if ($before.Tree -ne $after.Tree) {
   }
 }
 Note "done $id"
+if ($script:UsageLine) { Write-Output $script:UsageLine }
 exit 0

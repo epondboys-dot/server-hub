@@ -140,18 +140,81 @@ function refresh(src) {
   return git(src, ['log', '-1', '--format=%h %s']);
 }
 
+// ---- model tiers (owner, Nov 28): stronger models for Sixes and the hub's own brain, lighter for quick work ----
+// Each project has a tier; questions (look) use one tier lower; "best model"/"top tier" in a request raises it,
+// "quick"/"cheap" lowers it. `model <project> <top|mid|light>` changes a project's tier; `models` shows the table.
+// Model names can be overridden in the settings file (CLAUDE_MODEL_TOP=..., CODEX_EFFORT_MID=..., CODEX_MODEL_TOP=...).
+const TIER_ORDER = ['light', 'mid', 'top'];
+const DEFAULT_TIERS = { 'lax-sixes': 'top', 'server-hub': 'top', 'ai-daytrading-bot': 'mid', 'retro-game-platform': 'mid',
+  'the-crease': 'mid', 'bridges-app': 'mid', 'x3-discord-admin-ai': 'mid' };
+const CLAUDE_MODELS = { top: 'opus', mid: 'sonnet', light: 'haiku' };
+const CODEX_EFFORT = { top: 'high', mid: 'medium', light: 'low' };
+function projectTier(repo) { return ((state.tiers || {})[repo]) || DEFAULT_TIERS[repo] || 'mid'; }
+function tierFor(t) {
+  if (!t) return 'mid';
+  if (t.tier) return t.tier;
+  let tier = projectTier(t.repo);
+  const req = String(t.request || '');
+  if (/\b(best|strongest|smartest|top)[- ](model|tier)\b|\bthink hard\b|\bdeep(ly)? (think|reason)/i.test(req)) return 'top';
+  if (/\b(quick|cheap|light|small) (model|tier)\b|\bcheap(ly)?\b/i.test(req)) return 'light';
+  if (t.kind === 'look') tier = TIER_ORDER[Math.max(0, TIER_ORDER.indexOf(tier) - 1)];
+  return tier;
+}
+function modelFor(agent, tier, cfg) {
+  const T = tier.toUpperCase();
+  if (agent === 'claude') return { model: cfg[`CLAUDE_MODEL_${T}`] || CLAUDE_MODELS[tier] };
+  return { model: cfg[`CODEX_MODEL_${T}`] || null, effort: cfg[`CODEX_EFFORT_${T}`] || CODEX_EFFORT[tier] };
+}
+function modelLabel(agent, m) { return agent === 'claude' ? m.model : `${m.model || 'default model'}, ${m.effort} effort`; }
+
+// ---- usage log: every agent run, with tier, model, time and (when the tool reports them) tokens ----
+const USAGE_FILE = path.join(HOME, 'hub', 'usage.jsonl');
+function recordUsage(entry) {
+  try { fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true }); fs.appendFileSync(USAGE_FILE, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n'); } catch (e) { console.error('usage log:', e.message); }
+}
+function readUsage(sinceMs) {
+  let lines = []; try { lines = fs.readFileSync(USAGE_FILE, 'utf8').split('\n'); } catch {}
+  const out = [];
+  for (const l of lines) { if (!l) continue; try { const e = JSON.parse(l); if (Date.parse(e.at) >= sinceMs) out.push(e); } catch {} }
+  return out;
+}
+// Claude Code's JSON output: { result, usage: {input_tokens, output_tokens, cache_*}, total_cost_usd, ... }
+function parseClaudeJson(stdout) {
+  const txt = String(stdout || '').trim();
+  try {
+    const j = JSON.parse(txt.slice(txt.indexOf('{')));
+    if (typeof j.result !== 'string') return null;
+    const u = j.usage || {};
+    return { text: j.result, tokens: { in: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), out: u.output_tokens || 0 }, cost: j.total_cost_usd || null, isError: j.is_error === true };
+  } catch { return null; }
+}
+// Usage the PA PC worker appends to its answer: a last line "@@usage {...}".
+function splitWorkerUsage(out) {
+  const m = /\n?@@usage (\{.*\})\s*$/.exec(String(out || ''));
+  if (!m) return { text: out, usage: null };
+  let u = null; try { u = JSON.parse(m[1]); } catch {}
+  return { text: String(out).slice(0, m.index), usage: u };
+}
+
 function runClaude(cfg, cwd, args, timeoutMs, id) {
   return runProc(cfg.CLAUDE_BIN || '/opt/homebrew/bin/claude', cfg, cwd, args, timeoutMs, id, 'Claude Code');
 }
 
 // Codex keeps its ChatGPT sign-in in ~/.codex, so it works from the background service.
-async function runCodex(cfg, cwd, prompt, write, timeoutMs, id) {
+async function runCodex(cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   const outFile = path.join(os.tmpdir(), `jarvis-codex-${id}-${Date.now()}.txt`);
-  const args = ['exec', '--skip-git-repo-check', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile, prompt];
+  const args = ['exec', '--skip-git-repo-check', '--json', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile,
+    ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), prompt];
   const stdout = await runProc(cfg.CODEX_BIN || '/opt/homebrew/bin/codex', cfg, cwd, args, timeoutMs, id, 'Codex');
   let last = '';
   try { last = fs.readFileSync(outFile, 'utf8').trim(); fs.unlinkSync(outFile); } catch {}
-  return last || stdout;
+  // --json prints events; the token counts are in the last event that carries usage.
+  let tokens = null;
+  for (const line of String(stdout).split('\n')) {
+    try { const e = JSON.parse(line); const u = e.usage || (e.msg && e.msg.info && e.msg.info.total_token_usage) || (e.info && e.info.total_token_usage);
+      if (u && (u.input_tokens || u.output_tokens)) tokens = { in: (u.input_tokens || 0) + (u.cached_input_tokens || 0), out: (u.output_tokens || 0) + (u.reasoning_output_tokens || 0) }; } catch {}
+  }
+  return { text: last || (tokens ? '' : stdout), tokens };
 }
 
 // ---- automatic agent choice ----
@@ -172,7 +235,21 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
   let lastError;
   for (const agent of order) {
     try {
-      const out = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id);
+      const t = state.tasks[id];
+      const tier = tierFor(t);
+      let m = modelFor(agent, tier, cfg), started = Date.now(), r;
+      try { r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m); }
+      catch (e) {
+        // A model the plan doesn't include (or a typo in the settings): run once more on the agent's default model.
+        if (!/model|not available|not found|invalid|access|permission to use/i.test(e.message) || LIMIT_RE.test(e.message) || remote) throw e;
+        if (note) await note(`${NAMES[agent]} couldn't use ${modelLabel(agent, m)} (${e.message.slice(0, 120)}); using its default model.`);
+        m = {}; started = Date.now();
+        r = await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+      }
+      const out = r.text;
+      recordUsage({ id, repo: t ? t.repo : null, kind: write ? 'do' : (t && t.kind) || 'plan', agent, tier, model: m.model ? modelLabel(agent, m) : 'default',
+        machine: remote ? remote.id : 'jarvis', ms: Date.now() - started, tokens: r.tokens || null, cost: r.cost || null });
+      if (t) { t.tier = t.tier || tier; t.model = m.model ? modelLabel(agent, m) : 'default'; }
       // An agent that answers with nothing has failed (T18, Nov 28: an empty plan was shown and approved). Try the other one.
       if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer${remote ? ' (details: G:\\AI-Projects\\_jarvis-work\\worker.log on the PA PC)' : ''}`);
       return { agent, out };
@@ -186,12 +263,17 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
   throw lastError || new Error('No agent available');
 }
 
-function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id) {
-  if (agent === 'codex') return runCodex(cfg, cwd, prompt, write, timeoutMs, id);
+async function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
+  if (agent === 'codex') return runCodex(cfg, cwd, prompt, write, timeoutMs, id, m);
+  const model = m.model ? ['--model', m.model] : [];
   const args = write
-    ? ['-p', prompt, '--permission-mode', 'acceptEdits', '--allowedTools', ...DO_TOOLS, '--disallowedTools', ...BLOCKED, '--output-format', 'text']
-    : ['-p', prompt, '--permission-mode', 'default', '--allowedTools', ...PLAN_TOOLS, '--disallowedTools', ...PLAN_BLOCKED, ...BLOCKED, '--output-format', 'text'];
-  return runClaude(cfg, cwd, args, timeoutMs, id);
+    ? ['-p', prompt, ...model, '--permission-mode', 'acceptEdits', '--allowedTools', ...DO_TOOLS, '--disallowedTools', ...BLOCKED, '--output-format', 'json']
+    : ['-p', prompt, ...model, '--permission-mode', 'default', '--allowedTools', ...PLAN_TOOLS, '--disallowedTools', ...PLAN_BLOCKED, ...BLOCKED, '--output-format', 'json'];
+  const stdout = await runClaude(cfg, cwd, args, timeoutMs, id);
+  const j = parseClaudeJson(stdout);
+  if (!j) return { text: stdout, tokens: null };
+  if (j.isError) throw new Error(`Claude Code: ${j.text.slice(0, 300)}`);
+  return { text: j.text, tokens: j.tokens, cost: j.cost };
 }
 
 // Another machine: ssh with the worker key. That key can only run the worker script there, which takes
@@ -199,9 +281,11 @@ function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id) {
 function sshArgs(m, command) {
   return ['-i', m.key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30', '-o', 'StrictHostKeyChecking=accept-new', `${m.user}@${m.host}`, command];
 }
-function runRemote(m, agent, cfg, prompt, write, timeoutMs, id) {
+async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier) {
   const repo = state.tasks[id] ? state.tasks[id].repo : '';
-  return runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${write ? 'do' : 'plan'} ${id} ${repo} ${agent}`), timeoutMs, id, `${NAMES[agent]} on the ${m.name}`, prompt);
+  const out = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${write ? 'do' : 'plan'} ${id} ${repo} ${agent}${tier ? ' ' + tier : ''}`), timeoutMs, id, `${NAMES[agent]} on the ${m.name}`, prompt);
+  const s = splitWorkerUsage(out);
+  return { text: s.text, tokens: s.usage && s.usage.in != null ? { in: s.usage.in, out: s.usage.out } : null, cost: s.usage ? s.usage.cost : null };
 }
 
 function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input) {
@@ -312,6 +396,38 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     return run('push', 10 * 60000);
   }
 
+  if (v === 'models') {
+    const rows = Object.keys(DEFAULT_TIERS).map(r => `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}`);
+    return reply(['**Model tiers**', ...rows, '',
+      `top = Claude ${CLAUDE_MODELS.top} / Codex ${CODEX_EFFORT.top} effort · mid = Claude ${CLAUDE_MODELS.mid} / Codex ${CODEX_EFFORT.mid} · light = Claude ${CLAUDE_MODELS.light} / Codex ${CODEX_EFFORT.light}`,
+      'Questions use one tier lower. Say "best model" in a request to raise it, "quick model" to lower it.',
+      'Change one: `model <project> <top|mid|light>` · see what it costs: `usage`'].join('\n'));
+  }
+  if (v === 'model') {
+    const proj = resolveProject(String(rest[0] || '')) || (PROJECTS[String(rest[0] || '').toLowerCase()] ? { repo: PROJECTS[String(rest[0]).toLowerCase()] } : null);
+    const tier = String(rest[1] || '').toLowerCase();
+    if (!proj || !TIER_ORDER.includes(tier)) return reply('Usage: `model <project> <top|mid|light>` (e.g. `model retro top`). `models` shows the current table.');
+    state.tiers = state.tiers || {}; state.tiers[proj.repo] = tier; save();
+    return reply(`${NAME_OF[proj.repo] || proj.repo} now uses the **${tier}** tier for plans and work (questions one lower).`);
+  }
+  if (v === 'usage') {
+    const now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
+    const spans = [['Today', day.getTime()], ['7 days', now - 7 * 864e5], ['30 days', now - 30 * 864e5]];
+    const all = readUsage(now - 30 * 864e5);
+    if (!all.length) return reply('No agent runs recorded yet. Every plan and task from now on is logged with its model, time and tokens.');
+    const fmtTok = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+    const sum = list => { const tok = list.reduce((a, e) => a + (e.tokens ? e.tokens.in + e.tokens.out : 0), 0); const min = list.reduce((a, e) => a + (e.ms || 0), 0) / 60000; return `${list.length} run${list.length === 1 ? '' : 's'} · ${Math.round(min)} min · ${fmtTok(tok)} tokens`; };
+    const lines = ['**Agent usage**'];
+    for (const [label, since] of spans) lines.push(`- ${label}: ${sum(all.filter(e => Date.parse(e.at) >= since))}`);
+    const week = all.filter(e => Date.parse(e.at) >= now - 7 * 864e5);
+    const by = (key) => { const g = {}; for (const e of week) { const k = key(e); (g[k] = g[k] || []).push(e); } return Object.entries(g).sort((a, b) => b[1].length - a[1].length); };
+    lines.push('', '**Last 7 days by project**', ...by(e => NAME_OF[e.repo] || e.repo || '?').map(([k, l]) => `- ${k}: ${sum(l)}`));
+    lines.push('', '**By agent and model**', ...by(e => `${NAMES[e.agent] || e.agent} ${e.model}`).map(([k, l]) => `- ${k}: ${sum(l)}`));
+    const rest_ = ['claude', 'codex'].filter(a => restingUntil(a) > now).map(a => `${NAMES[a]} at its limit until ${new Date(restingUntil(a)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`);
+    lines.push('', rest_.length ? rest_.join(' · ') : 'Claude Code and Codex: both available.');
+    lines.push('Tokens show only what each tool reports (Claude Code always; Codex when it reports them). Subscription limits themselves are not visible to Jarvis.');
+    return reply(lines.join('\n'));
+  }
   if (v === 'agents') {
     return reply(['claude', 'codex'].map(a => `- ${NAMES[a]}: ${restingUntil(a) > Date.now() ? `resting until ${new Date(restingUntil(a)).toLocaleTimeString('en-US')}` : 'ready'}`).join('\n') +
       '\n- Local model (Ollama): answers plain questions');
@@ -361,7 +477,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     const t = state.tasks[id] = { id, n, agent, kind, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
-    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${NAMES[agent]}${forced ? '' : ' (picked automatically)'} (read-only). This can take a few minutes.`);
+    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${NAMES[agent]}${forced ? '' : ' (picked automatically)'}, ${tierFor(t)} tier (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -788,6 +904,8 @@ function workStatus() {
   if (!lines.length) lines.push('- Idle: no agent work running or waiting.');
   const rest = Object.entries(state.resting || {}).filter(([, until]) => until > Date.now());
   if (rest.length) lines.push(`- ${rest.map(([a, until]) => `${NAMES[a]} at its limit until ${new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join('; ')}`);
+  const wk = readUsage(Date.now() - 7 * 864e5);
+  if (wk.length) { const tok = wk.reduce((a, e) => a + (e.tokens ? e.tokens.in + e.tokens.out : 0), 0); lines.push(`- This week: ${wk.length} agent runs, ${Math.round(wk.reduce((a, e) => a + (e.ms || 0), 0) / 60000)} min, ${tok >= 1e6 ? (tok / 1e6).toFixed(1) + 'M' : Math.round(tok / 1e3) + 'k'} tokens (\`usage\` for detail)`); }
   return '**Agent work**\n' + lines.join('\n');
 }
 
@@ -801,4 +919,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
-  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents)\b|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
