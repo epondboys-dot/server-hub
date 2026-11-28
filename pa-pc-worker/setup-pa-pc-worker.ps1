@@ -7,7 +7,8 @@
 #  3. copies the worker script to C:\ProgramData\jarvis-worker (admin-owned, so agents can't change it)
 #  4. adds Jarvis's key with a forced command: that key can run only the worker, no shell, no forwarding
 # Safe to rerun.
-param([string]$JarvisIp = '10.10.10.240', [string]$KeyUrl = 'http://10.10.10.240:8999/jarvis_worker_ed25519.pub')
+# Remote machines (e.g. the Florida PC over Tailscale): -JarvisIp 100.80.223.118 -PublicKey 'ssh-ed25519 AAAA... jarvis-worker'
+param([string]$JarvisIp = '10.10.10.240', [string]$KeyUrl = 'http://10.10.10.240:8999/jarvis_worker_ed25519.pub', [string]$PublicKey = '')
 $ErrorActionPreference = 'Stop'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this in an Administrator PowerShell.' }
@@ -62,7 +63,8 @@ Write-Host '    GitHub token works for lax-sixes.'
 Write-Host '=== 5. Jarvis key with a forced command'
 $auth = 'C:\ProgramData\ssh\administrators_authorized_keys'
 try {
-  $raw = (Invoke-WebRequest -UseBasicParsing $KeyUrl -TimeoutSec 20).Content
+  if ($PublicKey) { if ($PublicKey.Trim() -notmatch '^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$') { throw 'That -PublicKey is not an ssh-ed25519 public key.' }; $raw = $PublicKey } else {
+  $raw = (Invoke-WebRequest -UseBasicParsing $KeyUrl -TimeoutSec 20).Content }
   if ($raw -is [byte[]]) { $raw = [Text.Encoding]::ASCII.GetString($raw) }  # .pub files arrive as bytes from Python's file share
   $pub = ([string]$raw).Trim()
 } catch {
