@@ -289,6 +289,12 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  // Several lines that each name a project ("small plan for crease" / "plan small task for daytradingbot") are separate requests.
+  const lines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  if (lines.length > 1 && lines.every(l => tasks.mentionsProject(l))) {
+    for (const l of lines) await onText(msg, l);
+    return;
+  }
   const cmd = text.toLowerCase();
   try {
     if (cmd === 'help') return send(msg.channel, HELP);

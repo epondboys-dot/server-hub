@@ -29,6 +29,8 @@ const PROJECTS = {
   bridges: 'bridges-app', 'bridges-app': 'bridges-app', btb: 'bridges-app', brilliance: 'bridges-app', bridgemetric: 'bridges-app',
   hub: 'server-hub', 'server-hub': 'server-hub', updater: 'server-hub', jarvis: 'server-hub',
   'rewind-arcade': 'retro-game-platform', platform: 'retro-game-platform', 'trading-desk': 'ai-daytrading-bot',
+  daytradingbot: 'ai-daytrading-bot', daytrading: 'ai-daytrading-bot', tradingbot: 'ai-daytrading-bot', 'day-trading': 'ai-daytrading-bot', 'daytrading-bot': 'ai-daytrading-bot',
+  'crease-engine': 'the-crease', 'content-engine': 'the-crease', highlights: 'the-crease', 'lax-sixes-game': 'lax-sixes', 'x3-bot': 'x3-discord-admin-ai',
 };
 // Where each project's agents work. Anything not listed runs here on Jarvis (~/projects, ~/work).
 // Sixes stays on the PA PC (owner, Nov 23): Jarvis reaches it over the hub network with a key that can only run
@@ -330,9 +332,18 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     });
     const order = pickOrder(forced);
     let agent = order[0];
-    const proj = resolveProject(words[0]);
+    // The project can be anywhere in the sentence ("plan a small task for daytradingbot"), not only the next word.
+    let pi = words.findIndex(w => resolveProject(w.toLowerCase().replace(/[^a-z0-9-]/g, '')));
+    if (pi < 0) pi = 0;
+    const proj = resolveProject(String(words[pi] || '').toLowerCase().replace(/[^a-z0-9-]/g, ''));
+    if (!proj) {
+      const req = words.join(' ').trim();
+      if (req) { pendingAsk.set(ctx.channel || 'dm', { kind: v, request: req }); return reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`); }
+      return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
+    }
+    const restWords = words.filter((_, i) => i !== pi).filter((w, i) => !(i === pi - 1 && /^(for|on|in)$/i.test(w)));
     // `plan retro` on its own means "what's next on retro" (owner, Nov 27).
-    const request = words.slice(1).join(' ').trim() || (proj ? 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.' : '');
+    const request = restWords.join(' ').trim() || (proj ? 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.' : '');
     if (!proj || !request) return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
     const kind = v;
     if (!ctx.live && ctx.liveFor) { try { ctx = { ...ctx, live: await ctx.liveFor(proj.repo) }; } catch {} }
@@ -788,5 +799,6 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
   catch (e) { return `PA PC ${op} skipped: ${e.message.slice(0, 200)}`; }
 }
 
-module.exports = { loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
+function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
+module.exports = { mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
   isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents)\b|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
