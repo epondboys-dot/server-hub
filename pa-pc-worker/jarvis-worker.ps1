@@ -33,7 +33,7 @@ $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Repos = @{
   'lax-sixes'  = @{ Path = 'G:\AI-Projects\lax-sixes'; Build = 'Lax Video Game\Build_DevelopmentEditor.bat'; Exclude = @(':(exclude,glob)**/.vsconfig', ':(exclude,glob)**/*.slnx') }
   # The Crease (owner, Nov 27): its working folder here; `build` runs its test suite in the folder's own Python environment.
-  'the-crease' = @{ Path = 'G:\AI-Projects\content-engine-the-crease'; Test = '.venv\Scripts\python.exe'; TestArgs = @('-m', 'pytest', '-q', '--no-header', '-p', 'no:cacheprovider'); AdminSkip = @('--ignore=tests/db/test_postgres_schema.py'); AdminSkipNote = 'the 16 PostgreSQL tests were skipped: PostgreSQL will not start under an administrator login, which is how Jarvis connects (they pass at the desktop)'; Exclude = @() }
+  'the-crease' = @{ Path = 'G:\AI-Projects\content-engine-the-crease'; Test = '.venv\Scripts\python.exe'; TestArgs = @('-m', 'pytest', '-q', '--no-header'); AdminSkip = @('--ignore=tests/db/test_postgres_schema.py'); AdminSkipNote = 'the 16 PostgreSQL tests were skipped: PostgreSQL will not start under an administrator login, which is how Jarvis connects (they pass at the desktop)'; Exclude = @() }
 }
 $WorkRoot = 'G:\AI-Projects\_jarvis-work'
 $Log = Join-Path $WorkRoot 'worker.log'
