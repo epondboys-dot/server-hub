@@ -172,7 +172,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
     try {
       const out = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id);
       // An agent that answers with nothing has failed (T18, Nov 28: an empty plan was shown and approved). Try the other one.
-      if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer`);
+      if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer${remote ? ' (details: G:\\AI-Projects\\_jarvis-work\\worker.log on the PA PC)' : ''}`);
       return { agent, out };
     } catch (e) {
       lastError = e;

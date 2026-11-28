@@ -151,6 +151,14 @@ switch ($action) {
 # plan / do: the agent works on the working folder itself
 $prompt = [Console]::In.ReadToEnd()
 if (-not $prompt.Trim()) { Fail 'No prompt on stdin' }
+# Diagnostics for agent runs over SSH (Nov 28: they ended instantly with no output; locally they work).
+if (-not $env:APPDATA) { $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming' }
+$NpmDir = Join-Path $env:APPDATA 'npm'
+if ((Test-Path $NpmDir) -and ($env:Path -notlike "*$NpmDir*")) { $env:Path = "$NpmDir;$env:Path" }
+$agentCmd = Get-Command "$agent.cmd" -ErrorAction SilentlyContinue
+Note "agent start $id ${agent}: prompt $($prompt.Length) chars; user $env:USERNAME; APPDATA '$env:APPDATA'; found '$(if ($agentCmd) { $agentCmd.Source } else { 'NOT FOUND' })'; repo $(Test-Path $repo)"
+if (-not $agentCmd) { Fail "$agent.cmd not found for this session (APPDATA '$env:APPDATA')" 3 }
+trap { Note "ERROR in $id at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; [Console]::Error.WriteLine("Worker error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"); exit 3 }
 $readTools = @('Read', 'Glob', 'Grep')
 $blocked = @('Bash', 'WebFetch', 'WebSearch', 'NotebookEdit')   # no shell at all: building, pushing and git are the worker's job
 function RunAgent($write) {
@@ -158,8 +166,9 @@ function RunAgent($write) {
   try {
     if ($agent -eq 'codex') {
       $outFile = Join-Path $env:TEMP "jarvis-codex-$id-$([guid]::NewGuid().ToString('N')).txt"
-      $res = $prompt | & codex.cmd exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) -o $outFile - 2>&1
+      $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) -o $outFile - 2>&1
       $code = $LASTEXITCODE
+      Note "codex $id exit $code, output file $(Test-Path $outFile)"
       $last = if (Test-Path $outFile) { Get-Content $outFile -Raw; Remove-Item $outFile -Force } else { '' }
       if ($code -ne 0) { [Console]::Error.WriteLine(($res | Out-String)); exit 3 }
       if (-not "$last".Trim()) { [Console]::Error.WriteLine("Codex returned nothing (exit $code). $(($res | Out-String).Trim())"); exit 3 }
@@ -168,7 +177,7 @@ function RunAgent($write) {
     $tools = if ($write) { $readTools + @('Edit', 'Write') } else { $readTools }
     $deny = if ($write) { $blocked } else { $blocked + @('Edit', 'Write') }
     $env:CLAUDE_CODE_USE_POWERSHELL_TOOL = '0'
-    $res = $prompt | & claude.cmd -p --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format text 2>&1
+    $res = $prompt | & $agentCmd.Source -p --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format text 2>&1
     $code = $LASTEXITCODE
     # Keep the answer (stdout) apart from warnings (stderr records), so an empty answer can't pass as a result.
     $answer = ($res | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
