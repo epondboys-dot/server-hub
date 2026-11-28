@@ -7,6 +7,7 @@
 'use strict';
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const net = require('net');
 const { execFile } = require('child_process');
 const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
@@ -131,6 +132,7 @@ const SYSTEM = [
 ].join(' ');
 
 // Conversation memory per channel, kept on disk so a restart or update doesn't make Jarvis forget (stage 1, Nov 28).
+const INBOX = `${os.homedir()}/hub/inbox`;
 const HISTORY_FILE = `${os.homedir()}/hub/history.json`;
 const history = new Map((() => { try { return Object.entries(JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'))); } catch { return []; } })());
 let historyTimer = null;
@@ -238,6 +240,8 @@ const HELP = [
   '- `knowledge`: what the knowledge base holds and when it last learned',
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
   '- **Talk normally:** several things in one message ("check the desk, then plan what\'s next on retro"), ask about earlier work ("how did T28 go?", "what did that change?"), "do the same for crease", "undo that". If something could mean different things I ask one short question. I remember the conversation across restarts.',
+  '- `think <anything>`: talk it through with the strongest Claude model (it can read all the projects, changes nothing). Plain "help me think about…" / "what should I focus on?" goes there too. Screenshots you attach are passed to the agents.',
+  '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `updates`: version and what is new · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
@@ -275,7 +279,22 @@ client.on(Events.MessageCreate, async msg => {
     if (channelId && msg.channelId !== channelId) return;
     if (!channelId && !msg.mentions.has(client.user)) return;
   }
-  const text = msg.content.replace(/<@!?\d+>/g, '').trim();
+  let text = msg.content.replace(/<@!?\d+>/g, '').trim();
+  // Screenshots: saved to ~/hub/inbox so the agents can open them (Claude gets that folder read-only). The paths go
+  // into the message, so "fix what's in this screenshot" or "think: what's wrong here?" works like in a normal chat.
+  const images = [...msg.attachments.values()].filter(a => /^image\//.test(a.contentType || '') && a.size < 15e6).slice(0, 6);
+  if (images.length) {
+    const saved = [];
+    fs.mkdirSync(INBOX, { recursive: true });
+    for (const a of images) {
+      try {
+        const res = await fetch(a.url); if (!res.ok) continue;
+        const name = `${msg.id}-${String(a.name || 'image').replace(/[^\w.-]/g, '_').slice(-60)}`;
+        fs.writeFileSync(path.join(INBOX, name), Buffer.from(await res.arrayBuffer())); saved.push(path.join(INBOX, name));
+      } catch (e) { console.error('attachment:', e.message); }
+    }
+    if (saved.length) text = `${text || 'Look at this screenshot.'}\n[Owner attached image(s): ${saved.join(', ')}]`;
+  }
   if (!text) return;
   return onText(msg, text);
 });
