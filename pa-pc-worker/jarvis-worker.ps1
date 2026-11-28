@@ -228,8 +228,7 @@ if ($before.Tree -ne $after.Tree) {
   $tmpIndex = Join-Path $env:TEMP "jarvis-index-$([guid]::NewGuid().ToString('N'))"
   $patch = Join-Path $env:TEMP "jarvis-$id-$([guid]::NewGuid().ToString('N')).patch"
   try {
-    & git.exe @GitAuth -C $repo diff --binary $before.Tree $after.Tree | Set-Content -Path $patch -Encoding Byte -ErrorAction SilentlyContinue
-    if (-not (Test-Path $patch) -or (Get-Item $patch).Length -eq 0) { & cmd /c "git -C `"$repo`" diff --binary $($before.Tree) $($after.Tree) > `"$patch`"" }
+    & cmd /c "git -C `"$repo`" diff --binary $($before.Tree) $($after.Tree) > `"$patch`""   # raw bytes; PowerShell pipes would re-encode
     $env:GIT_INDEX_FILE = $tmpIndex
     G read-tree HEAD | Out-Null
     $ap = & git.exe -C $repo apply --cached --whitespace=nowarn $patch 2>&1; $apOk = ($LASTEXITCODE -eq 0)
