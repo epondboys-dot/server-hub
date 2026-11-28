@@ -162,13 +162,21 @@ function RunAgent($write) {
       $code = $LASTEXITCODE
       $last = if (Test-Path $outFile) { Get-Content $outFile -Raw; Remove-Item $outFile -Force } else { '' }
       if ($code -ne 0) { [Console]::Error.WriteLine(($res | Out-String)); exit 3 }
-      if ($last) { return $last } else { return ($res | Out-String) }
+      if (-not "$last".Trim()) { [Console]::Error.WriteLine("Codex returned nothing (exit $code). $(($res | Out-String).Trim())"); exit 3 }
+      return $last
     }
     $tools = if ($write) { $readTools + @('Edit', 'Write') } else { $readTools }
     $deny = if ($write) { $blocked } else { $blocked + @('Edit', 'Write') }
+    $env:CLAUDE_CODE_USE_POWERSHELL_TOOL = '0'
     $res = $prompt | & claude.cmd -p --permission-mode $(if ($write) { 'acceptEdits' } else { 'default' }) --allowedTools @tools --disallowedTools @deny --output-format text 2>&1
-    if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine(($res | Out-String)); exit 3 }
-    return ($res | Out-String)
+    $code = $LASTEXITCODE
+    # Keep the answer (stdout) apart from warnings (stderr records), so an empty answer can't pass as a result.
+    $answer = ($res | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
+    $errs = ($res | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { $_.ToString() }) -join ' '
+    Note "claude $id exit $code, answer $($answer.Length) chars, prompt $($prompt.Length) chars$(if ($errs) { ', stderr: ' + $errs.Substring(0, [Math]::Min(300, $errs.Length)) })"
+    if ($code -ne 0) { [Console]::Error.WriteLine("Claude Code failed (exit $code): $errs"); exit 3 }
+    if (-not $answer) { [Console]::Error.WriteLine("Claude Code returned nothing (exit $code; prompt $($prompt.Length) chars). $errs"); exit 3 }
+    return $answer
   } finally { Pop-Location }
 }
 

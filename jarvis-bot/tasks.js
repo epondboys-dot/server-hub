@@ -171,10 +171,13 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
   for (const agent of order) {
     try {
       const out = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id);
+      // An agent that answers with nothing has failed (T18, Nov 28: an empty plan was shown and approved). Try the other one.
+      if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer`);
       return { agent, out };
     } catch (e) {
       lastError = e;
       if (LIMIT_RE.test(e.message)) { rest(agent); if (note) await note(`${NAMES[agent]} is at its usage limit; switching.`); continue; }
+      if (/returned an empty answer|returned nothing/.test(e.message) && agent !== order[order.length - 1]) { if (note) await note(`${NAMES[agent]} gave no answer (${e.message.slice(0, 160)}); trying ${NAMES[order[order.indexOf(agent) + 1]]}.`); continue; }
       throw Object.assign(e, { agent });
     }
   }
@@ -284,14 +287,18 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     const word = w1 || w2 || (pend && pend.word) || 'sixes';
     const repo = PROJECTS[word], label = word === 'sixes' ? 'Sixes' : 'The Crease';
     const ask = ask0 === 'test' ? 'build' : ask0;
-    const run = async (op, timeoutMs) => {
-      if (busy()) return reply(`Busy with ${busy()}. Try again when it finishes.`);
-      try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '')); }
-      catch (e) { return reply(`${label} ${op} on the ${m.name}: ${e.message}`); }
+    // status answers at once; anything that changes or loads the PC waits its turn in the queue (never "busy, try again").
+    const run = async (op, timeoutMs, startMsg) => {
+      const go = async () => {
+        if (startMsg) await reply(startMsg);
+        try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '')); }
+        catch (e) { return reply(`${label} ${op} on the ${m.name}: ${e.message}`); }
+      };
+      return op === 'status' ? go() : exclusive(`${op} ${word}`, reply, go);
     };
     if (stat) return run('status', 60000);
-    if (ask === 'checkpoint') { await reply(`Backing up the ${label} working folder on the PA PC to GitHub (the folder is not changed).`); return run('checkpoint', 10 * 60000); }
-    if (ask === 'build' && word === 'crease') { await reply('Running The Crease tests on the PA PC. I\'ll post the result here.'); return run('build', 30 * 60000); }
+    if (ask === 'checkpoint') return run('checkpoint', 10 * 60000, `Backing up the ${label} working folder on the PA PC to GitHub (the folder is not changed).`);
+    if (ask === 'build' && word === 'crease') return run('build', 30 * 60000, 'Running The Crease tests on the PA PC. I\'ll post the result here.');
     if (ask) {
       pendingConfirm.set(author, { action: ask, word, at: Date.now() });
       return reply(ask === 'build' ? 'Build Sixes on the PA PC now (SixesGameEditor, Win64 Development, about 5 to 30 minutes)? Type `confirm build` within 5 minutes.'
@@ -299,7 +306,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     }
     if (!pend || pend.action !== conf || Date.now() - pend.at > 5 * 60000) return reply(`Nothing to confirm. Type \`${conf} sixes\` or \`${conf} crease\` first.`);
     pendingConfirm.delete(author);
-    if (conf === 'build') { await reply('Building Sixes on the PA PC. I\'ll post the result here.'); return run('build', 120 * 60000); }
+    if (conf === 'build') return run('build', 120 * 60000, 'Building Sixes on the PA PC. I\'ll post the result here.');
     return run('push', 10 * 60000);
   }
 
