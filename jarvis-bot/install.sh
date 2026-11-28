@@ -33,7 +33,7 @@ dscl . -read /Groups/admin GroupMembership 2>/dev/null | grep -qw "$AGENT_USER" 
 
 say "1. Code -> $APP (root-owned)"
 mkdir -p "$APP"
-install -m 644 "$SRC/discord-bot.js" "$SRC/tasks.js" "$SRC/desk.js" "$SRC/knowledge.js" "$SRC/package.json" "$APP/"
+install -m 644 "$SRC/discord-bot.js" "$SRC/tasks.js" "$SRC/desk.js" "$SRC/knowledge.js" "$SRC/local-agent.js" "$SRC/package.json" "$APP/"
 install -m 644 "$SRC/jarvis-bot.env.example" "$APP/"
 ( cd "$APP" && PATH="$(dirname "$NODE"):$PATH" "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error )
 # Version stamp (the updater compares it with GitHub) and the PA PC worker script the bot hands out.
@@ -42,7 +42,7 @@ echo "$VERSION" > "$APP/VERSION"
 mkdir -p "$APP/worker"; [ -f "$SRC/../pa-pc-worker/jarvis-worker.ps1" ] && install -m 644 "$SRC/../pa-pc-worker/jarvis-worker.ps1" "$APP/worker/"
 chown -R root:wheel "$APP"
 chmod -R go-w "$APP"
-"$NODE" --check "$APP/discord-bot.js" && "$NODE" --check "$APP/tasks.js" && "$NODE" --check "$APP/desk.js" && "$NODE" --check "$APP/knowledge.js" && echo "Code OK."
+"$NODE" --check "$APP/discord-bot.js" && "$NODE" --check "$APP/tasks.js" && "$NODE" --check "$APP/desk.js" && "$NODE" --check "$APP/knowledge.js" && "$NODE" --check "$APP/local-agent.js" && echo "Code OK."
 
 say "2. Settings file $ENV_FILE"
 if [ ! -f "$ENV_FILE" ]; then

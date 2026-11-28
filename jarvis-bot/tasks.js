@@ -13,6 +13,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const localAgent = require('./local-agent');
+let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 
 const HOME = os.homedir();
 const PROJECTS_DIR = path.join(HOME, 'projects');
@@ -230,7 +232,7 @@ function pickOrder(preferred) {
   const order = ['claude', 'codex'];
   return order.sort((a, b) => (restingUntil(a) > Date.now()) - (restingUntil(b) > Date.now()));
 }
-const NAMES = { claude: 'Claude Code', codex: 'Codex' };
+const NAMES = { claude: 'Claude Code', codex: 'Codex', local: "Jarvis's local agent" };
 async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remote) {
   let lastError;
   for (const agent of order) {
@@ -396,11 +398,16 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     return run('push', 10 * 60000);
   }
 
+  if (v === 'local' && /^(on|off)$/i.test(String(rest[0] || ''))) {
+    state.localQuestions = /on/i.test(rest[0]); save();
+    return reply(state.localQuestions ? 'Questions about projects go to my local agent first (it hands over to Claude Code when unsure).' : 'Questions go straight to Claude Code / Codex; my local agent is off.');
+  }
   if (v === 'models') {
     const rows = Object.keys(DEFAULT_TIERS).map(r => `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}`);
     return reply(['**Model tiers**', ...rows, '',
       `top = Claude ${CLAUDE_MODELS.top} / Codex ${CODEX_EFFORT.top} effort · mid = Claude ${CLAUDE_MODELS.mid} / Codex ${CODEX_EFFORT.mid} · light = Claude ${CLAUDE_MODELS.light} / Codex ${CODEX_EFFORT.light}`,
-      'Questions use one tier lower. Say "best model" in a request to raise it, "quick model" to lower it.',
+      `Questions about projects on Jarvis: my local agent first (Ollama ${cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b'}, free, private), Claude when it isn't sure: **${state.localQuestions === false ? 'off' : 'on'}** (\`local on|off\`).`,
+      'Plans and work use the tier. Claude questions use one tier lower. Say "best model" in a request to raise it, "quick model" to lower it.',
       'Change one: `model <project> <top|mid|light>` · see what it costs: `usage`'].join('\n'));
   }
   if (v === 'model') {
@@ -477,7 +484,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     const t = state.tasks[id] = { id, n, agent, kind, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
-    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${NAMES[agent]}${forced ? '' : ' (picked automatically)'}, ${tierFor(t)} tier (read-only). This can take a few minutes.`);
+    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${forced ? '' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -498,6 +505,21 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       `Request: ${request}`,
     ].filter(Boolean).join('\n');
     try {
+      // Questions about projects on Jarvis go to Jarvis's own local agent first (free, private, no limits).
+      // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
+      if (kind === 'look' && !machine && state.localQuestions !== false && !forced) {
+        try {
+          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5); } catch {}
+          const steps = [];
+          const r = await localAgent.ask(cfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request, knowledge: ctxKb, note: s => steps.push(s) });
+          recordUsage({ id, repo: proj.repo, kind: 'look', agent: 'local', tier: 'local', model: r.model, machine: 'jarvis', ms: r.ms, tokens: null, cost: 0, confident: r.confident, rounds: r.rounds });
+          if (r.confident) {
+            agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
+            return reply(`**${id}** (${proj.repo}, Jarvis's local agent, ${r.rounds} step${r.rounds === 1 ? '' : 's'})\n${t.plan}\n\nNot sure about this answer? Say \`look ${NAME_OF[proj.repo] || proj.repo} --claude ${short(request, 60)}\` for a second opinion.`);
+          }
+          await reply(`My local agent wasn't sure (${r.rounds} step${r.rounds === 1 ? '' : 's'}); asking ${NAMES[order[0]]}.`);
+        } catch (e) { console.error('local agent:', e.message); }
+      }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       t.status = kind === 'look' ? 'answered' : 'planned';
@@ -532,7 +554,10 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         } catch (e) { lines.push(`(couldn't read the copy: ${e.message.slice(0, 120)})`); }
       } else lines.push('No copy is left on Jarvis.');
     }
+    if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
+    if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
+    if (t.pushed) lines.push(`On GitHub as branch \`jarvis/${t.id}\`.`);
     if (t.status === 'failed') lines.push(t.plan ? `\`retry ${t.id}\` starts over from the plan in a clean copy (the partial work is replaced); \`discard ${t.id}\` drops it.` : '');
     return reply(lines.filter(Boolean).join('\n'));
   }
@@ -702,6 +727,7 @@ const APPROVE_RE = /^(yes|yeah|yep|yup|go|go ahead|go for it|do it|approve|appro
 const STOP_RE = /^(stop|cancel|stop it|cancel it|abort)[.! ]*$/i;
 const NAME_OF = { 'bridges-app': 'bridges', 'server-hub': 'hub', 'ai-daytrading-bot': 'trading', 'retro-game-platform': 'retro', 'the-crease': 'crease', 'x3-discord-admin-ai': 'x3', 'lax-sixes': 'sixes' };
 const pendingAsk = new Map(); // channel -> request waiting for "which project?"
+const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
 
 function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
   return Object.values(state.tasks).filter(t => t.channel === channel && statuses.includes(t.status) && Date.now() - Date.parse(t.created) < maxAgeMs)
@@ -728,8 +754,12 @@ function describeRoute(r, actions) {
 }
 const lastRoute = new Map(); // channel -> { text, route }
 
+function recentTasksText(limit = 8) {
+  return Object.values(state.tasks).sort((a, b) => b.n - a.n).slice(0, limit)
+    .map(t => `${t.id} [${t.status}] ${NAME_OF[t.repo] || t.repo}: ${short(t.request, 90)}`).join('\n');
+}
 async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null) {
-  const recent = (history || []).slice(-6).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
+  const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = [
     'You route messages for Jarvis, the owner\'s hub assistant. Do not answer the message; only classify it.',
     'Projects: trading (AI trading desk: paper trading, market map, Alpaca), retro (Rewind Arcade, the retro/indie browser game platform and store),',
@@ -746,12 +776,18 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     'revise: true only if the owner is changing or adding to the plan Jarvis just proposed instead of asking for something new.',
     'request: the owner\'s request restated as one self-contained sentence (resolve "it"/"that" from the conversation).',
     'corrects_previous: true if the owner is saying Jarvis misunderstood the previous message (e.g. "no", "I don\'t want a task, I want a report", "I meant ...", "not that"); then classify what they actually want.',
-    'Answer JSON only: {"intent":"action|work|look|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|hub|none","revise":false,"corrects_previous":false,"request":"..."}',
+    'intent "task": the owner asks about an EARLIER agent task (how did T28 go, what did that task change, why did it fail, show me the plan, is it done). Put its id in "task" (use the recent tasks list and the conversation for "it"/"that one"/"the last one").',
+    'intent "undo": the owner wants an earlier task undone or thrown away ("undo that", "scrap T30", "revert the crease change"). Put its id in "task".',
+    'same_as: when the owner says "do the same for/on <project>" or "that again for <project>", the id of the task being repeated; its request is reused on the new project.',
+    'then: further steps in the SAME message, in order, each {"intent","action","project","request","task"} (e.g. "check the desk, then plan what\'s next on retro" = action desk_report, then work retro). Empty list if one step.',
+    'clarify: ONLY if the message could reasonably mean clearly different things that lead to different actions (not just a missing project, which is asked separately), one short question to ask the owner; otherwise "".',
+    'Answer JSON only: {"intent":"action|work|look|task|undo|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","then":[],"clarify":""}',
   ].join('\n');
   const learned = loadPhrases().slice(-40).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
     `Current focus project: ${focus ? NAME_OF[focus] : 'none'}`,
+    `Recent agent tasks (newest first):\n${recentTasksText() || '(none)'}`,
     lastPlan ? `Plan Jarvis proposed most recently (${lastPlan.id}, ${NAME_OF[lastPlan.repo]}): ${short(lastPlan.plan, 500)}` : '',
     recent ? `Recent conversation:\n${recent}` : '', `New message: ${text}`].filter(Boolean).join('\n\n');
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
@@ -759,9 +795,16 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
       messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }) });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   const j = JSON.parse((await res.json()).message.content);
-  const intent = ['action', 'work', 'look', 'chat'].includes(j.intent) ? j.intent : 'chat';
-  return { intent: intent === 'action' && !actions[j.action] ? 'chat' : intent, action: actions[j.action] ? j.action : null, project: PROJECTS[j.project] ? j.project : null,
-    revise: j.revise === true, corrects: j.corrects_previous === true, request: String(j.request || text).trim() || text };
+  const tid = v => { const m = /^T\d+$/i.exec(String(v || '').trim()); return m && state.tasks[m[0].toUpperCase()] ? m[0].toUpperCase() : null; };
+  const step = (o, fallback) => {
+    const intent = ['action', 'work', 'look', 'task', 'undo', 'chat'].includes(o.intent) ? o.intent : 'chat';
+    return { intent: intent === 'action' && !actions[o.action] ? 'chat' : intent, action: actions[o.action] ? o.action : null,
+      project: PROJECTS[o.project] ? o.project : null, task: tid(o.task), sameAs: tid(o.same_as), request: String(o.request || fallback || '').trim() || fallback };
+  };
+  const main = step(j, text);
+  return { ...main, revise: j.revise === true, corrects: j.corrects_previous === true,
+    then: (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')).filter(x => x.intent !== 'chat'),
+    clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '' };
 }
 
 // Returns true when the message was handled here (an agent task was started, approved, stopped or queued);
@@ -803,6 +846,12 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     return true;
   }
 
+  // Answer to a clarifying question Jarvis asked: read the original message together with the answer.
+  const pc = pendingClarify.get(channel);
+  if (pc && Date.now() - pc.at < 15 * 60000 && !APPROVE_RE.test(t0)) {
+    pendingClarify.delete(channel);
+    return converse(`${pc.text} (to the question "${pc.question}" the owner answered: ${t0})`, author, cfg, reply, { ...ctx, noClarify: true });
+  }
   // Answer to "which project?"
   const waiting = pendingAsk.get(channel);
   if (waiting && PROJECTS[t0.toLowerCase()]) {
@@ -841,24 +890,48 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
   lastRoute.set(channel, { at: Date.now(), text: t0, route: { intent: c.intent, action: c.action || null, project: c.project || null } });
-  if (c.intent === 'chat') return false;
-  if (c.intent === 'action') { await actions[c.action].run(reply); return true; }
+  if (c.clarify && !ctx.noClarify && !known && c.intent !== 'chat' && !c.task) {
+    pendingClarify.set(channel, { text: t0, question: c.clarify, at: Date.now() });
+    await reply(c.clarify);
+    return true;
+  }
+  if (c.intent === 'chat' && !(c.then || []).length) return false;
+  if (c.intent !== 'chat') await runStep(c, repo, true);
+  for (const st of c.then || []) await runStep(st, PROJECTS[st.project] || null, false);
+  return true;
 
+  // One understood step: an instant action, a question about an earlier task, an undo, or agent work/look.
+  async function runStep(c, repo, first) {
+  if (c.intent === 'action') { await actions[c.action].run(reply); return; }
+  if (c.intent === 'task' || c.intent === 'undo') {
+    const t = c.task ? state.tasks[c.task] : null;
+    if (!t) { await reply(`Which task do you mean? ${recentTasksText(4).split('\n').map(l => l.split(':')[0]).join(', ')}`); return; }
+    if (c.intent === 'task') { await handle(`details ${t.id}`, author, cfg, reply, ctx); return; }
+    // Undo never happens on its own: say exactly what undoing means for that task and the command that does it.
+    const where = machineFor(t.repo, cfg);
+    if (t.pushed) await reply(`${t.id} is on GitHub as branch \`jarvis/${t.id}\`. If it's not merged yet, close it there and send \`discard ${t.id}\`. If it's merged, say "plan ${NAME_OF[t.repo]}: revert ${t.id}" and I'll plan the revert.`);
+    else if (where && t.status === 'done') await reply(`${t.id} changed your ${NAME_OF[t.repo]} working folder on the PA PC. Undoing it restores the folder to its backup from before the task (your other edits made after it would be lost too). To do that, send \`plan ${NAME_OF[t.repo]} restore the working folder to the backup from before ${t.id}\`, or run the undo line from its "done" message at the PA PC.`);
+    else if (['done', 'planned', 'failed', 'interrupted', 'answered'].includes(t.status)) await reply(`Send \`discard ${t.id}\` to throw ${t.id} away (${t.status}; nothing on GitHub or main is affected).`);
+    else await reply(`${t.id} is ${t.status}; ${t.status === 'working' || t.status === 'planning' ? `\`cancel ${t.id}\` stops it.` : 'nothing to undo.'}`);
+    return;
+  }
+  if (c.sameAs && state.tasks[c.sameAs] && (!c.request || /^(do |that |the )?(same|again)/i.test(c.request))) c.request = state.tasks[c.sameAs].request;
+  else if (c.sameAs && state.tasks[c.sameAs]) c.request = `${state.tasks[c.sameAs].request} (${c.request})`;
   if (!repo) {
     pendingAsk.set(channel, { kind: c.intent === 'look' ? 'look' : 'plan', request: c.request });
     await reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`);
-    return true;
+    return;
   }
   const word = NAME_OF[repo];
-  if (c.intent === 'work' && c.revise && lastPlan && lastPlan.repo === repo) {
+  if (first && c.intent === 'work' && c.revise && lastPlan && lastPlan.repo === repo) {
     lastPlan.status = 'superseded'; save();
     await reply(`Revising ${lastPlan.id} (${word}) with that change.`);
     await handle(`plan ${word} ${lastPlan.request}. Revise the earlier plan below with this change from the owner: ${c.request}\nEarlier plan:\n${lastPlan.plan}`, author, cfg, reply, ctx);
-    return true;
+    return;
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}`, author, cfg, reply, ctx);
-  return true;
+  }
 }
 
 function focusOf(channel) { return (state.focus || {})[channel || 'dm'] || null; }
@@ -918,5 +991,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
-  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
+  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
