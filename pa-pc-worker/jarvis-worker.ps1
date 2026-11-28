@@ -33,7 +33,7 @@ $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Repos = @{
   'lax-sixes'  = @{ Path = 'G:\AI-Projects\lax-sixes'; Build = 'Lax Video Game\Build_DevelopmentEditor.bat'; Exclude = @(':(exclude,glob)**/.vsconfig', ':(exclude,glob)**/*.slnx') }
   # The Crease (owner, Nov 27): its working folder here; `build` runs its test suite in the folder's own Python environment.
-  'the-crease' = @{ Path = 'G:\AI-Projects\content-engine-the-crease'; Test = '.venv\Scripts\python.exe'; TestArgs = @('-m', 'pytest', '-q', '-x', '--no-header'); Exclude = @() }
+  'the-crease' = @{ Path = 'G:\AI-Projects\content-engine-the-crease'; Test = '.venv\Scripts\python.exe'; TestArgs = @('-m', 'pytest', '-q', '--no-header', '-p', 'no:cacheprovider'); AdminSkip = @('--ignore=tests/db/test_postgres_schema.py'); AdminSkipNote = 'the 16 PostgreSQL tests were skipped: PostgreSQL will not start under an administrator login, which is how Jarvis connects (they pass at the desktop)'; Exclude = @() }
 }
 $WorkRoot = 'G:\AI-Projects\_jarvis-work'
 $Log = Join-Path $WorkRoot 'worker.log'
@@ -119,12 +119,22 @@ switch ($action) {
       if (-not (Test-Path $py)) { Fail "Test runner not found: $py" }
       $logFile = Join-Path $WorkRoot ("test-{0}-{1}.log" -f $repoName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
       $start = Get-Date
-      Push-Location $repo; & $py @($P.TestArgs) *> $logFile; $code = $LASTEXITCODE; Pop-Location
+      $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+      $testArgs = @($P.TestArgs); if ($isAdmin -and $P.AdminSkip) { $testArgs += $P.AdminSkip }
+      Push-Location $repo; & $py @testArgs *> $logFile; $code = $LASTEXITCODE; Pop-Location
       $mins = [math]::Round(((Get-Date) - $start).TotalMinutes, 1)
-      $tail = Get-Content $logFile -Tail 15 | Where-Object { $_.Trim() }
+      $lines = Get-Content $logFile
+      $summary = ($lines | Where-Object { $_ -match '\b(passed|failed|error)\b.* in [0-9.]+s' } | Select-Object -Last 1)
+      $failed = @($lines | Where-Object { $_ -match '^(FAILED|ERROR) ' } | ForEach-Object { ($_ -replace '^(FAILED|ERROR) ', '- ') -replace ' - .*$', '' })
       Note "test $repoName exit $code in $mins min ($logFile)"
-      if ($code -ne 0) { Write-Output "TESTS FAILED after $mins min. Log: $logFile"; $tail | Select-Object -Last 12; exit 5 }
-      Write-Output "TESTS PASSED in $mins min. Log: $logFile"; $tail | Select-Object -Last 2
+      $label = @{ 'lax-sixes' = 'Sixes'; 'the-crease' = 'The Crease' }[$repoName]
+      $skipNote = if ($isAdmin -and $P.AdminSkipNote) { "`nNote: $($P.AdminSkipNote)." } else { '' }
+      if ($code -ne 0) {
+        Write-Output "**$label tests: FAILED** ($(if ($summary) { $summary.Trim('= ') } else { "exit $code" }); $mins min)"
+        if ($failed.Count) { Write-Output 'Failing:'; $failed | Select-Object -First 10 }
+        Write-Output "Full log on the PA PC: $logFile$skipNote"; exit 5
+      }
+      Write-Output "**$label tests: passed** ($(if ($summary) { $summary.Trim('= ') } else { 'all' }); $mins min)$skipNote"
       exit 0
     }
     $bat = Join-Path $repo $P.Build
@@ -212,5 +222,34 @@ Write-Output '```'
 Write-Output '```'
 if ($before.Tree -eq $after.Tree) { Write-Output 'No files changed.' }
 Write-Output "Backups on GitHub: before = $($before.Ref), after = $($after.Ref). To undo this task: git restore --source $($before.Commit.Substring(0,10)) --worktree -- ."
+# Review branch (owner, Nov 28): ONLY this task's changes, applied on top of the current branch's last commit, pushed as
+# jarvis/<id>. The working folder, its index and its branch are not touched; the owner's own uncommitted edits stay out.
+if ($before.Tree -ne $after.Tree) {
+  $tmpIndex = Join-Path $env:TEMP "jarvis-index-$([guid]::NewGuid().ToString('N'))"
+  $patch = Join-Path $env:TEMP "jarvis-$id-$([guid]::NewGuid().ToString('N')).patch"
+  try {
+    & git.exe @GitAuth -C $repo diff --binary $before.Tree $after.Tree | Set-Content -Path $patch -Encoding Byte -ErrorAction SilentlyContinue
+    if (-not (Test-Path $patch) -or (Get-Item $patch).Length -eq 0) { & cmd /c "git -C `"$repo`" diff --binary $($before.Tree) $($after.Tree) > `"$patch`"" }
+    $env:GIT_INDEX_FILE = $tmpIndex
+    G read-tree HEAD | Out-Null
+    $ap = & git.exe -C $repo apply --cached --whitespace=nowarn $patch 2>&1; $apOk = ($LASTEXITCODE -eq 0)
+    if ($apOk) { $tree = (G write-tree | Select-Object -Last 1).Trim() }
+  } finally { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue; Remove-Item $tmpIndex, $patch -Force -ErrorAction SilentlyContinue }
+  if (-not $apOk) {
+    Write-Output "Couldn't make a review branch: this task's changes overlap with uncommitted edits in the working folder ($(($ap | Out-String).Trim().Substring(0, [Math]::Min(200, ($ap | Out-String).Trim().Length)))). The changes are in the folder and in the backups above."
+  } else {
+    $head = (G rev-parse HEAD | Select-Object -Last 1).Trim()
+    $branchName = (G rev-parse --abbrev-ref HEAD | Select-Object -Last 1).Trim()
+    $title = ($summary -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1); if (-not $title) { $title = 'agent task' }
+    $title = ($title -replace '[*#`]', '').Trim(); if ($title.Length -gt 70) { $title = $title.Substring(0, 70) }
+    $commit = (G -c user.name=Jarvis -c user.email=jarvis@localhost commit-tree $tree -p $head -m "Jarvis ${id}: $title" | Select-Object -Last 1).Trim()
+    $ref = "jarvis/$id"
+    if ($ref -notmatch '^jarvis/T\d+$') { Fail "refusing to push $ref" }
+    G push --quiet origin "${commit}:refs/heads/$ref" | Out-Null
+    $url = ((G remote get-url origin | Select-Object -Last 1).Trim() -replace '\.git$', '' -replace '^git@github\.com:', 'https://github.com/' -replace '^https://[^@/]+@', 'https://')
+    Note "review branch $ref $commit on $branchName"
+    Write-Output "Review branch on GitHub: ``$ref`` (only this task's changes, on top of ``$branchName``; your folder was not changed). Review and merge: $url/compare/$branchName...$($ref)?expand=1"
+  }
+}
 Note "done $id"
 exit 0
