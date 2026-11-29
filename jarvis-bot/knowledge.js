@@ -107,8 +107,16 @@ function projectMaterial(name, repo) {
 function taskMaterial() {
   try {
     const st = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8'));
-    return Object.values(st.tasks || {}).filter(t => t.plan || t.result).map(t => ({ project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`,
-      text: mask(`Request: ${t.request}\nAgent: ${t.agent || ''}\nPlan:\n${t.plan || ''}\nResult:\n${t.result || t.error || ''}`).slice(0, 12000) }));
+    return Object.values(st.tasks || {}).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
+      const sections = [
+        `Request: ${String(t.request || '').slice(0, 1500)}`,
+        `Agent: ${t.doneBy || t.agent || ''}`,
+        t.error && `Recorded error:\n${String(t.error).slice(0, 1500)}`,
+        (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
+        t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
+      ];
+      return { project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`, text: mask(sections.filter(Boolean).join('\n')).slice(0, 12000) };
+    });
   } catch { return []; }
 }
 function briefingMaterial() {
@@ -164,17 +172,20 @@ ${material}\n\n${tasks}`);
 
 // ---------- asking ----------
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
-async function search(question, k = 8) {
-  const d = db(); const rows = d.prepare('SELECT project, source, heading, text, embedding FROM chunks').all(); d.close();
+async function search(question, k = 8, project = null) {
+  const d = db();
+  const columns = 'SELECT project, source, heading, text, embedding FROM chunks';
+  const rows = project ? d.prepare(columns + ' WHERE project = ?').all(project) : d.prepare(columns).all();
+  d.close();
   if (!rows.length) return [];
   const [q] = await embed([question]);
   return rows.map(r => ({ ...r, score: cosine(q, new Float32Array(r.embedding.buffer, r.embedding.byteOffset, r.embedding.byteLength / 4)) }))
     .sort((a, b) => b.score - a.score).slice(0, k).map(({ embedding, ...r }) => r);
 }
 // Context block for chat: the best passages above a similarity floor, or '' when nothing relevant is known.
-async function contextFor(question, k = 5, floor = 0.55) {
+async function contextFor(question, k = 5, floor = 0.55, project = null) {
   try {
-    const hits = (await search(question, k)).filter(h => h.score >= floor);
+    const hits = (await search(question, k, project)).filter(h => h.score >= floor);
     return hits.length ? hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n') : '';
   } catch { return ''; }
 }

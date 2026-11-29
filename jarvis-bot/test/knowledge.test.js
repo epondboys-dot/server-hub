@@ -1,0 +1,34 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+test('learning keeps actual task outcomes and project questions search only the chosen project', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-kb-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  process.env.HOME = process.env.USERPROFILE = home;
+  process.env.KB_PROJECTS = path.join(home, 'projects');
+  process.env.KB_DIR = path.join(home, 'knowledge');
+  process.env.OLLAMA_URL = 'http://localhost:11434';
+  const kb = require('../knowledge');
+  const dir = path.join(home, 'hub', 'tasks');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tasks.json'), JSON.stringify({ tasks: {
+    T1: { id: 'T1', repo: 'server-hub', status: 'done', plan: 'long plan '.repeat(1600), summary: 'Verified queue behavior', doneBy: 'codex' },
+    T2: { id: 'T2', repo: 'the-crease', status: 'done', result: 'Legacy video export result' },
+    T3: { id: 'T3', repo: 'server-hub', status: 'failed', error: 'Worker was offline' },
+  } }));
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.ok(url.endsWith('/api/embed'));
+    const { input } = JSON.parse(options.body);
+    return { ok: true, json: async () => ({ embeddings: input.map(() => [1, 0]) }) };
+  });
+  await kb.learn({ cards: false, log() {} });
+  const hub = await kb.contextFor('what happened?', 50, 0, 'server-hub');
+  assert.match(hub, /Agent-reported outcome:\nVerified queue behavior/);
+  assert.match(hub, /Recorded error:\nWorker was offline/);
+  assert.doesNotMatch(hub, /Legacy video export/);
+  assert.match(await kb.contextFor('what happened?', 50, 0), /Legacy video export result/);
+});

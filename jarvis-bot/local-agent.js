@@ -12,11 +12,14 @@ const SECRET = /(^|\/)(\.env[^/]*|.*\.pem|.*\.key|id_[a-z0-9]+|.*credentials.*|.
 const MAX_FILE = 60000, MAX_ROUNDS = 8;
 
 function inside(root, rel) {
-  const p = path.resolve(root, String(rel || '.'));
-  if (p !== root && !p.startsWith(root + path.sep)) throw new Error('outside the project');
-  const r = path.relative(root, p).split(path.sep).join('/');
-  if (r && SECRET.test(r)) throw new Error('not readable (private or generated files)');
-  return p;
+  function check(p) {
+    const r = path.relative(root, p).split(path.sep).join('/');
+    if (r === '..' || r.startsWith('../') || path.isAbsolute(r)) throw new Error('outside the project');
+    if (SECRET.test(r)) throw new Error('not readable (private or generated files)');
+    return p;
+  }
+  const p = check(path.resolve(root, String(rel || '.')));
+  return check(fs.realpathSync(p));
 }
 function listFiles(root, rel) {
   const dir = inside(root, rel);
@@ -39,9 +42,9 @@ function searchFiles(root, pattern) {
     let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
     for (const d of ents) {
       const full = path.join(dir, d.name), rel = path.relative(root, full).split(path.sep).join('/');
-      if (SECRET.test(rel)) continue;
+      if (d.isSymbolicLink() || SECRET.test(rel)) continue;
       if (d.isDirectory()) { stack.push(full); continue; }
-      if (!/\.(md|txt|js|jsx|ts|tsx|mjs|cjs|json|py|cs|cpp|h|hpp|ini|toml|yml|yaml|html|css|sh|ps1)$/i.test(d.name)) continue;
+      if (!d.isFile() || !/\.(md|txt|js|jsx|ts|tsx|mjs|cjs|json|py|cs|cpp|h|hpp|ini|toml|yml|yaml|html|css|sh|ps1)$/i.test(d.name)) continue;
       seen++;
       let t; try { if (fs.statSync(full).size > 800000) continue; t = fs.readFileSync(full, 'utf8'); } catch { continue; }
       t.split('\n').forEach((l, i) => { if (hits.length < 40 && re.test(l)) hits.push(`${rel}:${i + 1}: ${l.trim().slice(0, 160)}`); });
@@ -67,6 +70,7 @@ async function chat(cfg, messages, timeoutMs) {
 async function ask(cfg, { root, project, question, knowledge, note }) {
   const started = Date.now();
   let toolUses = 0;
+  let foundEvidence = false;
   root = fs.realpathSync(root);
   const sys = [
     `You are Jarvis's local research agent for the project "${project}". Answer the owner's question about this project using only what you find.`,
@@ -81,15 +85,15 @@ async function ask(cfg, { root, project, question, knowledge, note }) {
     const msg = await chat(cfg, messages, 180000);
     messages.push(msg);
     const calls = msg.tool_calls || [];
-    if (!calls.length && toolUses < 2 && round < MAX_ROUNDS - 1) {
+    if (!calls.length && (toolUses < 2 || !foundEvidence) && round < MAX_ROUNDS - 1) {
       // It tried to answer (or give up) without looking (T34, Nov 28: "not sure" after 1 step). Make it search first.
       messages.push({ role: 'user', content: 'Before answering, use the tools: search for the key words of the question and read the files that match. Then answer.' });
       continue;
     }
     if (!calls.length) {
       const text = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      const confident = /CONFIDENCE:\s*high\s*$/i.test(text);
-      return { text: text.replace(/\n?CONFIDENCE:\s*\w+\s*$/i, '').trim(), confident: confident && text.length > 40, rounds: round, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
+      const confident = /(?:^|\n)CONFIDENCE:[ \t]*high$/i.test(text);
+      return { text: text.replace(/\n?CONFIDENCE:\s*\w+\s*$/i, '').trim(), confident: foundEvidence && confident && text.length > 40, rounds: round, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
     }
     toolUses += Math.min(calls.length, 4);
     for (const c of calls.slice(0, 4)) {
@@ -97,6 +101,7 @@ async function ask(cfg, { root, project, question, knowledge, note }) {
       let out;
       try {
         out = fn.name === 'list_files' ? listFiles(root, a.path) : fn.name === 'read_file' ? readFile(root, a.path, a.start, a.lines) : fn.name === 'search' ? searchFiles(root, a.pattern) : `unknown tool ${fn.name}`;
+        if ((fn.name === 'read_file' && /^\d+: [^\r\n]*\S/m.test(out)) || (fn.name === 'search' && out !== 'no matches')) foundEvidence = true;
       } catch (e) { out = `error: ${e.message}`; }
       if (note) note(`${fn.name} ${a.path || a.pattern || ''}`);
       messages.push({ role: 'tool', content: String(out).slice(0, MAX_FILE) });

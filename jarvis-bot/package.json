@@ -5,6 +5,6 @@
   "description": "Jarvis, the PA hub brain: Phase 1 private Discord channel (read-only).",
   "main": "discord-bot.js",
   "engines": { "node": ">=24" },
-  "scripts": { "check": "node --check discord-bot.js" },
+  "scripts": { "check": "node --check discord-bot.js", "test": "node --test" },
   "dependencies": { "discord.js": "^14.16.3" }
 }

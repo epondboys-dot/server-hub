@@ -97,11 +97,14 @@ try { state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
 // A restart stops whatever was running: mark those tasks interrupted so they can be resumed.
 const interruptedAtStart = [];
 for (const t of Object.values(state.tasks || {})) {
+  delete t.queued; // The in-memory queue does not survive a restart.
   if (t.status === 'working' || t.status === 'planning') { t.status = t.plan ? 'interrupted' : 'failed'; t.error = 'Jarvis restarted while this task was running'; interruptedAtStart.push(t.id); }
 }
 function save() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  const temporary = STATE_FILE + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(temporary, STATE_FILE);
 }
 
 let running = null; // { id, child }
@@ -430,7 +433,10 @@ async function routeProject(text, cfg) {
   } catch { return null; }
 }
 
-async function handle(text, author, cfg, reply, ctx = {}) {
+// Tests swap in a stand-in for the command handler (testHooks.handle); the bot never sets it.
+const testHooks = { handle: null };
+function handle(...args) { return (testHooks.handle || handleCommand)(...args); }
+async function handleCommand(text, author, cfg, reply, ctx = {}) {
   const [verb, ...rest] = text.trim().split(/\s+/);
   let v = verb.toLowerCase();
 
@@ -585,7 +591,14 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (!proj || !request) return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
     const kind = v;
     if (!ctx.live && ctx.liveFor) { try { ctx = { ...ctx, live: await ctx.liveFor(proj.repo) }; } catch {} }
+    // ctx.origin is the owner's message this plan came from: it records the task made, so "no, I meant ..." drops
+    // exactly that task, and a plan still waiting in line is skipped once that message was corrected.
+    const origin = ctx.origin || null;
+    const inLine = !!(origin && busy());
+    if (inLine) origin.waiting = (origin.waiting || 0) + 1;
     return exclusive(`a ${kind} on ${proj.repo}`, reply, async () => {
+    if (inLine) origin.waiting--;
+    if (inLine && origin.dropped) return reply(`Skipped the ${kind} on ${proj.repo} that was waiting in line (you corrected the project).`);
     const machine = proj.remote ? machineFor(proj.repo, cfg) : null;
     const n = state.next++;
     const id = `T${n}`;
@@ -597,6 +610,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       }
     }
     const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), ownChoice, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
+    if (origin) origin.tasks.push(id);
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
     // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
@@ -628,9 +642,10 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
       if (kind === 'look' && !machine && state.localQuestions !== false && !forced) { // a project setting for questions also skips it
         try {
-          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5); } catch {}
+          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo); } catch {}
           const steps = [];
           const r = await localAgent.ask(cfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request, knowledge: ctxKb, note: s => steps.push(s) });
+          if (t.status === 'superseded') return;
           recordUsage({ id, repo: proj.repo, kind: 'look', agent: 'local', tier: 'local', model: r.model, machine: 'jarvis', ms: r.ms, tokens: null, cost: 0, confident: r.confident, rounds: r.rounds });
           if (r.confident) {
             agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
@@ -638,9 +653,11 @@ async function handle(text, author, cfg, reply, ctx = {}) {
           }
           await reply(`My local agent wasn't sure (${r.rounds} step${r.rounds === 1 ? '' : 's'}); asking ${NAMES[order[0]]}.`);
         } catch (e) { console.error('local agent:', e.message); }
+        if (t.status === 'superseded') return;
       }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
+      if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
       const wrong = /^\s*WRONG PROJECT:\s*([\w-]+)\s*[-–:]?\s*(.*)$/im.exec(res.out || '');
       const other = wrong ? resolveProject(wrong[1].toLowerCase()) : null;
@@ -655,6 +672,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
       return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it, just tell me what to change. Nothing changes until then.`);
     } catch (e) {
+      if (t.status === 'superseded') return; // stopped because the owner corrected the project
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
       return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
@@ -703,11 +721,19 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       try { git(src0, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
     }
     if (t.queued) return reply(`${t.id} is already queued.`);
+    const approvedStatus = t.status;
     const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
-    if (dp) { if (dp.agent) t.agent = dp.agent; if (dp.tier) t.tier = dp.tier; t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk); save();
+    if (dp) {
+      t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk);
+      if (dp.agent) t.agent = dp.agent;
+      if (dp.tier) t.tier = dp.tier;
+      save();
       await reply(`Building ${t.id} with ${choiceText(dp)} (${NAME_OF[t.repo]}'s build setting).`); }
+    if (t.queued || t.status !== approvedStatus) return;
     t.queued = true;
-    return exclusive(`${t.id}`, reply, async () => { t.queued = false;
+    return exclusive(`${t.id}`, reply, async () => {
+    t.queued = false;
+    if (t.status !== approvedStatus) { save(); return; }
     const machine = machineFor(t.repo, cfg);
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.
@@ -1047,20 +1073,39 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const t0 = text.trim();
   state.focus = state.focus || {};
 
+  // Several plans waiting: a bare "go" is ambiguous, so ask instead of picking the newest (owner, Nov 29).
+  // Every plan still waiting counts, however old it is (an 8-hour-old plan is still waiting for a go).
+  const plansWaiting = () => Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'planned').sort((a, b) => a.n - b.n);
+  const whichOf = (list) => list.map(x => `${x.id} (${NAME_OF[x.repo] || x.repo})`).join(', ').replace(/, ([^,]*)$/, ' or $1');
+  if (APPROVE_RE.test(t0) && plansWaiting().length > 1) {
+    await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`.`);
+    return true;
+  }
   if (APPROVE_RE.test(t0)) {
     const t = latestTask(channel, ['planned']);
     if (!t) {
+      // One plan waiting, but older than six hours: show it and how to approve it, rather than approving it on a bare "go".
+      const old = plansWaiting()[0];
+      if (old) {
+        const hrs = Math.max(6, Math.floor((Date.now() - Date.parse(old.created)) / 3600000));
+        await reply(`${old.id} (${NAME_OF[old.repo] || old.repo}) has been waiting for ${hrs} hours. Say \`approve ${old.id}\` to run it.`);
+        return true;
+      }
       const failed = latestTask(channel, ['failed'], 3 * 24 * 3600 * 1000);
       await reply(`Nothing is waiting for your go.${failed ? ` ${failed.id} (${NAME_OF[failed.repo] || failed.repo}) failed earlier: \`retry ${failed.id}\` runs it again from its plan.` : ' Tell me what you want done, or `tasks` to see recent work.'}`);
       return true;
     }
-    const others = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'planned' && x.id !== t.id && Date.now() - Date.parse(x.created) < 6 * 3600 * 1000).map(x => x.id);
+    const others = plansWaiting().filter(x => x.id !== t.id).map(x => x.id);
     if (others.length) await reply(`Going with **${t.id}** (${NAME_OF[t.repo] || t.repo}: ${short(t.request, 60)}). Also waiting: ${others.join(', ')} (\`approve <id>\` for those).`);
     return handle(`approve ${t.id}`, author, cfg, reply, ctx).then(() => true);
   }
   // "Go, and then ..." / "yes and also ...": approve the plan on the table first, then treat the rest as the next request
   // (it waits in line behind the approved work).
   const lead = /^(yes|yeah|yep|go|go ahead|do it|approve|approved|ok go|sounds good|lgtm)\b[\s,.!;:-]*(?:and|then|and then|also|after that|plus)\b[\s,]*(.+)$/is.exec(t0);
+  if (lead && plansWaiting().length > 1) {
+    await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`, then send the rest again.`);
+    return true;
+  }
   if (lead) {
     const t = latestTask(channel, ['planned']);
     if (t) {
@@ -1071,7 +1116,14 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     }
   }
   if (/^(push|push it|push that|push to github|send it to github)[.! ]*$/i.test(t0)) {
-    const t = latestTask(channel, ['done'], 3 * 24 * 3600 * 1000);
+    // Only finished, unpushed tasks with changes. Ask when there are several, or the one left isn't the project in focus.
+    const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'done' && !x.pushed && !x.empty && Date.now() - Date.parse(x.created) < 3 * 24 * 3600 * 1000).sort((a, b) => a.n - b.n);
+    const focusNow = state.focus[channel];
+    if (ready.length > 1 || (ready.length === 1 && focusNow && ready[0].repo !== focusNow)) {
+      await reply(`Which task: ${whichOf(ready)}?${ready.length === 1 ? ` You're on ${NAME_OF[focusNow] || focusNow} now.` : ''} Say \`push T<n>\`.`);
+      return true;
+    }
+    const t = ready[0] || null;
     if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
     await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
   }
@@ -1134,7 +1186,37 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     learnPhrase(prev.text, { intent: c.intent, action: c.action, project: c.project });
     await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
-  lastRoute.set(channel, { at: Date.now(), text: t0, route: { intent: c.intent, action: c.action || null, project: c.project || null } });
+  // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
+  // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
+  // planned, skipping it if it is still waiting in line). If that task can't be pinned down, drop nothing and ask.
+  if (c.corrects && prev && prev.request && Date.now() - prev.at < 10 * 60000 && ['work', 'look'].includes(c.intent) && ['work', 'look'].includes(prev.route.intent)
+    && PROJECTS[c.project] && PROJECTS[c.project] !== prev.repo) {
+    c = { ...c, request: prev.request, pickFrom: prev.pickFrom, revise: false };
+    const made = (prev.tasks || []).map(id => state.tasks[id]).filter(Boolean);
+    const wrong = made.length === 1 && !prev.waiting && ['planning', 'planned'].includes(made[0].status) ? made[0] : null;
+    // That one task has moved past planning: leave it alone and say so. Never offer to discard finished work.
+    const gone = made.length === 1 && !wrong && !['superseded', 'discarded'].includes(made[0].status) ? made[0] : null;
+    if (gone) {
+      const label = `${gone.id} (${NAME_OF[gone.repo] || gone.repo})`;
+      await reply(gone.status === 'working'
+        ? `${label} is already running, so I left it alone. \`cancel ${gone.id}\` stops it.`
+        : `${label} already finished, so I left it alone.`);
+    } else if (wrong) {
+      if (running && running.id === wrong.id) running.child.kill('SIGTERM');
+      wrong.status = 'superseded'; wrong.finished = new Date().toISOString(); save();
+      await reply(`Dropped ${wrong.id} (${NAME_OF[wrong.repo] || wrong.repo}).`);
+    } else if (!made.length && prev.waiting === 1) {
+      prev.dropped = true;
+      await reply(`Dropped the ${NAME_OF[prev.repo] || prev.repo} plan that was waiting in line.`);
+    } else {
+      // Only plans still being planned or waiting for a go; finished work is never offered for discarding.
+      const open = [...new Map([...made.filter(x => ['planning', 'planned'].includes(x.status)), ...Object.values(state.tasks).filter(x => x.channel === channel && x.repo === prev.repo && ['planning', 'planned'].includes(x.status))]
+        .map(x => [x.id, x])).values()].sort((a, b) => a.n - b.n);
+      if (open.length) await reply(`I couldn't tell which plan that request made, so I dropped nothing. Which plan should I drop: ${open.map(x => x.id).join(', ').replace(/, ([^,]*)$/, ' or $1')}? Say \`discard T<n>\`.`);
+    }
+  }
+  const origin = { at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, tasks: [], route: { intent: c.intent, action: c.action || null, project: c.project || null } };
+  lastRoute.set(channel, origin);
   if (c.clarify && !ctx.noClarify && !known && !['chat', 'discuss'].includes(c.intent) && !c.task) {
     pendingClarify.set(channel, { text: t0, question: c.clarify, at: Date.now() });
     await reply(c.clarify);
@@ -1189,14 +1271,14 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (first && c.intent === 'work' && c.revise && lastPlan && lastPlan.repo === repo) {
     lastPlan.status = 'superseded'; save();
     await reply(`Revising ${lastPlan.id} (${word}) with that change.`);
-    await handle(`plan ${word} ${lastPlan.request}. Revise the earlier plan below with this change from the owner: ${c.request}\nEarlier plan:\n${lastPlan.plan}`, author, cfg, reply, ctx);
+    await handle(`plan ${word} ${lastPlan.request}. Revise the earlier plan below with this change from the owner: ${c.request}\nEarlier plan:\n${lastPlan.plan}`, author, cfg, reply, { ...ctx, origin });
     return;
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   // Keep the owner's agent / effort / model choice even if the router reworded the request.
   const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?/i]
-    .map(re => re.exec(t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
-  await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, ctx);
+    .map(re => re.exec(c.pickFrom || t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
+  await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, { ...ctx, origin });
   }
 }
 
@@ -1257,5 +1339,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
+module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
