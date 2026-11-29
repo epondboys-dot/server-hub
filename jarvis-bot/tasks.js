@@ -175,10 +175,25 @@ function modelSlug(agent, name) {
   const n = String(name || '').trim().toLowerCase().replace(/^gpt[\s-]*/, 'gpt-');
   if (!n) return null;
   if (agent === 'claude') { const c = /(opus|sonnet|haiku)/.exec(n); return c ? c[1] : n.replace(/\s+/g, '-'); }
-  let m = /^(astra|sol|luna)[\s-]*(\d+(?:\.\d+)?)$/.exec(n) || /^gpt-(\d+(?:\.\d+)?)[\s-]*(astra|sol|luna)$/.exec(n);
+  let m = /^(astra|sol|luna|terra)[\s-]*(\d+(?:\.\d+)?)$/.exec(n) || /^gpt-(\d+(?:\.\d+)?)[\s-]*(astra|sol|luna|terra)$/.exec(n);
   if (m) { const [name2, ver] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]]; return `gpt-${ver}-${name2}`; }
   return n.replace(/\s+/g, '-');
 }
+// Agent / model / effort words in any text -> { agent, model, tier } (used by `use` and by requests).
+function parseChoice(text) {
+  const t = String(text || '');
+  const a = /\b(codex|claude)\b/i.exec(t);
+  const e = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b|\b(top|mid|light)\b/i.exec(t);
+  const m = /\bmodel\s+([A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?)/i.exec(t);
+  return { agent: a ? a[1].toLowerCase() : null, model: m ? m[1] : null,
+    tier: e ? ({ low: 'light', medium: 'mid', high: 'top' }[(e[1] || e[2] || '').toLowerCase()] || (e[3] || e[4]).toLowerCase()) : null };
+}
+function choiceText(p) {
+  if (!p) return 'automatic';
+  const tier = p.tier;
+  return `${p.agent ? NAMES[p.agent] : 'either agent'}${p.model ? ` ${modelSlug(p.agent || 'codex', p.model)}` : ''}${tier ? `, ${{ top: 'high', mid: 'medium', light: 'low' }[tier]} effort` : ''}`;
+}
+function prefFor(repo, kind) { return ((state.prefs || {})[repo] || {})[kind] || null; }
 function modelLabel(agent, m) { return agent === 'claude' ? m.model : `${m.model || 'default model'}, ${m.effort} effort`; }
 
 // ---- GitHub REST (merging a reviewed Jarvis branch). Token: JARVIS_PUSH_TOKEN, else Jarvis's saved GitHub login. ----
@@ -469,12 +484,33 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     return reply(state.localQuestions ? 'Questions about projects go to my local agent first (it hands over to Claude Code when unsure).' : 'Questions go straight to Claude Code / Codex; my local agent is off.');
   }
   if (v === 'models') {
-    const rows = Object.keys(DEFAULT_TIERS).map(r => `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}`);
+    const rows = Object.keys(DEFAULT_TIERS).map(r => {
+      const p = (state.prefs || {})[r];
+      const parts = p ? ['plan', 'do', 'look'].filter(k => p[k]).map(k => `${({ plan: 'plans', do: 'builds', look: 'questions' })[k]}: ${choiceText(p[k])}`) : [];
+      return `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}${parts.length ? ` · ${parts.join(' · ')}` : ' · agent picked automatically'}`;
+    });
     return reply(['**Model tiers**', ...rows, '',
       `top = Claude ${CLAUDE_MODELS.top} / Codex ${CODEX_EFFORT.top} effort · mid = Claude ${CLAUDE_MODELS.mid} / Codex ${CODEX_EFFORT.mid} · light = Claude ${CLAUDE_MODELS.light} / Codex ${CODEX_EFFORT.light}`,
       `Questions about projects on Jarvis: my local agent first (Ollama ${cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b'}, free, private), Claude when it isn't sure: **${state.localQuestions === false ? 'off' : 'on'}** (\`local on|off\`).`,
       'Plans and work use the tier. Claude questions use one tier lower. Say "best model" in a request to raise it, "quick model" to lower it.',
-      'Change one: `model <project> <top|mid|light>` · see what it costs: `usage`'].join('\n'));
+      'Change a tier: `model <project> <top|mid|light>` · pick agent/model per project: `use <project> [plans|builds|questions] <claude|codex> [model <name>] [low|medium|high effort]` (`use <project> default` clears) · costs: `usage`'].join('\n'));
+  }
+  // `use <project> [plans|builds|questions] <claude|codex> [model <name>] [low|medium|high effort]` (owner, Nov 29:
+  // "projects are going to use different ones to help keep token usage efficient"). Words in a request still win.
+  if (v === 'use') {
+    const proj = resolveProject(String(rest[0] || '').toLowerCase().replace(/[^a-z0-9-]/g, ''));
+    const phrase = rest.slice(1).join(' ');
+    if (!proj) return reply('Usage: `use <project> [plans|builds|questions] <claude|codex> [model <name>] [low|medium|high effort]`, e.g. `use sixes codex model astra 6 medium effort`, or `use sixes default` to clear.');
+    state.prefs = state.prefs || {};
+    if (/^(default|reset|clear|auto)$/i.test(phrase.trim())) { delete state.prefs[proj.repo]; save(); return reply(`${NAME_OF[proj.repo]}: back to automatic (picks Claude or Codex itself, ${projectTier(proj.repo)} tier).`); }
+    const parsed = parseChoice(phrase);
+    if (!parsed.agent && !parsed.tier && !parsed.model) return reply('Say which agent (claude or codex), and optionally `model <name>` and `low|medium|high effort`.');
+    const kinds = /\bplans?\b|\bplanning\b/i.test(phrase) ? ['plan'] : /\bbuilds?\b|\bwork\b|\bdoing\b/i.test(phrase) ? ['do'] : /\bquestions?\b|\blooks?\b/i.test(phrase) ? ['look'] : ['plan', 'do', 'look'];
+    const cur = state.prefs[proj.repo] = state.prefs[proj.repo] || {};
+    for (const k of kinds) cur[k] = { ...(cur[k] || {}), ...Object.fromEntries(Object.entries(parsed).filter(([, x]) => x)) };
+    save();
+    const p0 = cur[kinds[0]];
+    return reply(`${NAME_OF[proj.repo]} ${kinds.length === 3 ? '' : `(${kinds.map(k => ({ plan: 'plans', do: 'builds', look: 'questions' })[k]).join(', ')}) `}now uses ${choiceText(p0)}. A request that names its own agent or model still wins. \`models\` shows everything.`);
   }
   if (v === 'model') {
     const proj = resolveProject(String(rest[0] || '')) || (PROJECTS[String(rest[0] || '').toLowerCase()] ? { repo: PROJECTS[String(rest[0]).toLowerCase()] } : null);
@@ -526,8 +562,12 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (am && !forced) { forced = /codex/i.test(am[1]) ? 'codex' : 'claude'; }
     const em = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b/i.exec(joined);
     if (em) tierPick = { low: 'light', medium: 'mid', high: 'top' }[(em[1] || em[2] || '').toLowerCase()] || em[3].toLowerCase();
-    const mm = /\bmodel\s+([A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna)\b)?)/i.exec(joined);
+    const mm = /\bmodel\s+([A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?)/i.exec(joined);
     if (mm && !/^(tier|on|with|at|and)$/i.test(mm[1])) modelAsk = mm[1];
+    const proj0repo = () => { const i = words.findIndex(w => resolveProject(w.toLowerCase().replace(/[^a-z0-9-]/g, ''))); const p = resolveProject(String(words[i < 0 ? 0 : i] || '').toLowerCase().replace(/[^a-z0-9-]/g, '')); return p ? p.repo : null; };
+    const ownChoice = !!(forced || tierPick || modelAsk);
+    const pref = prefFor(proj0repo(), v === 'look' ? 'look' : 'plan');
+    if (pref) { if (!forced && pref.agent) forced = pref.agent; if (!tierPick && pref.tier) tierPick = pref.tier; if (!modelAsk && pref.model) modelAsk = pref.model; }
     const order = pickOrder(forced);
     let agent = order[0];
     // The project can be anywhere in the sentence ("plan a small task for daytradingbot"), not only the next word.
@@ -556,13 +596,13 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
       }
     }
-    const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
+    const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), ownChoice, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
     // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
     const known = false && modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
-    if (modelAsk) await reply(`Model: trying **${modelSlug(agent, modelAsk)}** (from "${modelAsk}") at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort. If ${NAMES[agent]} doesn't accept that name, I'll use its default model and tell you.`);
-    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${forced ? ' (your choice)' : ' (picked automatically)'}, ${tierFor(t)} tier${tierPick ? ' (your choice)' : ''}`} (read-only). This can take a few minutes.`);
+    if (modelAsk && agent !== 'local') await reply(`Model: trying **${modelSlug(agent, modelAsk)}** (from "${modelAsk}") at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort. If ${NAMES[agent]} doesn't accept that name, I'll use its default model and tell you.`);
+    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -586,7 +626,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     try {
       // Questions about projects on Jarvis go to Jarvis's own local agent first (free, private, no limits).
       // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
-      if (kind === 'look' && !machine && state.localQuestions !== false && !forced) {
+      if (kind === 'look' && !machine && state.localQuestions !== false && !forced) { // a project setting for questions also skips it
         try {
           let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5); } catch {}
           const steps = [];
@@ -663,6 +703,9 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       try { git(src0, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
     }
     if (t.queued) return reply(`${t.id} is already queued.`);
+    const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
+    if (dp) { if (dp.agent) t.agent = dp.agent; if (dp.tier) t.tier = dp.tier; t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk); save();
+      await reply(`Building ${t.id} with ${choiceText(dp)} (${NAME_OF[t.repo]}'s build setting).`); }
     t.queued = true;
     return exclusive(`${t.id}`, reply, async () => { t.queued = false;
     const machine = machineFor(t.repo, cfg);
@@ -1032,6 +1075,12 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
     await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
   }
+  // "for sixes use codex astra 6 on medium" / "use codex for sixes plans" -> the `use` setting.
+  const useA = /^(?:for|on)\s+(?:the\s+)?(\S+?)(?:\s+project)?[,:]?\s+(?:always\s+)?use\s+(.+)$/i.exec(t0) || null;
+  const useB = !useA && /^(?:always\s+)?use\s+(.+?)\s+(?:for|on)\s+(?:the\s+)?(\S+?)(?:\s+project)?(\s+(?:plans?|builds?|questions?))?[.!]?$/i.exec(t0);
+  if ((useA && resolveProject(useA[1].toLowerCase())) || (useB && resolveProject(useB[2].toLowerCase()))) {
+    await handle(useA ? `use ${useA[1]} ${useA[2]}` : `use ${useB[2]} ${useB[1]}${useB[3] || ''}`, author, cfg, reply, ctx); return true;
+  }
   if (/^(merge|merge it|merge that|merge the last one)[.! ]*$/i.test(t0)) {
     const t = Object.values(state.tasks).filter(x => x.pushed && !x.merged && x.repo !== 'bridges-app').sort((a, b) => b.n - a.n)[0];
     await (t ? handle(`merge ${t.id}`, author, cfg, reply, ctx) : reply('Nothing pushed is waiting to be merged. `push T<n>` first.')); return true;
@@ -1145,7 +1194,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   // Keep the owner's agent / effort / model choice even if the router reworded the request.
-  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna)\b)?/i]
+  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?/i]
     .map(re => re.exec(t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
   await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, ctx);
   }
@@ -1209,4 +1258,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
-  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };

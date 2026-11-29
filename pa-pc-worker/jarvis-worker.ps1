@@ -199,6 +199,8 @@ function RunAgent($write) {
       $script:AgentStart = Get-Date
       $effortArgs = if ($CodexEffort) { @('-c', "model_reasoning_effort=`"$CodexEffort`"") } else { @() }
       if ($NamedModel) { $effortArgs = @('-m', $NamedModel) + $effortArgs }
+      # Over SSH the 'elevated' Windows sandbox times out (T40, Nov 29: every file read failed). 'unelevated' works there.
+      $effortArgs = @('-c', 'windows.sandbox="unelevated"') + $effortArgs
       $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) @effortArgs -o $outFile - 2>&1
       $script:UsageLine = '@@usage ' + (@{ ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
       $code = $LASTEXITCODE
