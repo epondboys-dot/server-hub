@@ -31,4 +31,18 @@ test('learning keeps actual task outcomes and project questions search only the 
   assert.match(hub, /Recorded error:\nWorker was offline/);
   assert.doesNotMatch(hub, /Legacy video export/);
   assert.match(await kb.contextFor('what happened?', 50, 0), /Legacy video export result/);
+  const reviews = path.join(home, 'hub/reviewer');
+  fs.mkdirSync(reviews, { recursive: true });
+  const entry = { review: { id: 'T7', head: 'a'.repeat(40), runId: 'abcdef123456', model: 'local',
+    result: { verdict: 'issue', reason: 'Build started too early.' } }, rating: 'caught', note: 'Original owner note' };
+  const file = path.join(reviews, 'feedback.json');
+  fs.writeFileSync(file, JSON.stringify([entry]));
+  await kb.learn({ cards: false, log() {} });
+  assert.match(await kb.contextFor('queue lesson', 50, 0, 'server-hub'), /Owner rating: caught/);
+  fs.writeFileSync(file, JSON.stringify([{ ...entry, rating: 'false-alarm', note: 'The callback checks approval.' }]));
+  await kb.learn({ cards: false, log() {} });
+  const revised = await kb.contextFor('queue lesson', 50, 0, 'server-hub');
+  assert.match(revised, /Owner rating: false-alarm/);
+  assert.doesNotMatch(revised, /Original owner note/);
+  assert.doesNotMatch(await kb.contextFor('queue lesson', 50, 0, 'the-crease'), /Owner rating/);
 });

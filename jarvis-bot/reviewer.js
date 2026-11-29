@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { execFile } = require('node:child_process');
 const git = require('node:util').promisify(execFile);
 
@@ -133,7 +134,8 @@ function format(record) {
   }
   const r = record.result;
   return `Local review · ${record.id} at ${record.head.slice(0, 8)} · ${r.verdict}\n${r.reason}` +
-    (r.file ? `\n${r.file}: ${r.evidence.slice(0, 220)}` : '') + `\nReviewed changes in: ${record.files.join(', ')}.`;
+    (r.file ? `\n${r.file}: ${r.evidence.slice(0, 220)}` : '') + `\nReviewed changes in: ${record.files.join(', ')}.` +
+    (record.runId ? `\nAfter checking: \`reviewer rate ${record.runId} ${ratings[r.verdict].join('|')} <what you verified>\`.` : '');
 }
 
 function formatDetails(run) {
@@ -152,14 +154,52 @@ function formatDetails(run) {
 }
 
 let running = false;
+const ratings = { issue: ['caught', 'false-alarm', 'missed'], clear: ['clear', 'missed'], unsure: ['needed-help'] };
+
+function readRecords(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+}
+
+function writeRecords(file, records) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file + '.tmp', JSON.stringify(records), { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+}
+
+function recordRating(input, dir) {
+  const m = /^rate\s+([a-f0-9]{12})\s+(caught|false-alarm|missed|clear|needed-help)\s+([\s\S]+)$/i.exec(input.trim());
+  if (!m || !m[3].trim() || m[3].length > 600) return 'Use the run ID and a rating shown in the task review. Add 1–600 characters describing what you verified.';
+  const id = m[1].toLowerCase(), rating = m[2].toLowerCase();
+  const file = path.join(dir, 'feedback.json');
+  const ledger = readRecords(file);
+  const prior = ledger.find(entry => entry.review.runId === id);
+  const review = prior?.review || readRecords(path.join(dir, 'runs.json')).find(entry => entry.kind === 'task' && entry.runId === id);
+  if (!review) return 'That run ID does not match a saved task review. Use the ID from its Discord reply.';
+  if (!ratings[review.result.verdict].includes(rating)) return `That review said ${review.result.verdict}. Choose ${ratings[review.result.verdict].join(' or ')}.`;
+  const entry = { review, rating, note: require('./knowledge').mask(m[3].trim()), ratedAt: new Date().toISOString() };
+  if (prior) ledger[ledger.indexOf(prior)] = entry;
+  else ledger.push(entry);
+  writeRecords(file, ledger);
+  return `Recorded ${rating} for ${review.id} at ${review.head.slice(0, 8)}. Send \`reviewer progress\` for the real-task results.`;
+}
+
+function progress(dir) {
+  const ledger = readRecords(path.join(dir, 'feedback.json'));
+  if (!ledger.length) return 'No owner-checked task reviews yet. Review a hub task, verify its finding, then use the rating command in its reply.';
+  const totals = { caught: 0, missed: 0, 'false-alarm': 0, clear: 0, 'needed-help': 0 };
+  for (const entry of ledger) totals[entry.rating]++;
+  const commits = new Set(ledger.map(entry => entry.review.head)).size;
+  return `Owner-checked task reviews: ${ledger.length} across ${commits} distinct commits.\nBugs caught: ${totals.caught}. Missed: ${totals.missed}. False alarms: ${totals['false-alarm']}. Correctly clear: ${totals.clear}. Needed help: ${totals['needed-help']}.\nBased on the reviews you rated. Practice cases are tracked separately.`;
+}
+
 async function command(input, reply, home = os.homedir(), cfg = {}) {
   const arg = input.trim().toLowerCase();
   const dir = path.join(home, 'hub/reviewer');
   const store = path.join(dir, 'runs.json');
-  function history() {
-    try { return JSON.parse(fs.readFileSync(store, 'utf8')); }
-    catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  }
+  const history = () => readRecords(store);
+  if (arg === 'progress') return reply(progress(dir));
+  if (/^rate(?:\s|$)/.test(arg)) return reply(recordRating(input, dir));
   if (arg === 'last') {
     const last = history().at(-1);
     return reply(last ? format(last) : 'No local reviews yet. Send `reviewer check` to run the six examples.');
@@ -175,11 +215,10 @@ async function command(input, reply, home = os.homedir(), cfg = {}) {
   try {
     await reply(arg === 'check' ? 'Checking six examples with local Ollama.' : `Reviewing the local ${arg.toUpperCase()} branch on Jarvis.`);
     const run = arg === 'check' ? await benchmark() : await taskReview(arg.toUpperCase(), home);
-    const record = { ...run, model: modelName(), version: VERSION, at: new Date().toISOString() };
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const record = { ...run, ...(run.kind === 'task' ? { runId: randomUUID().replaceAll('-', '').slice(0, 12) } : {}),
+      model: modelName(), version: VERSION, at: new Date().toISOString() };
     const recent = history().slice(-29);
-    fs.writeFileSync(store + '.tmp', JSON.stringify([...recent, record]), { mode: 0o600 });
-    fs.renameSync(store + '.tmp', store);
+    writeRecords(store, [...recent, record]);
     return await reply(format(record));
   } catch (e) {
     const reason = e.message.replace(/fetch failed|The operation was aborted due to timeout/i, 'Local Ollama did not respond. Check it on Jarvis and retry.');

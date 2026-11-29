@@ -26,6 +26,8 @@ Jarvis currently delegates coding to Codex and Claude Code. The owner's long-ter
 
 ### First local agent milestone
 
+After checking a real task verdict, use the run ID and one applicable rating from the reply. For example, `reviewer rate 012345abcdef caught The queue regression test failed on this commit`. The note and original verdict are saved together in `~/hub/reviewer/feedback.json`. Repeating the command for that run updates the rating. The next `learn` indexes the current owner verification as hub knowledge. `reviewer progress` reports owner-checked outcomes and distinct commits; several reviews may cover the same commit.
+
 Start with a read-only reviewer for Jarvis's Discord commands. For each completed change, keep the owner's request, the agent's reported outcome, the checks that actually ran, and any correction from review. A passing check needs a recorded result. An owner's approval needs an explicit decision.
 
 For example, the T43 review ran 14 tests successfully. A separate queue check then showed that correcting an approved Retro task while it waited in line still allowed the Retro build to start. A reviewer should check the state after the queue drains and verify which project starts. The Discord reply alone cannot establish that the task stopped.
