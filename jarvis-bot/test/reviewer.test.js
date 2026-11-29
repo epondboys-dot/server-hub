@@ -102,3 +102,19 @@ test('an Ollama server error is retried once and its message is shown', async t 
   assert.match(replies.at(-1), /HTTP 500 for qwen3:30b: model requires more system memory/);
   assert.match(replies.at(-1), /try again in a few minutes/);
 });
+
+test('a model that loops on one example counts it as unsure and keeps going', async t => {
+  const { run, replies } = setup(t);
+  let calls = 0;
+  t.mock.method(global, 'setTimeout', (fn) => { fn(); return 0; });
+  t.mock.method(global, 'fetch', async (url, options) => {
+    calls++;
+    const body = JSON.parse(options.body);
+    assert.equal(typeof body.format, 'object');
+    if (calls <= 2) return { ok: false, status: 500, text: async () => JSON.stringify({ error: 'prediction aborted, token repeat limit reached' }) };
+    return { ok: true, json: async () => ({ message: { content: JSON.stringify({ verdict: 'clear', reason: 'Looks fine.' }) } }) };
+  });
+  await run('check');
+  assert.equal(calls, 7);
+  assert.match(replies.at(-1), /1 unsure/);
+});

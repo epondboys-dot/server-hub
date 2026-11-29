@@ -39,21 +39,29 @@ async function inspect(contract, files) {
     'Return JSON with verdict (issue, clear, or unsure), reason (one plain sentence), file and evidence. ' +
     'For an issue, copy one complete relevant code line without the diff prefix or indentation and give its file. ' +
     'Use unsure if the visible code is insufficient. Clear applies only to the supplied scope.';
-  const body = JSON.stringify({ model: modelName(), stream: false, think: false, format: 'json',
-    options: { temperature: 0, num_ctx: 16384, num_predict: 500 },
+  // A JSON schema (not just 'json') keeps the model on the answer's shape: with plain 'json' at temperature 0,
+  // qwen3 can loop on whitespace until Ollama aborts ("token repeat limit reached", Nov 29).
+  const schema = { type: 'object', required: ['verdict', 'reason'], properties: {
+    verdict: { type: 'string', enum: ['issue', 'clear', 'unsure'] }, reason: { type: 'string' },
+    file: { type: 'string' }, evidence: { type: 'string' } } };
+  const bodyFor = temperature => JSON.stringify({ model: modelName(), stream: false, think: false, format: schema,
+    options: { temperature, repeat_penalty: 1.1, num_ctx: 16384, num_predict: 500 },
     messages: [{ role: 'system', content: prompt }, { role: 'user', content: JSON.stringify({ contract, files }) }] });
-  let res;
+  let res, said = '';
+  const readError = async r => { let t = ''; try { t = await r.text(); try { t = JSON.parse(t).error || t; } catch {} } catch {} return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 300); };
   for (let attempt = 1; attempt <= 2; attempt++) {
     res = await fetch(ollamaUrl() + '/api/chat', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180000),
-      headers: { 'Content-Type': 'application/json' }, body });
-    if (res.ok || res.status < 500 || attempt === 2) break;
-    await sleep(5000); // one retry: a 500 is often the model still loading or memory being freed after another job
+      headers: { 'Content-Type': 'application/json' }, body: bodyFor(attempt === 1 ? 0 : 0.3) });
+    if (res.ok || res.status < 500) break;
+    said = await readError(res);
+    if (attempt === 2) break;
+    await sleep(5000); // one retry: a 500 is often a loop (retried with a little variation) or the model still loading
   }
   if (!res.ok) {
-    // Say what Ollama said (e.g. "model requires more system memory", "model not found"), not just the code.
-    let said = '';
-    try { const t = await res.text(); try { said = JSON.parse(t).error || t; } catch { said = t; } } catch {}
-    said = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    // The model looped on this example twice: count it as unsure and carry on with the others.
+    if (/repeat limit|repetition/i.test(said)) return { verdict: 'unsure', reason: 'The local model got stuck repeating itself on this one.' };
+    // Otherwise say what Ollama said (e.g. "model requires more system memory", "model not found"), not just the code.
+    if (!said) said = await readError(res);
     throw new Error(`Local Ollama returned HTTP ${res.status} for ${modelName()}${said ? `: ${said}` : ''}.` +
       (/memory/i.test(said) ? ' Another model or job is probably using the memory; try again in a few minutes.' :
        /not found|pull/i.test(said) ? ` Check that ${modelName()} is installed on Jarvis (ollama list).` : ''));
