@@ -168,6 +168,17 @@ function modelFor(agent, tier, cfg) {
   if (agent === 'claude') return { model: cfg[`CLAUDE_MODEL_${T}`] || CLAUDE_MODELS[tier] };
   return { model: cfg[`CODEX_MODEL_${T}`] || null, effort: cfg[`CODEX_EFFORT_${T}`] || CODEX_EFFORT[tier] };
 }
+// A model named in plain words -> the name the tool expects (owner, Nov 29: "Codex model Astra 6" = GPT-6 Astra).
+// OpenAI's "<name> <version>" family names become gpt-<version>-<name>; anything else is lower-cased with dashes.
+// Unverified names are tried once; if the tool rejects one, Jarvis reruns on the default model and says so.
+function modelSlug(agent, name) {
+  const n = String(name || '').trim().toLowerCase().replace(/^gpt[\s-]*/, 'gpt-');
+  if (!n) return null;
+  if (agent === 'claude') { const c = /(opus|sonnet|haiku)/.exec(n); return c ? c[1] : n.replace(/\s+/g, '-'); }
+  let m = /^(astra|sol|luna)[\s-]*(\d+(?:\.\d+)?)$/.exec(n) || /^gpt-(\d+(?:\.\d+)?)[\s-]*(astra|sol|luna)$/.exec(n);
+  if (m) { const [name2, ver] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]]; return `gpt-${ver}-${name2}`; }
+  return n.replace(/\s+/g, '-');
+}
 function modelLabel(agent, m) { return agent === 'claude' ? m.model : `${m.model || 'default model'}, ${m.effort} effort`; }
 
 // ---- GitHub REST (merging a reviewed Jarvis branch). Token: JARVIS_PUSH_TOKEN, else Jarvis's saved GitHub login. ----
@@ -278,13 +289,22 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
       const t = state.tasks[id];
       const tier = tierFor(t);
       let m = modelFor(agent, tier, cfg), started = Date.now(), r;
-      try { r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m); }
+      const named = t && t.modelAsk && (t.agent === agent || !t.agent) ? modelSlug(agent, t.modelAsk) : null;
+      if (named) m = { ...m, model: named };
+      try { r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier, named) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m); }
       catch (e) {
+        if (named && !LIMIT_RE.test(e.message)) {
+          // The model the owner named wasn't accepted (or an old worker refused the extra word): once more on the default.
+          if (note) await note(`${NAMES[agent]} didn't accept the model "${named}" (${plainError(e).slice(0, 120)}); running it on its default model instead.`);
+          m = modelFor(agent, tier, cfg); started = Date.now(); if (t) { t.modelRejected = named; save(); }
+          r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+        } else {
         // A model the plan doesn't include (or a typo in the settings): run once more on the agent's default model.
         if (!/model|not available|not found|invalid|access|permission to use/i.test(e.message) || LIMIT_RE.test(e.message) || remote) throw e;
         if (note) await note(`${NAMES[agent]} couldn't use ${modelLabel(agent, m)} (${e.message.slice(0, 120)}); using its default model.`);
         m = {}; started = Date.now();
         r = await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+        }
       }
       const out = r.text;
       recordUsage({ id, repo: t ? t.repo : null, kind: write ? 'do' : (t && t.kind) || 'plan', agent, tier, model: m.model ? modelLabel(agent, m) : 'default',
@@ -321,9 +341,10 @@ async function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
 function sshArgs(m, command) {
   return ['-i', m.key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30', '-o', 'StrictHostKeyChecking=accept-new', `${m.user}@${m.host}`, command];
 }
-async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier) {
+async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier, model) {
   const repo = state.tasks[id] ? state.tasks[id].repo : '';
-  const out = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${write ? 'do' : 'plan'} ${id} ${repo} ${agent}${tier ? ' ' + tier : ''}`), timeoutMs, id, `${NAMES[agent]} on the ${m.name}`, prompt);
+  const mdl = model && /^[a-z0-9][a-z0-9.-]{0,39}$/.test(model) ? ` m:${model}` : '';
+  const out = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${write ? 'do' : 'plan'} ${id} ${repo} ${agent}${tier ? ' ' + tier : ''}${tier && mdl ? mdl : ''}`), timeoutMs, id, `${NAMES[agent]} on the ${m.name}`, prompt);
   const s = splitWorkerUsage(out);
   return { text: s.text, tokens: s.usage && s.usage.in != null ? { in: s.usage.in, out: s.usage.out } : null, cost: s.usage ? s.usage.cost : null };
 }
@@ -505,7 +526,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (am && !forced) { forced = /codex/i.test(am[1]) ? 'codex' : 'claude'; }
     const em = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b/i.exec(joined);
     if (em) tierPick = { low: 'light', medium: 'mid', high: 'top' }[(em[1] || em[2] || '').toLowerCase()] || em[3].toLowerCase();
-    const mm = /\bmodel\s+([A-Za-z][\w.-]*(?:\s\d[\w.]*)?)/i.exec(joined);
+    const mm = /\bmodel\s+([A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna)\b)?)/i.exec(joined);
     if (mm && !/^(tier|on|with|at|and)$/i.test(mm[1])) modelAsk = mm[1];
     const order = pickOrder(forced);
     let agent = order[0];
@@ -539,8 +560,8 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
     // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
-    const known = modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
-    if (modelAsk && !known) await reply(`Note: I can't pick "${modelAsk}" by name yet, so ${NAMES[agent]} uses its default model at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort (${tierFor(t)} tier). To make it the default, set it in ${agent === 'codex' ? "Codex's settings on that machine" : 'the Claude settings'}.`);
+    const known = false && modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
+    if (modelAsk) await reply(`Model: trying **${modelSlug(agent, modelAsk)}** (from "${modelAsk}") at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort. If ${NAMES[agent]} doesn't accept that name, I'll use its default model and tell you.`);
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${forced ? ' (your choice)' : ' (picked automatically)'}, ${tierFor(t)} tier${tierPick ? ' (your choice)' : ''}`} (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
@@ -623,6 +644,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     }
     if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
+    if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
     if (t.pushed) lines.push(`On GitHub as branch \`jarvis/${t.id}\`.`);
     if (t.status === 'failed') lines.push(t.plan ? `\`retry ${t.id}\` starts over from the plan in a clean copy (the partial work is replaced); \`discard ${t.id}\` drops it.` : '');
@@ -1123,7 +1145,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   // Keep the owner's agent / effort / model choice even if the router reworded the request.
-  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s\d[\w.]*)?/i]
+  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna)\b)?/i]
     .map(re => re.exec(t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
   await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, ctx);
   }

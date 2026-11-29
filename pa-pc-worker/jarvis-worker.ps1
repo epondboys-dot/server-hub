@@ -42,12 +42,15 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
 $ClaudeModel = @{ top = 'opus'; mid = 'sonnet'; light = 'haiku' }[$tier]
 $CodexEffort = @{ top = 'high'; mid = 'medium'; light = 'low' }[$tier]
+# A model the owner named (Nov 29), e.g. m:gpt-6-astra. Overrides the tier's model; Jarvis retries without it if rejected.
+$NamedModel = if ($Matches[6]) { $Matches[6].Trim().Substring(2) } else { '' }
+if ($NamedModel -and $agent -eq 'claude') { $ClaudeModel = $NamedModel }
 $script:UsageLine = $null
 $script:AgentStart = $null
 if (-not $Repos.ContainsKey($repoName)) { Fail "Unknown project '$repoName' on this machine" }
@@ -195,6 +198,7 @@ function RunAgent($write) {
       $outFile = Join-Path $env:TEMP "jarvis-codex-$id-$([guid]::NewGuid().ToString('N')).txt"
       $script:AgentStart = Get-Date
       $effortArgs = if ($CodexEffort) { @('-c', "model_reasoning_effort=`"$CodexEffort`"") } else { @() }
+      if ($NamedModel) { $effortArgs = @('-m', $NamedModel) + $effortArgs }
       $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) @effortArgs -o $outFile - 2>&1
       $script:UsageLine = '@@usage ' + (@{ ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
       $code = $LASTEXITCODE
