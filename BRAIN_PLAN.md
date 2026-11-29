@@ -32,6 +32,10 @@ For example, the T43 review ran 14 tests successfully. A separate queue check th
 
 Evaluate the local reviewer on held-back examples, including changes with no bug. Record missed defects, false alarms and requests for outside help. Once the owner accepts its results on a defined job, run that job with external agents disabled. Use the same process when Jarvis proposes the instructions, tools and tests for its next agent.
 
+In Discord, send `reviewer check` for six repeatable practice cases. Each goes to the Mac's local `qwen3:30b` independently, with the expected answer withheld from the prompt. The check scores the verdict and cited code line. A person still needs to judge the explanation.
+
+Send `reviewer T<n>` before reading an outside review. Jarvis compares the saved task base with the local hub branch, records both commits, and shows which files it reviewed. Its scope is changes to `tasks.js`, `discord-bot.js`, `knowledge.js` and `local-agent.js`. Older local branches can differ from GitHub, so compare the displayed commit with the one you intend to merge. The reviewer cannot approve, build or merge. The latest 30 completed runs are kept in `~/hub/reviewer/runs.json`; `reviewer last` recalls the newest. Use previously unseen real tasks to measure progress separately from the practice score.
+
 ## How it fits together
 
 ```

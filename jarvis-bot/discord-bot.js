@@ -16,6 +16,7 @@ const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
 const tasks = require('./tasks');
 const desk = require('./desk');
 const knowledge = require('./knowledge');
+const reviewer = require('./reviewer');
 
 // ---------- config ----------
 function loadEnv(file) {
@@ -240,6 +241,7 @@ const HELP = [
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30)',
+  '- `reviewer check`: test the local reviewer on six examples. `reviewer T<n>` reads the local hub task diff. `reviewer last` shows its last result.',
   '- `knowledge`: what the knowledge base holds and when it last learned',
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
   '- **Talk normally:** several things in one message ("check the desk, then plan what\'s next on retro"), ask about earlier work ("how did T28 go?", "what did that change?"), "do the same for crease", "undo that". If something could mean different things I ask one short question. I remember the conversation across restarts.',
@@ -337,6 +339,7 @@ async function onText(msg, text) {
   const cmd = text.toLowerCase();
   try {
     if (cmd === 'help') return send(msg.channel, HELP);
+    if (/^reviewer(?:\s|$)/.test(cmd)) return await reviewer.command(cmd.slice(8), message => send(msg.channel, message));
     if (cmd === 'phrases') {
       const list = tasks.loadPhrases();
       return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');
