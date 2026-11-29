@@ -247,6 +247,42 @@ function readUsage(sinceMs) {
   for (const l of lines) { if (!l) continue; try { const e = JSON.parse(l); if (Date.parse(e.at) >= sinceMs) out.push(e); } catch {} }
   return out;
 }
+
+async function localQuestion(text, cfg, reply) {
+  if (/^local results$/i.test(text.trim())) {
+    const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.localOnly);
+    const count = outcome => runs.filter(r => r.outcome === outcome).length;
+    return reply(`Local-only questions in the last 7 days: ${runs.length}. Answered: ${count('answered')}. Insufficient evidence: ${count('unsure')}. Errors: ${count('error')}. These are the agent's outcomes; answer accuracy still needs checking.`);
+  }
+  const match = /^local ask\s+(\S+)\s+([\s\S]+)$/i.exec(text.trim());
+  const proj = match && resolveProject(match[1].toLowerCase());
+  if (!proj) return reply('Use `local ask <project> <question>` with a project checked out on Jarvis.');
+  if (proj.remote) return reply('That project runs on the PA PC. Local questions read project copies on the Jarvis Mac.');
+  const url = cfg.OLLAMA_URL || 'http://127.0.0.1:11434';
+  if (!/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url)) return reply('Local questions require Ollama on the Jarvis Mac.');
+  const model = (cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b').trim();
+  if (/(?:^|[:-])cloud$/i.test(model)) return reply('Choose an installed local model for local questions.');
+  // Ollama's explicit :local source keeps even a model alias from using a cloud runner.
+  const localModel = /:local$/i.test(model) ? model : model + ':local';
+  return exclusive(`a local question on ${proj.repo}`, reply, async () => {
+    await reply(`Reading the existing ${proj.repo} checkout on Jarvis with ${localModel}.`);
+    const started = Date.now();
+    let outcome = 'error', rounds = 0, message;
+    try {
+      const answer = await localAgent.ask({ ...cfg, OLLAMA_AGENT_MODEL: localModel }, {
+        project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question: match[2],
+      });
+      rounds = answer.rounds;
+      outcome = answer.confident ? 'answered' : 'unsure';
+      message = answer.confident ? answer.text : 'I could not verify an answer from this checkout.';
+    } catch (e) {
+      message = `Local lookup stopped: ${plainError(e, 'Ollama on Jarvis')}.`;
+    }
+    recordUsage({ repo: proj.repo, kind: 'look', agent: 'local', model: localModel, machine: 'jarvis',
+      localOnly: true, outcome, rounds, ms: Date.now() - started, tokens: null, cost: 0 });
+    return reply(message);
+  });
+}
 // Claude Code's JSON output: { result, usage: {input_tokens, output_tokens, cache_*}, total_cost_usd, ... }
 function parseClaudeJson(stdout) {
   const txt = String(stdout || '').trim();
@@ -388,8 +424,9 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input) {
 }
 
 function resolveProject(word) {
-  const repo = PROJECTS[String(word || '').toLowerCase()];
-  if (!repo) return null;
+  const key = String(word || '').toLowerCase();
+  if (!Object.hasOwn(PROJECTS, key)) return null;
+  const repo = PROJECTS[key];
   if (REMOTE[repo]) return { repo, remote: REMOTE[repo], dir: HOME };
   const dir = path.join(PROJECTS_DIR, repo);
   return fs.existsSync(path.join(dir, '.git')) ? { repo, dir } : null;
@@ -409,6 +446,7 @@ const USAGE = [
   '**Agent tasks** (Claude Code or Codex; nothing reaches GitHub without you)',
   '- **Just talk to me.** "what\'s next on retro", "fix the login bug in x3", "take a look at the project": I work out the project (and remember it for follow-ups), read it with Claude Code or Codex, and bring back a plan. Say `go` to carry it out, or tell me what to change. Questions about a project ("how does scoring work in sixes?") get an answer from the files. Anything new while an agent works waits in line; nothing gets interrupted. `stop` stops the running job.',
   '- `work on <anything>` / `look <project> <question>`: the same, spelled out',
+  '- `local ask hub How does the queue work?`: read the existing project copy using Ollama only. `local results`: local-only outcomes in the last seven days.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
@@ -1339,5 +1377,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };

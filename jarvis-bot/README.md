@@ -1,13 +1,14 @@
-# Jarvis Discord bot (Brain Phase 1, read-only)
+# Jarvis Discord bot
 
 Jarvis's private phone channel. Written November 20, 2026. It runs on the Mac mini `jarvis` as the standard user `jarvis`, starts at boot, and:
 
 - answers **only the owner accounts** listed in `OWNER_DISCORD_ID` (BDev and epondboys, comma-separated); everyone else, and every other bot, is ignored
 - `status`: uptime, disk, local AI (Ollama) health and models, whether `tradingserver` answers over Tailscale
 - `briefing`: the "Needs you" list from a daily briefing file, if one is set
-- anything else: asks the local model (`qwen3:30b` by default); nothing leaves the hub except the reply to you
+- `local ask hub How does task approval work?`: asks Ollama to read the Mac's current hub checkout. The explicit local command skips Git fetch, live desk requests, and external coding agents. If the files do not support an answer, Jarvis reports that. `local results` counts answers, uncertain results and errors over seven days.
+- Ordinary project questions and coding requests follow the configured routing and may use Claude Code or Codex. `help` lists the commands on the installed bot.
 - posts a morning summary at 07:30
-- **cannot act**: no commands on request, no file changes, no sending elsewhere, no trading, no credential files except its own config
+- Task commands can plan, build, push and merge through the project's configured approval flow.
 
 The code lives in `/opt/jarvis-bot`, owned by root, so the bot can't rewrite itself. The token lives only in `/Users/jarvis/.jarvis-bot.env` (owner `jarvis`, mode 600). Never in this repo, a note, a photo or a chat.
 

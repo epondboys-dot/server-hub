@@ -60,7 +60,7 @@ const TOOLS = [
 ];
 
 async function chat(cfg, messages, timeoutMs) {
-  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
+  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({ model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, tools: TOOLS, options: { temperature: 0.2, num_ctx: 32768 }, messages }) });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   return (await res.json()).message || {};
