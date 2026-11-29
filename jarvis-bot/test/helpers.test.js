@@ -1,0 +1,103 @@
+// Pure helpers behind plain-words choices, error messages, the daily digest and machine health.
+// Run: node --test jarvis-bot/test/
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-helpers-'));
+process.env.HOME = home; process.env.USERPROFILE = home;
+const tasks = require('../tasks');
+const health = require('../health');
+const { modelSlug, parseChoice, short, plainError, attention, state } = tasks._test;
+test.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+test('model names in plain words become the names the tools expect', () => {
+  assert.equal(modelSlug('codex', 'Astra 6'), 'gpt-6-astra');
+  assert.equal(modelSlug('codex', 'GPT-6 Astra'), 'gpt-6-astra');
+  assert.equal(modelSlug('codex', 'sol 6.2'), 'gpt-6.2-sol');
+  assert.equal(modelSlug('codex', 'terra 6.1'), 'gpt-6.1-terra');
+  assert.equal(modelSlug('codex', 'gpt-5.6-luna'), 'gpt-5.6-luna');
+  assert.equal(modelSlug('claude', 'Opus'), 'opus');
+  assert.equal(modelSlug('codex', ''), null);
+});
+
+test('agent, model and effort are read from a sentence', () => {
+  assert.deepEqual(parseChoice('for sixes use codex model astra 6 on medium effort'), { agent: 'codex', model: 'astra 6', tier: 'mid' });
+  assert.deepEqual(parseChoice('claude high effort'), { agent: 'claude', model: null, tier: 'top' });
+  assert.deepEqual(parseChoice('codex light'), { agent: 'codex', model: null, tier: 'light' });
+  assert.deepEqual(parseChoice('just do it'), { agent: null, model: null, tier: null });
+});
+
+test('shortened text never leaves a code span or bold open', () => {
+  const s = short('restart only with `control-center/start.sh` please and more words here', 30);
+  assert.equal((s.match(/`/g) || []).length % 2, 0);
+  assert.ok(s.endsWith('…'));
+  assert.equal(short('tiny', 30), 'tiny');
+  const b = short('see **bold words that go on** ok', 14);
+  assert.equal((b.match(/\*\*/g) || []).length % 2, 0);
+});
+
+test('technical errors become plain sentences', () => {
+  assert.match(plainError(new Error('ssh: connect to host 10.10.10.87 port 22: Operation timed out'), 'the PA PC'), /couldn't reach the PA PC/);
+  assert.match(plainError(new Error('GitHub 401: Bad credentials')), /token/);
+  assert.match(plainError(new Error('GitHub 403: Resource not accessible by personal access token')), /isn't allowed/);
+  assert.match(plainError(new Error('GitHub 409: merge conflict')), /conflicts/);
+  assert.equal(plainError(new Error('something odd')), 'something odd');
+});
+
+test('"what needs me" hides tasks untouched for two weeks but says how many', () => {
+  const s = state(); s.tasks = {};
+  const old = new Date(Date.now() - 20 * 864e5).toISOString(), now = new Date().toISOString();
+  s.tasks.T1 = { id: 'T1', n: 1, repo: 'retro-game-platform', status: 'planned', channel: 'c', request: 'old plan', created: old };
+  s.tasks.T2 = { id: 'T2', n: 2, repo: 'retro-game-platform', status: 'planned', channel: 'c', request: 'new plan', created: now };
+  const out = attention('c', 1);
+  assert.match(out, /T2/);
+  assert.doesNotMatch(out, /T1 \(/);
+  assert.match(out, /1 older task/);
+  s.tasks = { T1: s.tasks.T1 };
+  assert.match(attention('c', 1), /No tasks.*\n1 older task/);
+});
+
+test('the daily digest reports merged, finished, stopped and waiting work', () => {
+  const s = state(); s.tasks = {};
+  const now = new Date().toISOString(), old = new Date(Date.now() - 3 * 864e5).toISOString();
+  s.tasks.T5 = { id: 'T5', n: 5, repo: 'server-hub', status: 'done', created: old, finished: now, merged: now };
+  s.tasks.T6 = { id: 'T6', n: 6, repo: 'ai-daytrading-bot', status: 'done', created: now, finished: now, pushed: true };
+  s.tasks.T7 = { id: 'T7', n: 7, repo: 'the-crease', status: 'failed', created: now, finished: now };
+  s.tasks.T8 = { id: 'T8', n: 8, repo: 'retro-game-platform', status: 'planned', created: now };
+  s.tasks.T9 = { id: 'T9', n: 9, repo: 'retro-game-platform', status: 'done', created: old, finished: old };
+  const d = tasks.dailyDigest();
+  assert.match(d, /Merged: T5/);
+  assert.match(d, /Finished: T6 \(trading\) \(pushed\)/);
+  assert.match(d, /Stopped: T7/);
+  assert.match(d, /Waiting on you: .*T6 to merge.*T8 plan/);
+  assert.doesNotMatch(d.split('Waiting on you')[0], /T9/); // finished 3 days ago: not in "since yesterday"
+  assert.match(d, /T9 to review/);                           // but still waiting on the owner
+  s.tasks = {};
+  assert.match(tasks.dailyDigest(), /No agent work/);
+});
+
+test('logs keep only recent days', () => {
+  const f = path.join(home, 'log.jsonl');
+  const old = new Date(Date.now() - 90 * 864e5).toISOString(), now = new Date().toISOString();
+  fs.writeFileSync(f, [JSON.stringify({ at: old, a: 1 }), JSON.stringify({ at: now, a: 2 }), 'not json'].join('\n') + '\n');
+  assert.equal(tasks.trimLog(f, 60), 2);
+  assert.deepEqual(fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l).a), [2]);
+  assert.equal(tasks.trimLog(f, 60), 0);
+  assert.equal(tasks.trimLog(path.join(home, 'missing.jsonl')), 0);
+});
+
+test('health levels and alerts: posted once, again on worsening, and on recovery', () => {
+  const { tempLevel, diskLevel, T } = health._test, t = T({});
+  assert.equal(tempLevel(50, 83, 90), 'ok'); assert.equal(tempLevel(85, 83, 90), 'warn'); assert.equal(tempLevel(95, 83, 90), 'bad'); assert.equal(tempLevel(null, 83, 90), 'info');
+  assert.equal(diskLevel(50, t), 'ok'); assert.equal(diskLevel(8, t), 'warn'); assert.equal(diskLevel(3, t), 'bad');
+  const res = level => ({ machines: [{ name: 'PA PC', online: true, readings: [{ key: 'pa.gpuTemp', label: 'GPU temp', value: 'x', level }] }] });
+  assert.equal(health.alerts(res('warn')).length, 1);
+  assert.equal(health.alerts(res('warn')).length, 0);            // same problem: not repeated
+  assert.equal(health.alerts(res('bad')).length, 1);             // got worse: posted again
+  assert.match(health.alerts(res('ok'))[0], /Back to normal: PA PC gpu temp/);
+  assert.equal(health.alerts(res('ok')).length, 0);
+});

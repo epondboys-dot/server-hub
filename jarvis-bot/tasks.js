@@ -1338,13 +1338,53 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
 }
 
+// The morning post's "since yesterday" part (owner, Nov 29: daily summary). All channels; plain words.
+function dailyDigest(sinceMs = Date.now() - 864e5) {
+  const since = t => x => Date.parse(t[x] || '') >= sinceMs;
+  const all = Object.values(state.tasks);
+  const merged = all.filter(t => since(t)('merged'));
+  const finished = all.filter(t => since(t)('finished') && !since(t)('merged'));
+  const name = t => `${t.id} (${NAME_OF[t.repo] || t.repo})`;
+  const lines = [];
+  if (merged.length) lines.push(`- Merged: ${merged.map(name).join(', ')}`);
+  const by = st => finished.filter(t => st.includes(t.status));
+  if (by(['done']).length) lines.push(`- Finished: ${by(['done']).map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
+  if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
+  if (by(['failed', 'interrupted']).length) lines.push(`- Stopped: ${by(['failed', 'interrupted']).map(name).join(', ')} (\`details T<n>\`)`);
+  const waiting = all.filter(t => !t.merged && !t.queued && !isStale(t) &&
+    (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
+  if (waiting.length) lines.push(`- Waiting on you: ${waiting.map(t => `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`).join(', ')} (\`what needs me?\`)`);
+  const runs = readUsage(sinceMs);
+  if (runs.length) {
+    const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + ((r.tokens && (r.tokens.input || 0) + (r.tokens.output || 0)) || 0), 0);
+    lines.push(`- Agent runs: ${runs.length} (Claude ${n('claude')}, Codex ${n('codex')}, local ${n('local')})${tok ? `, about ${Math.round(tok / 1000)}k tokens` : ''}`);
+  }
+  return lines.length ? `**Since yesterday**\n${lines.join('\n')}` : '**Since yesterday**\nNo agent work.';
+}
+
+// Logs that only grow (usage, health) keep the last `days` days; called once a day.
+function trimLog(file, days = 60) {
+  try {
+    const cut = Date.now() - days * 864e5, lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    const keep = lines.filter(l => { try { return Date.parse(JSON.parse(l).at) >= cut; } catch { return false; } });
+    if (keep.length === lines.length) return 0;
+    fs.writeFileSync(file + '.tmp', keep.join('\n') + '\n', { mode: 0o600 }); fs.renameSync(file + '.tmp', file);
+    return lines.length - keep.length;
+  } catch { return 0; }
+}
+
 function focusOf(channel) { return (state.focus || {})[channel || 'dm'] || null; }
 
 const ATTENTION_RE = /^(?:what needs me\??|attention(?:\s+([1-9]\d{0,5}))?)$/i;
+const STALE_DAYS = 14; // tasks untouched this long leave "what needs me" (they stay in `tasks` and `details`)
+const lastTouched = t => Math.max(...[t.created, t.approved, t.finished, t.merged].map(x => Date.parse(x || '') || 0));
+const isStale = t => { const at = lastTouched(t); return at > 0 && Date.now() - at > STALE_DAYS * 864e5; }; // no date recorded: never stale
 function attention(channel, page) {
   const rows = [];
+  let stale = 0;
   for (const t of Object.values(state.tasks)) {
     if (t.channel !== channel || t.queued || t.merged) continue;
+    if (isStale(t)) { if (['planned', 'failed', 'interrupted', 'done'].includes(t.status) && !t.empty) stale++; continue; }
     let action;
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
     else if (t.status === 'failed' || t.status === 'interrupted') action = `${t.status} · \`details ${t.id}\``;
@@ -1355,14 +1395,15 @@ function attention(channel, page) {
     }
     if (action) rows.push({ t, action });
   }
-  if (!rows.length) return 'No tasks in this channel are waiting for approval, blocked, or recorded as ready for review.';
+  const staleNote = stale ? `${stale} older task${stale === 1 ? '' : 's'} (untouched ${STALE_DAYS}+ days) not shown; \`tasks\` lists everything, \`discard T<n>\` clears one.` : '';
+  if (!rows.length) return ['No tasks in this channel are waiting for approval, blocked, or recorded as ready for review.', staleNote].filter(Boolean).join('\n');
   rows.sort((a, b) => Number(a.t.status === 'done') - Number(b.t.status === 'done') || b.t.n - a.t.n);
   const pages = Math.ceil(rows.length / 6);
   if (page > pages) return `Only ${pages} page(s) of tasks here. Send \`attention ${pages}\`.`;
   const lines = rows.slice((page - 1) * 6, page * 6).map(({ t, action }) =>
     `- ${t.id} (${NAME_OF[t.repo] || t.repo}): ${action}\n  ${short(t.request || '', 70)}`);
   return [`**Needs your attention** · ${rows.length} recorded · page ${page}/${pages}`, ...lines,
-    ...(page < pages ? [`More: \`attention ${page + 1}\`.`] : [])].join('\n');
+    ...(page < pages ? [`More: \`attention ${page + 1}\`.`] : []), ...(staleNote && page === pages ? [staleNote] : [])].join('\n');
 }
 
 // Nightly backup of the Sixes working folder (non-destructive; skipped quietly if the PA PC is off).
@@ -1420,5 +1461,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
