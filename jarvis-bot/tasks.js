@@ -125,7 +125,7 @@ async function exclusive(label, reply, fn) {
     active = null;
     const next = queue.shift();
     if (!next) setImmediate(flushIdle);
-    if (next) setImmediate(() => exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${e.message}`)));
+    if (next) setImmediate(() => exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${plainError(e)}`)));
   }
 }
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
@@ -190,6 +190,18 @@ async function gh(cfg, method, url, body) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`GitHub ${res.status}: ${j.message || res.statusText}`);
   return j;
+}
+// Technical errors in plain words (owner sweep, Nov 29: raw "GitHub 404" / "spawn ENOENT" told him nothing).
+function plainError(e, where = '') {
+  const m = String((e && (e.stderr || e.message)) || e || '').trim();
+  if (/ETIMEDOUT|timed out|No route to host|Could not resolve|Connection refused|Connection closed|ECONNREFUSED|EHOSTUNREACH|Network is unreachable/i.test(m)) return `couldn't reach ${where || 'the other machine'} (asleep, off or offline?)`;
+  if (/Permission denied \(publickey|Host key verification failed/i.test(m)) return `${where || 'the other machine'} refused Jarvis's key`;
+  if (/GitHub 401|Bad credentials/i.test(m)) return 'GitHub rejected the token (expired or wrong)';
+  if (/GitHub 403/i.test(m)) return `GitHub said the token isn't allowed to do that (${m.replace(/^.*GitHub 403:\s*/, '').slice(0, 80)}); check its permissions`;
+  if (/GitHub 409|merge conflict|not mergeable/i.test(m)) return 'it conflicts with newer changes on main; ask me to plan an update of the branch';
+  if (/timeout|SIGTERM|killed/i.test(m)) return 'it ran out of time and was stopped';
+  if (LIMIT_RE.test(m)) return 'the agent is at its usage limit';
+  return m.slice(0, 300);
 }
 const pendingMerge = new Map(); // task id -> { at, ahead, files }
 // After a merge: what the owner still needs to do for the change to take effect.
@@ -413,7 +425,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       const go = async () => {
         if (startMsg) await reply(startMsg);
         try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '')); }
-        catch (e) { return reply(`${label} ${op} on the ${m.name}: ${e.message}`); }
+        catch (e) { return reply(`${label} ${op} on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
       };
       return op === 'status' ? go() : exclusive(`${op} ${word}`, reply, go);
     };
@@ -520,7 +532,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     if (!machine) {
       try { latest = refresh(proj.dir); } catch (e) {
         state.next--; save();
-        return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${String(e.stderr || e.message).trim().slice(0, 300)}`);
+        return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
       }
     }
     const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
@@ -545,7 +557,8 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       'If the request is open-ended (for example "what is next" or "keep going"), first read the project\'s status, plan,',
       'handoff and work-order documents and recent commits, say in two lines where the project stands, then plan the single most',
       'valuable next step that can be done safely without the owner at the keyboard.',
-      'Do not change anything. Reply with: a one-line summary; numbered steps; the files you would change;',
+      `If what the owner asks for clearly lives in a different project than this one (${[...new Set(Object.values(NAME_OF))].join(', ')}), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else.`,
+      'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
       `Request: ${request}`,
     ].filter(Boolean).join('\n');
@@ -567,13 +580,22 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
+      // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
+      const wrong = /^\s*WRONG PROJECT:\s*([\w-]+)\s*[-–:]?\s*(.*)$/im.exec(res.out || '');
+      const other = wrong ? resolveProject(wrong[1].toLowerCase()) : null;
+      if (other && other.repo !== proj.repo && !ctx.redirected) {
+        t.status = 'superseded'; t.finished = new Date().toISOString(); save();
+        await reply(`${id}: that lives in **${NAME_OF[other.repo] || other.repo}**, not ${NAME_OF[proj.repo] || proj.repo}${wrong[2] ? ` (${short(wrong[2], 120)})` : ''}. Planning it there instead.`);
+        setImmediate(() => handle(`${kind} ${NAME_OF[other.repo] || other.repo} ${request}${forced ? ` --${forced}` : ''}`, author, cfg, reply, { ...ctx, redirected: true }).catch(e => reply(`Couldn't re-plan: ${plainError(e)}`)));
+        return;
+      }
       t.status = kind === 'look' ? 'answered' : 'planned';
       save();
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
       return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it, just tell me what to change. Nothing changes until then.`);
     } catch (e) {
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
-      return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${e.message}`);
+      return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
     });
   }
@@ -629,7 +651,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       const prompt = ['Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.', projectNote(t.repo),
         'Leave your edits in the working folder; do not commit, push or change git settings (Jarvis backs up before and after).',
-        'Finish with a short plain-text summary: what changed, anything the owner should check or build.',
+        'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then anything the owner should check or build.',
         `Original request: ${t.request}`, `Approved plan:\n${t.plan}`].filter(Boolean).join('\n');
       try {
         const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
@@ -640,7 +662,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
             : 'Next: `build sixes` to compile it (you confirm), `sixes status`, or `push sixes` once it is committed and the rigs are in sync.'].join('\n'));
       } catch (e) {
         t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
-        return reply(`**${t.id}** stopped on the ${machine.name}: ${e.message}\nAny edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.`);
+        return reply(`**${t.id}** stopped on the ${machine.name}: ${plainError(e, `the ${machine.name}`)}.\nAny edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.`);
       }
     }
     const src = path.join(PROJECTS_DIR, t.repo);
@@ -658,7 +680,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         projectNote(t.repo),
         'Run the project\'s tests if it has them. Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
-        'Finish with a short plain-text summary: what changed, test results, anything the owner should check.',
+        'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
         `Original request: ${t.request}`,
         `Approved plan:\n${t.plan}`,
       ].filter(Boolean).join('\n');
@@ -688,16 +710,20 @@ async function handle(text, author, cfg, reply, ctx = {}) {
           `Or \`discard ${t.id}\` to drop it.`,
         ].join('\n'));
       }
+      if (log === '(no commits)') {
+        t.empty = true; save();
+        return reply([`**${t.id} finished but changed nothing** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}).`, t.summary, '',
+          `Nothing to push or merge. \`discard ${t.id}\` clears it; tell me what should change and I'll plan it again.`].join('\n'));
+      }
+      const files = stat.split('\n').length - 1;
       return reply([
-        `**${t.id} done** (${t.repo}, ${NAMES[t.doneBy] || ''}, branch \`${branch}\`)`, t.summary, '',
+        `**${t.id} done** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}): ${files} file${files === 1 ? '' : 's'} changed on branch \`${branch}\`, main untouched.`, t.summary, '',
         '```', log, stat.split('\n').slice(-12).join('\n'), '```',
-        `Send \`push ${t.id}\` to put it on GitHub as branch \`${branch}\` for review (never main), or review and push it yourself from a PC:`,
-        '```', `git fetch epondboys@10.10.10.240:/Users/jarvis/work/${t.id} ${branch}:${branch}`, `git log -p ${t.base.slice(0, 7)}..${branch}`, `git push origin ${branch}`, '```',
-        `Or \`discard ${t.id}\` to throw it away.`,
+        `Next: \`push ${t.id}\`, then \`merge ${t.id}\` (it shows what changes before you confirm). Or \`discard ${t.id}\` to throw it away.`,
       ].join('\n'));
     } catch (e) {
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
-      return reply(`**${t.id}** stopped: ${e.message}\nThe copy is kept at ~/work/${t.id}; \`discard ${t.id}\` removes it.`);
+      return reply(`**${t.id}** stopped: ${plainError(e)}.\nThe copy is kept at ~/work/${t.id}; \`discard ${t.id}\` removes it.`);
     }
     });
   }
@@ -740,7 +766,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
       t.pushed = new Date().toISOString(); save();
       const url = remoteWebUrl(src);
-      return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\n${url ? `Review and merge: ${url}/compare/main...${branch}?expand=1` : ''}`);
+      return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\nNext: \`merge ${t.id}\`${t.repo === 'bridges-app' ? ' is done by a founder on GitHub' : ''}.${url ? ` To read the changes on GitHub: <${url}/compare/main...${branch}?expand=1>` : ''}`);
     } catch (e) {
       const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token || '\u0000', '***').slice(0, 300);
       return reply(`Couldn't push ${t.id}: ${msg}`);
@@ -806,7 +832,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     } catch (e) {
       // e.g. the branch was deleted on GitHub between `merge` and `confirm merge`.
       if (/GitHub 404/.test(e.message)) return reply(nothingToMerge());
-      return reply(`Couldn't merge ${t.id}: ${e.message}`);
+      return reply(`Couldn't merge ${t.id}: ${plainError(e)}.`);
     }
   }
 
@@ -831,7 +857,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         const r = await runAgent('claude', cfg, PROJECTS_DIR, prompt, false, 20 * 60000, id, m);
         recordUsage({ id, repo: null, kind: 'think', agent: 'claude', tier, model: m.model, machine: 'jarvis', ms: Date.now() - t0, tokens: r.tokens, cost: r.cost });
         return reply(r.text || '(no answer)');
-      } catch (e) { return reply(`Couldn't think that through: ${e.message.slice(0, 300)}`); }
+      } catch (e) { return reply(`Couldn't think that through: ${plainError(e)}`); }
     });
   }
 
@@ -842,7 +868,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
     const machine = machineFor(t.repo, cfg);
     if (machine) {
       try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, ''); }
-      catch (e) { return reply(`Couldn't reach the ${machine.name} to discard ${t.id}: ${e.message}`); }
+      catch (e) { return reply(`Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`); }
       t.status = 'discarded'; save();
       return reply(`${t.id} discarded on the ${machine.name}.`);
     }
@@ -899,7 +925,7 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = [
     'You route messages for Jarvis, the owner\'s hub assistant. Do not answer the message; only classify it.',
-    'Projects: trading (AI trading desk: paper trading, market map, Alpaca), retro (Rewind Arcade, the retro/indie browser game platform and store),',
+    'Projects: trading (AI trading desk: paper trading, market map, Alpaca, the desk web page and its labels/feeds, the phone desk page), retro (Rewind Arcade, the retro/indie browser game platform and store),',
     'crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine),',
     'bridges (Bridges to Brilliance, the nonprofit\'s Base44 app: assessments, client/staff/doctor profiles),',
     'hub (the hub\'s own code: Jarvis himself, his commands, the self-updater, machine setup scripts, the PA PC worker).',
@@ -911,7 +937,7 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     'intent "chat": anything else: general questions, greetings, opinions, questions about the hub machines, or announcing a topic with no request yet (e.g. "I want to work on retro" alone is chat, but it still names the project).',
     'project: the project it is about, using the conversation and the current focus for words like "it", "the project", "this"; "none" if unclear.',
     'revise: true only if the owner is changing or adding to the plan Jarvis just proposed instead of asking for something new.',
-    'request: the owner\'s request restated as one self-contained sentence (resolve "it"/"that" from the conversation).',
+    'request: the owner\'s request restated as one self-contained sentence (resolve "it"/"that" from the conversation). Keep any agent, model or effort words exactly ("using Codex", "medium effort", "best model").',
     'corrects_previous: true if the owner is saying Jarvis misunderstood the previous message (e.g. "no", "I don\'t want a task, I want a report", "I meant ...", "not that"); then classify what they actually want.',
     'intent "task": the owner asks about an EARLIER agent task (how did T28 go, what did that task change, why did it fail, show me the plan, is it done). Put its id in "task" (use the recent tasks list and the conversation for "it"/"that one"/"the last one").',
     'intent "discuss": the owner wants advice, a decision or to think something through that is bigger than one project\'s files (what to focus on, priorities across projects, should we do X or Y, help me think about ...). Not small talk. Put the full question in "request".',
@@ -963,6 +989,8 @@ async function converse(text, author, cfg, reply, ctx = {}) {
       await reply(`Nothing is waiting for your go.${failed ? ` ${failed.id} (${NAME_OF[failed.repo] || failed.repo}) failed earlier: \`retry ${failed.id}\` runs it again from its plan.` : ' Tell me what you want done, or `tasks` to see recent work.'}`);
       return true;
     }
+    const others = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'planned' && x.id !== t.id && Date.now() - Date.parse(x.created) < 6 * 3600 * 1000).map(x => x.id);
+    if (others.length) await reply(`Going with **${t.id}** (${NAME_OF[t.repo] || t.repo}: ${short(t.request, 60)}). Also waiting: ${others.join(', ')} (\`approve <id>\` for those).`);
     return handle(`approve ${t.id}`, author, cfg, reply, ctx).then(() => true);
   }
   // "Go, and then ..." / "yes and also ...": approve the plan on the table first, then treat the rest as the next request
@@ -981,6 +1009,10 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     const t = latestTask(channel, ['done'], 3 * 24 * 3600 * 1000);
     if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
     await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
+  }
+  if (/^(merge|merge it|merge that|merge the last one)[.! ]*$/i.test(t0)) {
+    const t = Object.values(state.tasks).filter(x => x.pushed && !x.merged && x.repo !== 'bridges-app').sort((a, b) => b.n - a.n)[0];
+    await (t ? handle(`merge ${t.id}`, author, cfg, reply, ctx) : reply('Nothing pushed is waiting to be merged. `push T<n>` first.')); return true;
   }
   if (STOP_RE.test(t0) && busy()) {
     if (running) { running.child.kill('SIGTERM'); await reply(`Stopping ${running.id}.`); }

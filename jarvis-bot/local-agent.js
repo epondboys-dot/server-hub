@@ -66,6 +66,7 @@ async function chat(cfg, messages, timeoutMs) {
 // Returns { text, confident, rounds, ms, model } or throws.
 async function ask(cfg, { root, project, question, knowledge, note }) {
   const started = Date.now();
+  let toolUses = 0;
   root = fs.realpathSync(root);
   const sys = [
     `You are Jarvis's local research agent for the project "${project}". Answer the owner's question about this project using only what you find.`,
@@ -80,11 +81,17 @@ async function ask(cfg, { root, project, question, knowledge, note }) {
     const msg = await chat(cfg, messages, 180000);
     messages.push(msg);
     const calls = msg.tool_calls || [];
+    if (!calls.length && toolUses < 2 && round < MAX_ROUNDS - 1) {
+      // It tried to answer (or give up) without looking (T34, Nov 28: "not sure" after 1 step). Make it search first.
+      messages.push({ role: 'user', content: 'Before answering, use the tools: search for the key words of the question and read the files that match. Then answer.' });
+      continue;
+    }
     if (!calls.length) {
       const text = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       const confident = /CONFIDENCE:\s*high\s*$/i.test(text);
       return { text: text.replace(/\n?CONFIDENCE:\s*\w+\s*$/i, '').trim(), confident: confident && text.length > 40, rounds: round, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
     }
+    toolUses += Math.min(calls.length, 4);
     for (const c of calls.slice(0, 4)) {
       const fn = c.function || {}; let a = fn.arguments || {}; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
       let out;
