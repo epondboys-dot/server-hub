@@ -10,7 +10,7 @@ let CFG = {};
 const modelName = () => CFG.OLLAMA_REVIEW_MODEL || CFG.OLLAMA_AGENT_MODEL || CFG.OLLAMA_MODEL || 'qwen3:30b';
 const ollamaUrl = () => (CFG.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const VERSION = 1;
+const VERSION = 2;
 const FILES = ['tasks.js', 'discord-bot.js', 'local-agent.js', 'knowledge.js'].map(name => 'jarvis-bot/' + name);
 const LIMIT = 24000;
 const cases = [
@@ -52,16 +52,15 @@ async function inspect(contract, files) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     res = await fetch(ollamaUrl() + '/api/chat', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180000),
       headers: { 'Content-Type': 'application/json' }, body: bodyFor(attempt === 1 ? 0 : 0.3) });
-    if (res.ok || res.status < 500) break;
+    if (res.ok) break;
     said = await readError(res);
-    if (attempt === 2) break;
+    if (res.status < 500 || attempt === 2) break;
     await sleep(5000); // one retry: a 500 is often a loop (retried with a little variation) or the model still loading
   }
   if (!res.ok) {
     // The model looped on this example twice: count it as unsure and carry on with the others.
-    if (/repeat limit|repetition/i.test(said)) return { verdict: 'unsure', reason: 'The local model got stuck repeating itself on this one.' };
+    if (res.status >= 500 && /repeat limit|repetition/i.test(said)) return { verdict: 'unsure', reason: 'The local model got stuck repeating itself on this one.' };
     // Otherwise say what Ollama said (e.g. "model requires more system memory", "model not found"), not just the code.
-    if (!said) said = await readError(res);
     throw new Error(`Local Ollama returned HTTP ${res.status} for ${modelName()}${said ? `: ${said}` : ''}.` +
       (/memory/i.test(said) ? ' Another model or job is probably using the memory; try again in a few minutes.' :
        /not found|pull/i.test(said) ? ` Check that ${modelName()} is installed on Jarvis (ollama list).` : ''));
@@ -85,14 +84,16 @@ async function benchmark() {
   const results = [];
   for (const [id, contract, code, expected] of cases) {
     const files = [{ file: 'workflow.js', patch: code.split('\n').map(line => '+' + line).join('\n') }];
-    const result = await inspect(contract, files);
+    let result;
+    try { result = await inspect(contract, files); }
+    catch (error) { throw new Error(`Case ${id} stopped after ${results.length}/${cases.length} completed. ${error.message}`); }
     let score;
     if (result.verdict === 'unsure') score = 'unsure';
     else if (!expected) score = result.verdict === 'clear' ? 'clear' : 'falseAlarms';
     else if (result.verdict === 'clear') score = 'missed';
     else score = expected.includes(result.evidence) ? 'located' : 'wrongLine';
     counts[score]++;
-    results.push({ id, result, score });
+    results.push({ id, contract, expected: expected ? 'issue' : 'clear', result, score });
   }
   return { kind: 'check', counts, results };
 }
@@ -128,16 +129,30 @@ async function taskReview(id, home) {
 function format(record) {
   if (record.kind === 'check') {
     const c = record.counts;
-    return `Local reviewer · ${record.model} · check v${record.version}\nSix examples (three bugs, three clean): ${c.located} bugs located, ${c.missed} called clear, ${c.wrongLine} wrong location, ${c.clear} clean called clear, ${c.falseAlarms} false alarms, ${c.unsure} unsure.\nThese are practice results. Judge real-task findings separately.`;
+    return `Local reviewer · ${record.model} · check v${record.version}\nSix examples (three bugs, three clean): ${c.located} bugs located, ${c.missed} called clear, ${c.wrongLine} wrong location, ${c.clear} clean called clear, ${c.falseAlarms} false alarms, ${c.unsure} unsure.\nSend \`reviewer details\` for each practice verdict.`;
   }
   const r = record.result;
   return `Local review · ${record.id} at ${record.head.slice(0, 8)} · ${r.verdict}\n${r.reason}` +
     (r.file ? `\n${r.file}: ${r.evidence.slice(0, 220)}` : '') + `\nReviewed changes in: ${record.files.join(', ')}.`;
 }
 
+function formatDetails(run) {
+  const labels = { located: 'Bug located', missed: 'Missed bug', wrongLine: 'Wrong code line',
+    clear: 'Correctly called clear', falseAlarms: 'False alarm', unsure: 'Unsure' };
+  const lines = [`Last completed practice check · ${run.model} · v${run.version} · ${run.at}`];
+  for (const item of run.results) {
+    // v1 saved the verdict and score, but not the contract or answer key.
+    const legacy = run.version === 1 && cases.find(([id]) => id === item.id);
+    const contract = item.contract || (legacy && legacy[1]) || '';
+    const expected = item.expected || (legacy && (legacy[3] ? 'issue' : 'clear'));
+    lines.push(`${item.id}. ${labels[item.score] || item.score} · expected ${expected || 'unknown'}, got ${item.result.verdict}. ${contract}` +
+      `\nJarvis: ${String(item.result.reason || '').replace(/\s+/g, ' ').slice(0, 140)}`);
+  }
+  return lines.join('\n');
+}
+
 let running = false;
 async function command(input, reply, home = os.homedir(), cfg = {}) {
-  CFG = cfg || {};
   const arg = input.trim().toLowerCase();
   const dir = path.join(home, 'hub/reviewer');
   const store = path.join(dir, 'runs.json');
@@ -149,9 +164,14 @@ async function command(input, reply, home = os.homedir(), cfg = {}) {
     const last = history().at(-1);
     return reply(last ? format(last) : 'No local reviews yet. Send `reviewer check` to run the six examples.');
   }
-  if (arg !== 'check' && !/^t\d+$/.test(arg)) return reply('Use `reviewer check`, `reviewer T<n>` for a local hub branch, or `reviewer last`.');
+  if (arg === 'details') {
+    const check = history().findLast(run => run.kind === 'check');
+    return reply(check ? formatDetails(check) : 'No completed practice check yet. Send `reviewer check`.');
+  }
+  if (arg !== 'check' && !/^t\d+$/.test(arg)) return reply('Use `reviewer check`, `reviewer details`, `reviewer T<n>` for a local hub branch, or `reviewer last`.');
   if (running) return reply('A local review is already running.');
   running = true;
+  CFG = cfg || {};
   try {
     await reply(arg === 'check' ? 'Checking six examples with local Ollama.' : `Reviewing the local ${arg.toUpperCase()} branch on Jarvis.`);
     const run = arg === 'check' ? await benchmark() : await taskReview(arg.toUpperCase(), home);
@@ -162,7 +182,7 @@ async function command(input, reply, home = os.homedir(), cfg = {}) {
     fs.renameSync(store + '.tmp', store);
     return await reply(format(record));
   } catch (e) {
-    const reason = /fetch failed|timeout/i.test(e.message) ? 'Local Ollama did not respond. Check it on Jarvis and retry.' : e.message;
+    const reason = e.message.replace(/fetch failed|The operation was aborted due to timeout/i, 'Local Ollama did not respond. Check it on Jarvis and retry.');
     return await reply('Review stopped. ' + reason);
   } finally { running = false; }
 }

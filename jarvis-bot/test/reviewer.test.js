@@ -46,6 +46,41 @@ test('scorecard distinguishes misses, false alarms, bad citations, and a correct
   await run('last');
   assert.equal(replies.at(-1), report);
   assert.equal(n, 6);
+  await run('details');
+  assert.match(replies.at(-1), /A\. Bug located · expected issue, got issue/);
+  assert.match(replies.at(-1), /B\. False alarm · expected clear, got issue/);
+  assert.match(replies.at(-1), /C\. Missed bug · expected issue, got clear/);
+  assert.match(replies.at(-1), /F\. Unsure · expected clear, got unsure/);
+  assert.equal(n, 6, 'details must not re-run the model');
+});
+
+test('details recalls older v1 cases after a task review', async t => {
+  const { home, replies, run } = setup(t);
+  await run('details');
+  assert.match(replies.at(-1), /No completed practice check/);
+  const dir = path.join(home, 'hub/reviewer');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'runs.json'), JSON.stringify([
+    { kind: 'check', model: 'legacy', version: 1, at: 'previous run', results: [
+      { id: 'C', result: { verdict: 'clear', reason: 'Fixture prediction.' }, score: 'missed' },
+    ] }, { kind: 'task', id: 'T43' },
+  ]));
+  await run('details');
+  assert.match(replies.at(-1), /legacy · v1 · previous run/);
+  assert.match(replies.at(-1), /expected issue, got clear\. A missing file/);
+});
+
+test('a missing model on retry reports the final error and the case that stopped', async t => {
+  const { run, replies } = setup(t);
+  let calls = 0;
+  t.mock.method(global, 'setTimeout', fn => { fn(); return 0; });
+  t.mock.method(global, 'fetch', async () => {
+    const first = ++calls === 1;
+    return { ok: false, status: first ? 500 : 404, text: async () => JSON.stringify({ error: first ? 'token repeat limit reached' : 'model not found' }) };
+  });
+  await run('check');
+  assert.equal(calls, 2);
+  assert.match(replies.at(-1), /Case A stopped after 0\/6 completed.*HTTP 404.*model not found/);
 });
 
 test('real task review pins the local branch, omits unrelated files and leaves the worktree unchanged', async t => {

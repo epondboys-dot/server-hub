@@ -241,7 +241,7 @@ const HELP = [
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30)',
-  '- `reviewer check`: test the local reviewer on six examples. `reviewer T<n>` reads the local hub task diff. `reviewer last` shows its last result.',
+  '- `reviewer check`: test six examples. `reviewer details`: see each practice verdict. `reviewer T<n>`: review a local hub task. `reviewer last`: recall the latest result.',
   '- `knowledge`: what the knowledge base holds and when it last learned',
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
   '- **Talk normally:** several things in one message ("check the desk, then plan what\'s next on retro"), ask about earlier work ("how did T28 go?", "what did that change?"), "do the same for crease", "undo that". If something could mean different things I ask one short question. I remember the conversation across restarts.',
