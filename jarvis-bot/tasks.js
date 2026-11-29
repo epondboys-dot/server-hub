@@ -412,6 +412,7 @@ const USAGE = [
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
+  '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `push sixes` (both ask you to confirm)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `push crease` (asks you to confirm)',
@@ -546,6 +547,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'agents') {
     return reply(['claude', 'codex'].map(a => `- ${NAMES[a]}: ${restingUntil(a) > Date.now() ? `resting until ${new Date(restingUntil(a)).toLocaleTimeString('en-US')}` : 'ready'}`).join('\n') +
       '\n- Local model (Ollama): answers plain questions');
+  }
+  if (ATTENTION_RE.test(text.trim())) {
+    const page = Number(ATTENTION_RE.exec(text.trim())[1] || 1);
+    return reply(attention(ctx.channel || 'dm', page));
   }
   if (v === 'tasks') {
     if (queue.length) await reply(`Waiting in line: ${queue.map(q => q.label).join(', ')}`);
@@ -1284,6 +1289,31 @@ async function converse(text, author, cfg, reply, ctx = {}) {
 
 function focusOf(channel) { return (state.focus || {})[channel || 'dm'] || null; }
 
+const ATTENTION_RE = /^(?:what needs me\??|attention(?:\s+([1-9]\d{0,5}))?)$/i;
+function attention(channel, page) {
+  const rows = [];
+  for (const t of Object.values(state.tasks)) {
+    if (t.channel !== channel || t.queued || t.merged) continue;
+    let action;
+    if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
+    else if (t.status === 'failed' || t.status === 'interrupted') action = `${t.status} · \`details ${t.id}\``;
+    else if (t.status === 'done' && !t.empty) {
+      if (t.repo === 'bridges-app') action = `finished · founder review · \`details ${t.id}\``;
+      else if (t.pushed) action = `pushed · preview with \`merge ${t.id}\``;
+      else action = `finished · review with \`details ${t.id}\``;
+    }
+    if (action) rows.push({ t, action });
+  }
+  if (!rows.length) return 'No tasks in this channel are waiting for approval, blocked, or recorded as ready for review.';
+  rows.sort((a, b) => Number(a.t.status === 'done') - Number(b.t.status === 'done') || b.t.n - a.t.n);
+  const pages = Math.ceil(rows.length / 6);
+  if (page > pages) return `Only ${pages} page(s) of tasks here. Send \`attention ${pages}\`.`;
+  const lines = rows.slice((page - 1) * 6, page * 6).map(({ t, action }) =>
+    `- ${t.id} (${NAME_OF[t.repo] || t.repo}): ${action}\n  ${short(t.request || '', 70)}`);
+  return [`**Needs your attention** · ${rows.length} recorded · page ${page}/${pages}`, ...lines,
+    ...(page < pages ? [`More: \`attention ${page + 1}\`.`] : [])].join('\n');
+}
+
 // Nightly backup of the Sixes working folder (non-destructive; skipped quietly if the PA PC is off).
 async function nightlySixesCheckpoint(cfg) {
   if (busy()) return null;
@@ -1340,4 +1370,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
