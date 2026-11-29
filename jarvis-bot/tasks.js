@@ -232,7 +232,7 @@ function plainError(e, where = '') {
   if (LIMIT_RE.test(m)) return 'the agent is at its usage limit';
   return m.slice(0, 300);
 }
-const pendingMerge = new Map(); // task id -> { at, ahead, files }
+const pendingMerge = new Map(); // task id -> { at, slug, sha } from the preview
 // After a merge: what the owner still needs to do for the change to take effect.
 const AFTER_MERGE = { 'server-hub': 'Send `update` to install it on Jarvis.', 'ai-daytrading-bot': 'Send `update desk` (then `confirm update desk`) to put it on the tradingserver.' };
 
@@ -873,6 +873,14 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app). I only push its branches.');
     if (t.merged) return reply(`${t.id} is already merged.`);
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`;
+    const head = async () => {
+      const ref = await gh(cfg, 'GET', `${slug}/git/ref/heads/${branch}`);
+      if (ref.ref !== `refs/heads/${branch}` || ref.object?.type !== 'commit' || !/^[a-f0-9]{40}$/.test(ref.object.sha)) {
+        throw new Error("couldn't verify the task branch's commit");
+      }
+      return ref.object.sha;
+    };
+    if (!confirming) pendingMerge.delete(t.id);
     // Commits on the task's local branch (its own copy, else the main clone, like `push`); null when unknown.
     const localCommits = () => {
       if (!t.base) return null;
@@ -894,31 +902,36 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (localCommits() === 0) return reply(`${t.id} has nothing to merge (no changes were made).`);
     try {
       if (!confirming) {
-        let cmp;
-        try { cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`); }
-        catch (e) { if (/GitHub 404/.test(e.message)) return reply(nothingToMerge()); throw e; }
+        const sha = await head();
+        const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${sha}`);
         if (!cmp.ahead_by) return reply(`${t.id}'s branch has nothing that isn't already on main.`);
-        pendingMerge.set(t.id, { at: Date.now() });
+        pendingMerge.set(t.id, { at: Date.now(), slug, sha });
         const files = (cmp.files || []).map(f => f.filename);
-        return reply(`Merge **${t.id}** into main of ${slug}: ${cmp.ahead_by} commit(s), ${files.length} file(s)${files.length ? `: ${short(files.slice(0, 8).join(', '), 300)}` : ''}.` +
+        return reply(`Merge **${t.id}** at \`${sha.slice(0, 8)}\` into main of ${slug}: ${cmp.ahead_by} commit(s), ${files.length} file(s)${files.length ? `: ${short(files.slice(0, 8).join(', '), 300)}` : ''}.` +
           `${cmp.behind_by ? ` Main has ${cmp.behind_by} newer commit(s); GitHub will refuse if they conflict.` : ''}\nSend \`confirm merge ${t.id}\` within 10 minutes to do it.`);
       }
       const p = pendingMerge.get(t.id);
       if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge ${t.id}\` first so you can see what it changes.`);
       pendingMerge.delete(t.id);
+      const changed = `The branch or pull request changed since your preview. Send \`merge ${t.id}\` to review it again.`;
+      if (p.slug !== slug || await head() !== p.sha) return reply(changed);
       const owner = slug.split('/')[0];
       let pr = null, m;
       try {
-        const open = await gh(cfg, 'GET', `${slug}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+        const open = await gh(cfg, 'GET', `${slug}/pulls?state=open&base=main&head=${encodeURIComponent(`${owner}:${branch}`)}`);
         pr = open[0] || await gh(cfg, 'POST', `${slug}/pulls`, { title: `${t.id}: ${short(t.request, 70)}`, head: branch, base: 'main',
           body: `Jarvis task ${t.id}.\n\nRequest: ${t.request}\n\n${t.summary ? `Result: ${short(t.summary, 1500)}` : ''}` });
-        m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
+        if (pr.base?.ref !== 'main' || pr.head?.ref !== branch || pr.head.sha !== p.sha ||
+            pr.head.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(changed);
+        m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { sha: p.sha, merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
+        if (m.merged !== true) throw new Error('GitHub did not confirm that the pull request merged');
       } catch (e) {
         // A token with Contents write but no Pull requests permission (403): merge the branch into main directly.
+        if (pr && /GitHub 409/.test(e.message)) return reply(changed);
         if (!/GitHub 403/.test(e.message) || (pr && pr.number)) throw e;
-        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: branch, commit_message: `Merge ${t.id}: ${short(t.request, 60)}` });
+        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: p.sha, commit_message: `Merge ${t.id}: ${short(t.request, 60)}` });
       }
-      t.merged = new Date().toISOString(); if (pr) t.pr = pr.number; save();
+      t.merged = new Date().toISOString(); t.mergedHead = p.sha; if (pr) t.pr = pr.number; save();
       return reply(`Merged **${t.id}** into main (${pr ? `PR #${pr.number}, ` : 'direct merge, '}${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
     } catch (e) {
       // e.g. the branch was deleted on GitHub between `merge` and `confirm merge`.
