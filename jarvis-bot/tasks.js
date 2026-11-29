@@ -97,11 +97,14 @@ try { state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
 // A restart stops whatever was running: mark those tasks interrupted so they can be resumed.
 const interruptedAtStart = [];
 for (const t of Object.values(state.tasks || {})) {
+  delete t.queued; // The in-memory queue does not survive a restart.
   if (t.status === 'working' || t.status === 'planning') { t.status = t.plan ? 'interrupted' : 'failed'; t.error = 'Jarvis restarted while this task was running'; interruptedAtStart.push(t.id); }
 }
 function save() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  const temporary = STATE_FILE + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
+  fs.renameSync(temporary, STATE_FILE);
 }
 
 let running = null; // { id, child }
@@ -639,9 +642,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
       if (kind === 'look' && !machine && state.localQuestions !== false && !forced) { // a project setting for questions also skips it
         try {
-          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5); } catch {}
+          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo); } catch {}
           const steps = [];
           const r = await localAgent.ask(cfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request, knowledge: ctxKb, note: s => steps.push(s) });
+          if (t.status === 'superseded') return;
           recordUsage({ id, repo: proj.repo, kind: 'look', agent: 'local', tier: 'local', model: r.model, machine: 'jarvis', ms: r.ms, tokens: null, cost: 0, confident: r.confident, rounds: r.rounds });
           if (r.confident) {
             agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
@@ -649,6 +653,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           }
           await reply(`My local agent wasn't sure (${r.rounds} step${r.rounds === 1 ? '' : 's'}); asking ${NAMES[order[0]]}.`);
         } catch (e) { console.error('local agent:', e.message); }
+        if (t.status === 'superseded') return;
       }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
@@ -716,11 +721,19 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       try { git(src0, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
     }
     if (t.queued) return reply(`${t.id} is already queued.`);
+    const approvedStatus = t.status;
     const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
-    if (dp) { if (dp.agent) t.agent = dp.agent; if (dp.tier) t.tier = dp.tier; t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk); save();
+    if (dp) {
+      t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk);
+      if (dp.agent) t.agent = dp.agent;
+      if (dp.tier) t.tier = dp.tier;
+      save();
       await reply(`Building ${t.id} with ${choiceText(dp)} (${NAME_OF[t.repo]}'s build setting).`); }
+    if (t.queued || t.status !== approvedStatus) return;
     t.queued = true;
-    return exclusive(`${t.id}`, reply, async () => { t.queued = false;
+    return exclusive(`${t.id}`, reply, async () => {
+    t.queued = false;
+    if (t.status !== approvedStatus) { save(); return; }
     const machine = machineFor(t.repo, cfg);
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.

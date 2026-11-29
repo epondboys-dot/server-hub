@@ -22,7 +22,15 @@ Rule for every channel: **Jarvis gets its own identity, never the owner's person
 
 One always-on agent that knows every project, watches every machine, hands work to the right project agent, and checks with you on your phone before anything risky. It lives on the new Mac mini in PA. Until that machine arrives, a read-only version can run on the Florida PC.
 
-It is a manager, not a do-everything bot. The real work stays with the agents that already know each project (Codex, Claude Code, The Crease worker, the Trading Desk), and each project's own rules still apply.
+Jarvis currently delegates coding to Codex and Claude Code. The owner's long-term goal, added November 29, 2026, is for the Mac to build, evaluate and improve its own agents until routine project work can finish with both external agents turned off. Each project's permissions and owner approvals still apply.
+
+### First local agent milestone
+
+Start with a read-only reviewer for Jarvis's Discord commands. For each completed change, keep the owner's request, the agent's reported outcome, the checks that actually ran, and any correction from review. A passing check needs a recorded result. An owner's approval needs an explicit decision.
+
+For example, the T43 review ran 14 tests successfully. A separate queue check then showed that correcting an approved Retro task while it waited in line still allowed the Retro build to start. A reviewer should check the state after the queue drains and verify which project starts. The Discord reply alone cannot establish that the task stopped.
+
+Evaluate the local reviewer on held-back examples, including changes with no bug. Record missed defects, false alarms and requests for outside help. Once the owner accepts its results on a defined job, run that job with external agents disabled. Use the same process when Jarvis proposes the instructions, tools and tests for its next agent.
 
 ## How it fits together
 

@@ -210,6 +210,59 @@ test('"no, I meant Crease" after the Retro task already finished says so, leaves
   assert.match(calls[calls.length - 1], /^plan crease shorten the highlight export/, 'the Crease plan is still made');
 });
 
+test('correcting a project while its approved build waits in the queue prevents that build from starting', async () => {
+  const { channel, replies, say, add } = setup();
+  const plans = [];
+  const planOnly = async (cmd, author, cfg, reply, ctx) => {
+    const repo = cmd.startsWith('plan retro ') ? 'retro-game-platform' : 'the-crease';
+    assert.match(cmd, /^plan (retro|crease) /);
+    const task = add(repo, 'planned');
+    ctx.origin.tasks.push(task.id);
+    plans.push(task);
+  };
+  hooks.handle = planOnly;
+  route = { intent: 'work', project: 'retro', request: 'check the preview export' };
+  await say('check the preview export using Codex');
+  const original = plans[0];
+
+  const gate = Promise.withResolvers();
+  let unrelatedFinished = false;
+  const unrelated = tasks._test.exclusive('another job', assert.fail, async () => {
+    await gate.promise;
+    unrelatedFinished = true;
+  });
+  // Exercise the real approve command and queue. Stop at the build announcement if
+  // the old bug returns, before the test could start any Git or agent process.
+  const approvalReplies = [];
+  const onApprovalReply = async msg => {
+    approvalReplies.push(msg);
+    if (msg.includes('approved. Working')) throw new Error('unexpected build start');
+  };
+  try {
+    hooks.handle = null;
+    await tasks.handle(`approve ${original.id}`, 'owner', {}, onApprovalReply, { channel });
+    assert.equal(original.queued, true);
+    hooks.handle = planOnly;
+    route = { intent: 'work', project: 'crease', request: 'no, I meant Crease', corrects_previous: true };
+    await say('no, I meant Crease');
+    assert.ok(replies.some(msg => msg.includes(`Dropped ${original.id}`)));
+    assert.equal(unrelatedFinished, false);
+  } finally {
+    const idle = new Promise(resolve => tasks.whenIdle(resolve));
+    gate.resolve();
+    await unrelated;
+    await idle;
+  }
+  assert.equal(original.status, 'superseded');
+  assert.equal(original.queued, false);
+  assert.doesNotMatch(approvalReplies.join('\n'), /approved\. Working|unexpected build start/i);
+  assert.equal(unrelatedFinished, true);
+  assert.equal(plans.length, 2);
+  assert.equal(plans[1].repo, 'the-crease');
+  assert.equal(plans[1].status, 'planned');
+  assert.ok(!plans[1].approved);
+});
+
 test('clear case: a new request after an earlier one plans its own request', async () => {
   const { calls, say } = setup();
   route = { intent: 'work', project: 'retro', request: 'add a pause menu' };
