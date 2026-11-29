@@ -486,6 +486,15 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       if (/^--?claude$/i.test(w)) { forced = 'claude'; return false; }
       return true;
     });
+    // Plain words also choose (owner, Nov 29: "using Codex ... on medium effort"): "using/with/via Codex|Claude",
+    // "low|medium|high effort" or "top|mid|light tier", and "model <name>" (noted; see modelNote below).
+    let joined = words.join(' '), tierPick = null, modelAsk = null;
+    const am = /\b(?:using|use|with|via|by|on)\s+(codex|claude(?:\s+code)?)\b/i.exec(joined);
+    if (am && !forced) { forced = /codex/i.test(am[1]) ? 'codex' : 'claude'; }
+    const em = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b/i.exec(joined);
+    if (em) tierPick = { low: 'light', medium: 'mid', high: 'top' }[(em[1] || em[2] || '').toLowerCase()] || em[3].toLowerCase();
+    const mm = /\bmodel\s+([A-Za-z][\w.-]*(?:\s\d[\w.]*)?)/i.exec(joined);
+    if (mm && !/^(tier|on|with|at|and)$/i.test(mm[1])) modelAsk = mm[1];
     const order = pickOrder(forced);
     let agent = order[0];
     // The project can be anywhere in the sentence ("plan a small task for daytradingbot"), not only the next word.
@@ -514,10 +523,13 @@ async function handle(text, author, cfg, reply, ctx = {}) {
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${String(e.stderr || e.message).trim().slice(0, 300)}`);
       }
     }
-    const t = state.tasks[id] = { id, n, agent, kind, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
+    const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
-    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${forced ? '' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
+    // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
+    const known = modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
+    if (modelAsk && !known) await reply(`Note: I can't pick "${modelAsk}" by name yet, so ${NAMES[agent]} uses its default model at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort (${tierFor(t)} tier). To make it the default, set it in ${agent === 'codex' ? "Codex's settings on that machine" : 'the Claude settings'}.`);
+    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${forced ? ' (your choice)' : ' (picked automatically)'}, ${tierFor(t)} tier${tierPick ? ' (your choice)' : ''}`} (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -1074,7 +1086,10 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     return;
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
-  await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}`, author, cfg, reply, ctx);
+  // Keep the owner's agent / effort / model choice even if the router reworded the request.
+  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s\d[\w.]*)?/i]
+    .map(re => re.exec(t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
+  await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, ctx);
   }
 }
 
