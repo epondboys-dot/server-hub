@@ -339,7 +339,7 @@ async function onText(msg, text) {
   const cmd = text.toLowerCase();
   try {
     if (cmd === 'help') return send(msg.channel, HELP);
-    if (/^reviewer(?:\s|$)/.test(cmd)) return await reviewer.command(cmd.slice(8), message => send(msg.channel, message));
+    if (/^reviewer(?:\s|$)/.test(cmd)) return await reviewer.command(cmd.slice(8), message => send(msg.channel, message), os.homedir(), cfg);
     if (cmd === 'phrases') {
       const list = tasks.loadPhrases();
       return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');

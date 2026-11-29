@@ -87,3 +87,18 @@ test('real task review pins the local branch, omits unrelated files and leaves t
   assert.equal(mock.mock.callCount(), 1);
   assert.equal(records().length, 1);
 });
+
+test('an Ollama server error is retried once and its message is shown', async t => {
+  const { run, replies } = setup(t);
+  let calls = 0;
+  t.mock.method(global, 'setTimeout', (fn) => { fn(); return 0; });
+  t.mock.method(global, 'fetch', async (url, options) => {
+    calls++;
+    assert.equal(JSON.parse(options.body).model, 'qwen3:30b');
+    return { ok: false, status: 500, text: async () => JSON.stringify({ error: 'model requires more system memory (20 GiB) than is available (12 GiB)' }) };
+  });
+  await run('check');
+  assert.equal(calls, 2);
+  assert.match(replies.at(-1), /HTTP 500 for qwen3:30b: model requires more system memory/);
+  assert.match(replies.at(-1), /try again in a few minutes/);
+});

@@ -5,7 +5,11 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const git = require('node:util').promisify(execFile);
 
-const MODEL = 'qwen3:30b';
+// Jarvis's settings (OLLAMA_URL, OLLAMA_REVIEW_MODEL / OLLAMA_AGENT_MODEL / OLLAMA_MODEL); set by command().
+let CFG = {};
+const modelName = () => CFG.OLLAMA_REVIEW_MODEL || CFG.OLLAMA_AGENT_MODEL || CFG.OLLAMA_MODEL || 'qwen3:30b';
+const ollamaUrl = () => (CFG.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const VERSION = 1;
 const FILES = ['tasks.js', 'discord-bot.js', 'local-agent.js', 'knowledge.js'].map(name => 'jarvis-bot/' + name);
 const LIMIT = 24000;
@@ -35,17 +39,28 @@ async function inspect(contract, files) {
     'Return JSON with verdict (issue, clear, or unsure), reason (one plain sentence), file and evidence. ' +
     'For an issue, copy one complete relevant code line without the diff prefix or indentation and give its file. ' +
     'Use unsure if the visible code is insufficient. Clear applies only to the supplied scope.';
-  const res = await fetch('http://127.0.0.1:11434/api/chat', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, stream: false, think: false, format: 'json',
-      options: { temperature: 0, num_ctx: 16384, num_predict: 500 },
-      messages: [{ role: 'system', content: prompt }, { role: 'user', content: JSON.stringify({ contract, files }) }] }),
-  });
-  if (!res.ok) throw new Error(`Local Ollama returned HTTP ${res.status}. Check that ${MODEL} is available on Jarvis.`);
-  const body = await res.json();
+  const body = JSON.stringify({ model: modelName(), stream: false, think: false, format: 'json',
+    options: { temperature: 0, num_ctx: 16384, num_predict: 500 },
+    messages: [{ role: 'system', content: prompt }, { role: 'user', content: JSON.stringify({ contract, files }) }] });
+  let res;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    res = await fetch(ollamaUrl() + '/api/chat', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180000),
+      headers: { 'Content-Type': 'application/json' }, body });
+    if (res.ok || res.status < 500 || attempt === 2) break;
+    await sleep(5000); // one retry: a 500 is often the model still loading or memory being freed after another job
+  }
+  if (!res.ok) {
+    // Say what Ollama said (e.g. "model requires more system memory", "model not found"), not just the code.
+    let said = '';
+    try { const t = await res.text(); try { said = JSON.parse(t).error || t; } catch { said = t; } } catch {}
+    said = String(said || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    throw new Error(`Local Ollama returned HTTP ${res.status} for ${modelName()}${said ? `: ${said}` : ''}.` +
+      (/memory/i.test(said) ? ' Another model or job is probably using the memory; try again in a few minutes.' :
+       /not found|pull/i.test(said) ? ` Check that ${modelName()} is installed on Jarvis (ollama list).` : ''));
+  }
+  const out = await res.json();
   let v;
-  try { v = JSON.parse(body.message?.content); } catch { /* reported below */ }
+  try { v = JSON.parse(out.message?.content); } catch { /* reported below */ }
   const reason = typeof v?.reason === 'string' ? v.reason.trim().slice(0, 500) : '';
   if (!reason || !['issue', 'clear', 'unsure'].includes(v.verdict)) {
     return { verdict: 'unsure', reason: 'The model returned an incomplete verdict.' };
@@ -113,7 +128,8 @@ function format(record) {
 }
 
 let running = false;
-async function command(input, reply, home = os.homedir()) {
+async function command(input, reply, home = os.homedir(), cfg = {}) {
+  CFG = cfg || {};
   const arg = input.trim().toLowerCase();
   const dir = path.join(home, 'hub/reviewer');
   const store = path.join(dir, 'runs.json');
@@ -131,7 +147,7 @@ async function command(input, reply, home = os.homedir()) {
   try {
     await reply(arg === 'check' ? 'Checking six examples with local Ollama.' : `Reviewing the local ${arg.toUpperCase()} branch on Jarvis.`);
     const run = arg === 'check' ? await benchmark() : await taskReview(arg.toUpperCase(), home);
-    const record = { ...run, model: MODEL, version: VERSION, at: new Date().toISOString() };
+    const record = { ...run, model: modelName(), version: VERSION, at: new Date().toISOString() };
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const recent = history().slice(-29);
     fs.writeFileSync(store + '.tmp', JSON.stringify([...recent, record]), { mode: 0o600 });
