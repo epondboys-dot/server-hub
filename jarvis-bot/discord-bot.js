@@ -8,6 +8,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const health = require('./health');
+let lastHealth = null;
 const net = require('net');
 const { execFile } = require('child_process');
 const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
@@ -105,6 +107,7 @@ async function statusText() {
 
   const ts = await portOpen(cfg.TRADING_HOST, 22);
   lines.push(`- Trading server (${cfg.TRADING_HOST}): ${ts ? 'reachable over Tailscale' : '**not reachable**'}`);
+  const hl = health.oneLine(lastHealth); if (hl) lines.push(hl);
   lines.push(`- Jarvis version ${installedVersion().slice(0, 7)} (\`updates\` for what's new)`);
   return tasks.workStatus() + '\n\n' + lines.join('\n');
 }
@@ -241,6 +244,7 @@ const HELP = [
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
   '- **Talk normally:** several things in one message ("check the desk, then plan what\'s next on retro"), ask about earlier work ("how did T28 go?", "what did that change?"), "do the same for crease", "undo that". If something could mean different things I ask one short question. I remember the conversation across restarts.',
   '- `think <anything>`: talk it through with the strongest Claude model (it can read all the projects, changes nothing). Plain "help me think about…" / "what should I focus on?" goes there too. Screenshots you attach are passed to the agents.',
+  '- `health` (or "how hot is everything?"): temperatures, disk space, drive health, memory, GPU, UPS and who is online for every machine. Jarvis checks every 10 minutes and posts only problems. `health help` for setup.',
   '- **Per project:** `use sixes codex model astra 6 medium effort` (or "for sixes use codex astra 6 on medium"); `use retro plans codex low effort` + `use retro builds claude high effort` to split; `use sixes default` clears. `models` shows all. Words in a request still win.',
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
@@ -309,6 +313,7 @@ function actionsFor(msg) {
     desk_report: { label: 'the live desk report (open trades with P&L)', desc: 'live trading desk report: every open trade/position with cost, value and P&L, equity, today\'s P&L, pending orders, recent fills, whether entries are on. Use for any question about current trades, positions, profit or what the desk is doing.', run: cmd('desk report') },
     desk_link: { label: 'the phone desk page link', desc: 'the link to the phone desk page / desk gateway / trading page on the phone', run: cmd('desk link') },
     desk_control: { label: 'the exact desk command to send', desc: 'the owner wants to pause, resume, stop, start or restart the trading desk', run: async () => say('That changes the desk, so send the exact command: `pause desk` / `resume desk` (entries off/on), or `stop desk`, `restart desk`, `start desk` (each asks you to confirm).') },
+    machine_health: { label: 'machine health readings', desc: 'temperatures, heat, disk space, drive health, memory, GPU, UPS and which machines are online, for Jarvis, the PA PC, tradingserver and the other Tailscale devices. Use for any question about temps, overheating, fans, disks filling up or whether a machine is on.', run: cmd('health') },
     hub_status: { label: 'the hub status', desc: 'how Jarvis, the machines and the agent work are doing right now; what is running or queued', run: cmd('status') },
     agent_tasks: { label: 'the agent task list', desc: 'the list of agent tasks (T numbers) with their states and branches', run: cmd('tasks') },
     updates: { label: 'the version and update check', desc: 'Jarvis\'s version, what is new on GitHub, the last update result', run: cmd('updates') },
@@ -344,6 +349,12 @@ async function onText(msg, text) {
       return send(msg.channel, `Forgot "${gone.text}".`);
     }
     if (cmd === 'status') { await msg.channel.sendTyping(); return send(msg.channel, await statusText()); }
+    if (cmd === 'health help') return send(msg.channel, health.HELP);
+    if (cmd === 'health' || cmd === 'temps' || cmd === 'temperatures') {
+      await msg.channel.sendTyping();
+      lastHealth = await health.collect(cfg, tasks.workerOp);
+      return send(msg.channel, health.format(lastHealth));
+    }
     if (cmd === 'briefing') return send(msg.channel, needsYou() || 'No briefing file found yet on this machine.');
     if (cmd === 'reset') { history.delete(msg.channelId); return send(msg.channel, 'Conversation cleared.'); }
     if (cmd === 'knowledge') {
@@ -417,6 +428,18 @@ async function onText(msg, text) {
     await send(msg.channel, `Sorry, that didn't work: ${e.message}`).catch(() => {});
   }
 }
+
+// Machine health every 10 minutes; only problems (and their recovery) are posted.
+let healthRunning = false;
+setInterval(async () => {
+  if (healthRunning || !client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
+  healthRunning = true;
+  try {
+    lastHealth = await health.collect(cfg, tasks.workerOp);
+    const a = health.alerts(lastHealth);
+    if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
+  } catch (e) { console.error('health:', e.message); } finally { healthRunning = false; }
+}, 10 * 60 * 1000);
 
 // Daily morning post
 let lastPosted = '', lastBackup = '', lastUpdateDay = '';

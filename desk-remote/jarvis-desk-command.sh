@@ -2,6 +2,7 @@
 # tradingserver: the ONLY things Jarvis's desk key can run (owner decisions 12 and 13).
 # Installed as an SSH forced command, so whatever Jarvis asks for, this script decides:
 #   status   read-only summary          report   read-only open positions, P&L, orders, recent fills
+#   health   read-only machine readings (temperature, disk, memory, load)
 #   pause    paper entries off          resume   paper entries on
 #   stop     full Stop (keeps running)  start    start the desk service   restart  restart the desk service
 # Never: clear hard-off, reset, change limits or keys, real money. Hard-off blocks start/restart.
@@ -27,6 +28,13 @@ case "$REQ" in
     if hardoff; then log "refused: hard-off latched"; echo "REFUSED: hard-off is latched. Only the owner clears it, at tradingserver."; exit 3; fi
     systemctl --user "$REQ" trading-desk.service; rc=$?
     sleep 12; desk summary; log "$REQ exit $rc"; exit $rc ;;
+  health)  # read-only machine readings (Nov 29): temperatures, disk, memory, load, uptime, desk service state
+    t=$(for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do [ -r "$z" ] && cat "$z"; done 2>/dev/null | sort -n | tail -1)
+    d=$(df -Pk / | awk 'NR==2{print $4, $2}'); m=$(awk '/MemAvailable/{a=$2}/MemTotal/{t=$2}END{print a, t}' /proc/meminfo)
+    printf '@@health {"machine":"tradingserver","cpuTemp":%s,"diskFreeKB":%s,"diskSizeKB":%s,"memFreeKB":%s,"memTotalKB":%s,"load":%s,"uptimeHours":%s,"desk":"%s","cores":%s}\n' \
+      "$( [ -n "$t" ] && awk -v v="$t" 'BEGIN{printf "%.1f", v/1000}' || echo null)" ${d:-null null} ${m:-null null} \
+      "$(cut -d' ' -f1 /proc/loadavg)" "$(awk '{printf "%.1f", $1/3600}' /proc/uptime)" \
+      "$(systemctl --user is-active trading-desk.service 2>/dev/null || echo unknown)" "$(nproc)" ;;
   *)
-    log "refused: not allowed"; echo "REFUSED: this key can only run status, report, pause, resume, stop, start or restart."; exit 2 ;;
+    log "refused: not allowed"; echo "REFUSED: this key can only run status, report, health, pause, resume, stop, start or restart."; exit 2 ;;
 esac

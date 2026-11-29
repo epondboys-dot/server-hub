@@ -1,0 +1,185 @@
+// Machine health for Jarvis (owner, Nov 29: "temperature readings from all the machines as status markers, and
+// anything else that will help identify physical or other problems").
+// Read-only everywhere: Jarvis reads his own Mac, asks the PA PC worker and the tradingserver desk key for their
+// one-line `health` readings, and asks Tailscale which machines are online. Nothing is changed on any machine.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const LOG = path.join(os.homedir(), 'hub', 'health.jsonl');
+const DESK_KEY = path.join(os.homedir(), '.ssh', 'jarvis_desk_ed25519');
+const OK = 'ok', WARN = 'warn', BAD = 'bad', INFO = 'info';
+const ICON = { ok: '🟢', warn: '🟡', bad: '🔴', info: '⚪' };
+
+function run(bin, args, timeoutMs = 20000) {
+  return new Promise(res => execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 << 20 }, (e, out, err) => res({ ok: !e, out: String(out || ''), err: String(err || '') })));
+}
+const parseHealth = text => { const m = /@@health (\{.*\})/.exec(text || ''); try { return m ? JSON.parse(m[1]) : null; } catch { return null; } };
+const firstBin = list => list.find(p => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } });
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+// Thresholds. Overridable in the settings file, e.g. HEALTH_GPU_WARN=80.
+const T = cfg => ({
+  gpuWarn: +cfg.HEALTH_GPU_WARN || 83, gpuBad: +cfg.HEALTH_GPU_BAD || 90,
+  cpuWarn: +cfg.HEALTH_CPU_WARN || 85, cpuBad: +cfg.HEALTH_CPU_BAD || 95,
+  diskTempWarn: +cfg.HEALTH_DISK_TEMP_WARN || 60,
+  diskFreeWarnPct: +cfg.HEALTH_DISK_FREE_WARN_PCT || 10, diskFreeBadPct: +cfg.HEALTH_DISK_FREE_BAD_PCT || 5,
+  memFreeWarnPct: +cfg.HEALTH_MEM_FREE_WARN_PCT || 8,
+});
+const tempLevel = (v, warn, bad) => (v == null ? INFO : v >= bad ? BAD : v >= warn ? WARN : OK);
+const diskLevel = (freePct, t) => (freePct == null ? INFO : freePct < t.diskFreeBadPct ? BAD : freePct < t.diskFreeWarnPct ? WARN : OK);
+
+// ---------- Jarvis (this Mac) ----------
+async function jarvisReadings(cfg, t) {
+  const r = [];
+  const cores = os.cpus().length, load = os.loadavg()[0];
+  r.push({ key: 'jarvis.load', label: 'CPU load', value: `${load.toFixed(2)} (${cores} cores)`, level: load > cores * 1.5 ? WARN : OK });
+  const mp = await run('/usr/bin/memory_pressure', ['-Q']);
+  const free = /free percentage:\s*(\d+)%/i.exec(mp.out);
+  r.push({ key: 'jarvis.mem', label: 'Memory free', value: free ? `${free[1]}%` : `${(os.freemem() / 2 ** 30).toFixed(1)} GB`, level: free && +free[1] < t.memFreeWarnPct ? WARN : OK });
+  const vol = fs.existsSync('/System/Volumes/Data') ? '/System/Volumes/Data' : '/';
+  const df = await run('/bin/df', ['-k', vol]);
+  const row = (df.out.split('\n')[1] || '').split(/\s+/);
+  if (row.length > 3) { const fp = pct(+row[3], +row[1]); r.push({ key: 'jarvis.disk', label: 'Disk', value: `${Math.round(+row[3] / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
+  // Apple Silicon: real temperatures need `macmon` (no admin needed: brew install macmon). Without it, macOS still
+  // reports whether it is slowing the chip down because of heat (thermal warning), which is what matters most.
+  const macmon = firstBin(['/opt/homebrew/bin/macmon', '/usr/local/bin/macmon']);
+  if (macmon) {
+    const m = await run(macmon, ['pipe', '-s', '1', '-i', '500'], 15000);
+    try {
+      const j = JSON.parse(m.out.trim().split('\n').pop());
+      const cpu = j.temp && (j.temp.cpu_temp_avg ?? j.temp.cpu), gpu = j.temp && (j.temp.gpu_temp_avg ?? j.temp.gpu);
+      if (cpu != null) r.push({ key: 'jarvis.cpuTemp', label: 'CPU temp', value: `${Math.round(cpu)}°C`, level: tempLevel(cpu, t.cpuWarn, t.cpuBad), num: cpu });
+      if (gpu != null) r.push({ key: 'jarvis.gpuTemp', label: 'GPU temp', value: `${Math.round(gpu)}°C`, level: tempLevel(gpu, t.gpuWarn, t.gpuBad), num: gpu });
+    } catch {}
+  }
+  const th = await run('/usr/bin/pmset', ['-g', 'therm']);
+  const lvl = /thermal warning level\s*=\s*(\d+)/i.exec(th.out), perf = /performance warning level\s*=\s*(\d+)/i.exec(th.out);
+  const hot = (lvl && +lvl[1] > 0) || (perf && +perf[1] > 0);
+  r.push({ key: 'jarvis.thermal', label: 'Heat throttling', value: hot ? `yes (macOS is slowing the chip: ${th.out.trim().split('\n').slice(-2).join('; ')})` : 'none', level: hot ? WARN : OK });
+  // A UPS on USB shows up here once it's connected (owner's UPS is on the shopping list).
+  const batt = await run('/usr/bin/pmset', ['-g', 'batt']);
+  if (/UPS/i.test(batt.out)) {
+    const onBatt = /'Battery Power'|'UPS Power'/i.test(batt.out), pc = /(\d+)%/.exec(batt.out);
+    r.push({ key: 'jarvis.ups', label: 'UPS', value: `${onBatt ? 'ON BATTERY (power is out)' : 'on wall power'}${pc ? `, ${pc[1]}% charged` : ''}`, level: onBatt ? BAD : OK });
+  }
+  try { const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/tags', { signal: AbortSignal.timeout(5000) }); r.push({ key: 'jarvis.ollama', label: 'Local AI', value: res.ok ? 'answering' : `HTTP ${res.status}`, level: res.ok ? OK : BAD }); }
+  catch { r.push({ key: 'jarvis.ollama', label: 'Local AI', value: 'not answering', level: BAD }); }
+  const h = os.uptime() / 3600;
+  r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });
+  return { name: 'Jarvis', online: true, readings: r };
+}
+
+// ---------- PA PC (worker `health`) ----------
+async function paPcReadings(cfg, t, workerOp) {
+  const out = await workerOp('health', cfg, 60000);
+  const j = parseHealth(out);
+  if (!j) return { name: 'PA PC', online: false, readings: [], note: /skipped|refused|not set up|Not an allowed/i.test(out) ? (/Not an allowed/i.test(out) ? 'worker not updated yet (it updates itself after the next `update`)' : 'not reachable (asleep, off or offline?)') : 'no reading' };
+  const r = [];
+  if (j.gpu) r.push({ key: 'pa.gpuTemp', label: `GPU temp (${j.gpu.name.replace(/^NVIDIA GeForce /, '')})`, value: `${Math.round(j.gpu.temp)}°C, ${j.gpu.util}% busy, ${Math.round(j.gpu.memUsed / 1024 * 10) / 10}/${Math.round(j.gpu.memTotal / 1024)} GB VRAM`, level: tempLevel(j.gpu.temp, t.gpuWarn, t.gpuBad), num: j.gpu.temp });
+  if (j.cpuLoad != null) r.push({ key: 'pa.load', label: 'CPU load', value: `${j.cpuLoad}%`, level: OK });
+  if (j.memFreeGB != null) { const fp = pct(j.memFreeGB, j.memTotalGB); r.push({ key: 'pa.mem', label: 'Memory free', value: `${j.memFreeGB} of ${j.memTotalGB} GB`, level: fp != null && fp < t.memFreeWarnPct ? WARN : OK }); }
+  for (const v of j.volumes || []) { const fp = pct(v.freeGB, v.sizeGB); r.push({ key: `pa.vol.${v.drive}`, label: `Drive ${v.drive.replace(/:$/, '')}`, value: `${v.freeGB} GB free of ${v.sizeGB} (${fp}%)`, level: diskLevel(fp, t) }); }
+  for (const d of j.disks || []) {
+    const bad = d.health && d.health !== 'Healthy';
+    const hot = d.temp != null && d.temp >= t.diskTempWarn;
+    r.push({ key: `pa.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${d.temp}°C` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
+  }
+  if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(Math.round).join('/')}°C (motherboard, not the CPU)`, level: INFO });
+  if (j.rebootPending) r.push({ key: 'pa.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
+  if (j.uptimeHours != null) r.push({ key: 'pa.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
+  return { name: 'PA PC', online: true, readings: r };
+}
+
+// ---------- tradingserver (desk key `health`) ----------
+async function tradingReadings(cfg, t) {
+  const host = cfg.DESK_SSH_HOST || '100.111.197.47';
+  if (!fs.existsSync(DESK_KEY)) return { name: 'tradingserver', online: false, readings: [], note: 'desk key not set up on Jarvis' };
+  const res = await run('/usr/bin/ssh', ['-i', DESK_KEY, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10', `epondboys@${host}`, 'health'], 30000);
+  const j = parseHealth(res.out);
+  if (!j) return { name: 'tradingserver', online: res.ok || /REFUSED/.test(res.out), readings: [], note: /REFUSED/.test(res.out) ? 'online, but its desk script is older and has no health reading yet (one-time install: see `health help`)' : 'not reachable over Tailscale' };
+  const r = [];
+  if (j.cpuTemp != null) r.push({ key: 'ts.cpuTemp', label: 'CPU temp', value: `${Math.round(j.cpuTemp)}°C`, level: tempLevel(j.cpuTemp, t.cpuWarn, t.cpuBad), num: j.cpuTemp });
+  if (j.load != null) r.push({ key: 'ts.load', label: 'CPU load', value: `${j.load} (${j.cores} cores)`, level: j.cores && j.load > j.cores * 2 ? WARN : OK });
+  if (j.memTotalKB) { const fp = pct(j.memFreeKB, j.memTotalKB); r.push({ key: 'ts.mem', label: 'Memory free', value: `${(j.memFreeKB / 2 ** 20).toFixed(1)} of ${(j.memTotalKB / 2 ** 20).toFixed(1)} GB (${fp}%)`, level: fp < t.memFreeWarnPct ? WARN : OK }); }
+  if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
+  if (j.desk) r.push({ key: 'ts.desk', label: 'Desk service', value: j.desk, level: j.desk === 'active' ? OK : WARN });
+  if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
+  return { name: 'tradingserver', online: true, readings: r };
+}
+
+// ---------- Tailscale: who is online (covers the FL PC and phones too) ----------
+async function tailscalePeers(cfg) {
+  const bin = firstBin([cfg.TAILSCALE_BIN, '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'].filter(Boolean));
+  if (!bin) return null;
+  const res = await run(bin, ['status', '--json'], 15000);
+  try {
+    const j = JSON.parse(res.out);
+    return Object.values(j.Peer || {}).map(p => ({ name: (p.HostName || p.DNSName || '?').replace(/\.$/, ''), online: !!p.Online, lastSeen: p.LastSeen, os: p.OS }));
+  } catch { return null; }
+}
+const ago = iso => { const ms = Date.now() - Date.parse(iso); if (!iso || isNaN(ms) || ms < 0 || iso.startsWith('0001')) return 'never'; const h = ms / 36e5; return h < 1 ? `${Math.round(ms / 6e4)} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`; };
+
+// ---------- collect, format, alert ----------
+async function collect(cfg, workerOp) {
+  const t = T(cfg);
+  const settle = async (p, name) => { try { return await p; } catch (e) { return { name, online: false, readings: [], note: `check failed: ${e.message.slice(0, 120)}` }; } };
+  const [jarvis, pa, ts, peers] = await Promise.all([settle(jarvisReadings(cfg, t), 'Jarvis'), settle(paPcReadings(cfg, t, workerOp), 'PA PC'), settle(tradingReadings(cfg, t), 'tradingserver'), tailscalePeers(cfg).catch(() => null)]);
+  const machines = [jarvis, ts, pa];
+  // tradingserver must always be up; the PA PC and FL PC may be off on purpose.
+  if (!ts.online) ts.readings.push({ key: 'ts.offline', label: 'Not reachable:', value: ts.note || 'offline', level: BAD });
+  const result = { at: new Date().toISOString(), machines, peers };
+  try { fs.mkdirSync(path.dirname(LOG), { recursive: true }); fs.appendFileSync(LOG, JSON.stringify({ at: result.at, r: machines.flatMap(m => m.readings.filter(x => x.num != null || x.level !== OK).map(x => [x.key, x.num ?? x.value, x.level])) }) + '\n'); } catch {}
+  return result;
+}
+function worst(levels) { return levels.includes(BAD) ? BAD : levels.includes(WARN) ? WARN : OK; }
+function format(res) {
+  const lines = [`**Machine health**, ${new Date(res.at).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' })}`];
+  for (const m of res.machines) {
+    const lv = m.online ? worst(m.readings.map(r => r.level)) : (m.name === 'tradingserver' ? BAD : INFO);
+    lines.push(`\n${ICON[lv]} **${m.name}**${m.online ? '' : ` · ${m.note || 'offline'}`}`);
+    for (const r of m.readings) if (!(r.key === 'ts.offline')) lines.push(`- ${r.level === OK || r.level === INFO ? '' : `${ICON[r.level]} `}${r.label}: ${r.value}`);
+  }
+  if (res.peers && res.peers.length) {
+    lines.push('\n**On Tailscale**');
+    lines.push(res.peers.map(p => `${p.online ? '🟢' : '⚪'} ${p.name}${p.online ? '' : ` (last seen ${ago(p.lastSeen)})`}`).join(' · '));
+  }
+  const notes = res.machines.flatMap(m => m.readings.filter(r => r.level === WARN || r.level === BAD).map(r => `${m.name} ${r.label.toLowerCase()}`));
+  lines.push(`\n${notes.length ? `Needs a look: ${notes.join(', ')}.` : 'Everything is in the normal range.'}`);
+  return lines.join('\n');
+}
+function oneLine(res) {
+  if (!res) return null;
+  const bad = res.machines.flatMap(m => m.readings.filter(r => r.level === WARN || r.level === BAD).map(r => `${ICON[r.level]} ${m.name}: ${r.label.toLowerCase()} ${r.value}`));
+  const temps = res.machines.flatMap(m => m.readings.filter(r => /temp/i.test(r.key)).map(r => `${m.name} ${r.label.replace(/ temp.*$/, '')} ${r.value.split(',')[0]}`));
+  return `- Health: ${bad.length ? bad.join('; ') : 'all normal'}${temps.length ? ` (${temps.join(', ')})` : ''}. \`health\` for details.`;
+}
+
+// Alerts: a reading that turns warn/bad is posted once; it is posted again only if it is still wrong 6 hours later,
+// and "back to normal" is posted when it clears. Problems only: nothing is posted while everything is fine.
+const alerted = new Map(); // key -> { level, at }
+function alerts(res, cooldownMs = 6 * 3600 * 1000) {
+  const out = [], seen = new Set();
+  for (const m of res.machines) for (const r of m.readings) {
+    if (r.level !== WARN && r.level !== BAD) continue;
+    seen.add(r.key);
+    const prev = alerted.get(r.key);
+    if (!prev || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > cooldownMs) {
+      alerted.set(r.key, { level: r.level, at: Date.now(), what: `${m.name} ${r.label.replace(/:$/, '').toLowerCase()}` });
+      out.push(`${ICON[r.level]} **${m.name}**: ${r.label} ${r.value}`);
+    }
+  }
+  for (const [k, v] of alerted) if (!seen.has(k)) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  return out;
+}
+const HELP = [
+  '**Health checks**: Jarvis reads every machine every 10 minutes and posts only when something is off (and when it is back to normal).',
+  '- `health`: full readings now. `status` shows a one-line summary.',
+  '- Jarvis (Mac): real temperatures need `macmon` once, from your admin account: `brew install macmon`. Without it Jarvis still sees heat throttling, memory, disk, Local AI.',
+  '- tradingserver: one-time install of the updated desk script, at Jarvis from your admin account, after `update`: `sudo bash /Users/jarvis/projects/server-hub/desk-remote/setup-desk-remote.sh` (safe to rerun).',
+  '- PA PC: updates itself after `update`. Real CPU temperature on Windows needs a sensor driver (e.g. LibreHardwareMonitor); GPU, drives and memory work without it.',
+  '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
+].join('\n');
+
+module.exports = { collect, format, oneLine, alerts, HELP, _test: { parseHealth, tempLevel, diskLevel, T } };
