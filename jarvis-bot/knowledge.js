@@ -54,7 +54,12 @@ async function ollama(route, body, timeoutMs = 600000) {
 async function embed(texts) {
   const out = [];
   for (let i = 0; i < texts.length; i += 16) {
-    const j = await ollama('/api/embed', { model: EMBED_MODEL, input: texts.slice(i, i + 16).map(t => t.slice(0, 6000)) });
+    const input = texts.slice(i, i + 16).map(t => t.slice(0, 6000));
+    const j = await ollama('/api/embed', { model: EMBED_MODEL, input });
+    if (!Array.isArray(j.embeddings) || j.embeddings.length !== input.length ||
+        j.embeddings.some(v => !Array.isArray(v) || !v.length || !v.every(Number.isFinite))) {
+      throw new Error('Ollama returned incomplete search vectors. Try learning again.');
+    }
     out.push(...j.embeddings);
   }
   return out;
@@ -125,34 +130,31 @@ function briefingMaterial() {
 
 // ---------- learning ----------
 async function learn({ cards = true, log = console.log } = {}) {
-  const d = db(), now = new Date().toISOString(), seen = new Set();
+  // A separate SQLite file arbitrates between the Discord process and the nightly CLI.
+  // Its OS lock releases on exit, and readers of the actual index remain independent.
+  const lock = new DatabaseSync(path.join(KB_DIR, 'learn-lock.sqlite'));
+  try {
+    try { lock.exec('PRAGMA busy_timeout = 0; BEGIN IMMEDIATE'); }
+    catch (e) { if (e.errcode === 5) return { busy: true }; throw e; }
+    const d = db();
+    try { return await refreshIndex(d, cards, log); }
+    finally { d.close(); }
+  } finally { lock.close(); }
+}
+
+async function refreshIndex(d, cards, log) {
+  const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
   const docs = [];
   for (const name of repos) for (const m of projectMaterial(name, path.join(PROJECTS, name))) docs.push({ project: name, ...m });
   docs.push(...taskMaterial(), ...briefingMaterial());
-  for (const f of fs.existsSync(path.join(KB_DIR, 'skills')) ? fs.readdirSync(path.join(KB_DIR, 'skills')) : [])
-    docs.push({ project: f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
-
-  const fresh = [], has = d.prepare('SELECT 1 FROM chunks WHERE hash = ?'), touch = d.prepare('UPDATE chunks SET seen = ? WHERE hash = ?');
-  for (const doc of docs) for (const p of splitPassages(doc.text)) {
-    const h = sha(`${doc.project}\n${doc.source}\n${p.text}`); if (seen.has(h)) continue; seen.add(h);
-    if (has.get(h)) touch.run(now, h); else fresh.push({ h, project: doc.project, source: doc.source, heading: p.heading, text: p.text });
-  }
-  log(`${repos.length} projects, ${seen.size} passages, ${fresh.length} new to embed`);
-  const ins = d.prepare('INSERT OR REPLACE INTO chunks (hash, project, source, heading, text, embedding, seen) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (let i = 0; i < fresh.length; i += 64) {
-    const batch = fresh.slice(i, i + 64), vecs = await embed(batch.map(b => `${b.project} · ${b.source} · ${b.heading}\n${b.text}`));
-    batch.forEach((b, k) => ins.run(b.h, b.project, b.source, b.heading, b.text, Buffer.from(new Float32Array(vecs[k]).buffer), now));
-  }
-  const gone = d.prepare('DELETE FROM chunks WHERE seen IS NOT ? ').run(now).changes; // passages whose source changed or disappeared
-  log(`removed ${gone} outdated passages`);
-
   if (cards) for (const name of repos) {
     const key = projectMaterial(name, path.join(PROJECTS, name)).filter(m => m.key);
     const material = key.map(m => `--- ${m.source} ---\n${m.text.slice(0, 6000)}`).join('\n\n').slice(0, 40000);
     const tasks = taskMaterial().filter(t => t.project === name).slice(-5).map(t => `--- ${t.source} ---\n${t.text.slice(0, 2000)}`).join('\n\n');
     const fp = sha(material + tasks), metaKey = `card:${name}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
-    if (prev && prev.value === fp) continue;
+    const target = path.join(KB_DIR, 'skills', `${name}.md`);
+    if (prev && prev.value === fp && fs.existsSync(target)) continue;
     log(`writing skill card for ${name}`);
     const card = await generate(`Write the skill card for the project "${name}" from the material below. Markdown, under 450 words, with these headings:
 ## What it is
@@ -163,11 +165,37 @@ async function learn({ cards = true, log = console.log } = {}) {
 ## Gotchas learned (from task results and handoffs)
 
 ${material}\n\n${tasks}`);
-    fs.writeFileSync(path.join(KB_DIR, 'skills', `${name}.md`), `# ${name} skill card\n_Written by Jarvis's local model on ${now.slice(0, 10)} from the project's own docs; check the sources before acting._\n\n${mask(card)}\n`);
+    if (!card) throw new Error(`Local Ollama returned an empty skill card for ${name}.`);
+    fs.writeFileSync(target + '.tmp', `# ${name} skill card\n_Written by Jarvis's local model on ${now.slice(0, 10)} from the project's own docs; check the sources before acting._\n\n${mask(card)}\n`);
+    fs.renameSync(target + '.tmp', target);
     d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(metaKey, fp);
   }
-  d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', now);
-  d.close(); return { projects: repos.length, passages: seen.size, embedded: fresh.length };
+  for (const f of fs.readdirSync(path.join(KB_DIR, 'skills')).filter(name => name.endsWith('.md')))
+    docs.push({ project: f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
+
+  const fresh = [], has = d.prepare('SELECT 1 FROM chunks WHERE hash = ?');
+  for (const doc of docs) for (const p of splitPassages(doc.text)) {
+    const h = sha(`${doc.project}\n${doc.source}\n${p.text}`); if (seen.has(h)) continue; seen.add(h);
+    if (!has.get(h)) fresh.push({ h, project: doc.project, source: doc.source, heading: p.heading, text: p.text });
+  }
+  log(`${repos.length} projects, ${seen.size} passages, ${fresh.length} new to embed`);
+  d.exec('CREATE TEMP TABLE staged AS SELECT * FROM chunks WHERE 0; CREATE TEMP TABLE retained(hash TEXT PRIMARY KEY)');
+  const retain = d.prepare('INSERT INTO retained VALUES (?)');
+  for (const h of seen) retain.run(h);
+  const ins = d.prepare('INSERT INTO staged (hash, project, source, heading, text, embedding, seen) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < fresh.length; i += 64) {
+    const batch = fresh.slice(i, i + 64), vecs = await embed(batch.map(b => `${b.project} · ${b.source} · ${b.heading}\n${b.text}`));
+    batch.forEach((b, k) => ins.run(b.h, b.project, b.source, b.heading, b.text, Buffer.from(new Float32Array(vecs[k]).buffer), now));
+  }
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    d.exec('INSERT INTO chunks (hash, project, source, heading, text, embedding, seen) SELECT hash, project, source, heading, text, embedding, seen FROM staged');
+    const gone = d.prepare('DELETE FROM chunks WHERE hash NOT IN (SELECT hash FROM retained)').run().changes;
+    d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', now);
+    d.exec('COMMIT');
+    log(`removed ${gone} outdated passages`);
+  } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
+  return { projects: repos.length, passages: seen.size, embedded: fresh.length };
 }
 
 // ---------- asking ----------

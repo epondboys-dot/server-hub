@@ -369,7 +369,12 @@ async function onText(msg, text) {
       if (busy) return send(msg.channel, 'Still working on the last request, one moment.');
       busy = true; await msg.channel.sendTyping(); const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
       try {
-        if (cmd === 'learn') { await send(msg.channel, 'Learning from the projects, tasks and briefings. This can take a while the first time.'); const r = await knowledge.learn({ log: () => {} }); return send(msg.channel, `Done: ${r.projects} projects, ${r.passages} passages (${r.embedded} new). Skill cards refreshed where the docs changed.`); }
+        if (cmd === 'learn') {
+          await send(msg.channel, 'Checking for new material in the projects, tasks and briefings.');
+          const r = await knowledge.learn({ log: () => {} });
+          if (r.busy) return send(msg.channel, 'A learning run is already in progress. Your last completed knowledge index is available.');
+          return send(msg.channel, `Done: ${r.projects} projects, ${r.passages} passages (${r.embedded} new). Skill cards refreshed where the docs changed.`);
+        }
         return send(msg.channel, await knowledge.answer(text.replace(/^ask\s+/i, '')));
       } finally { clearInterval(typing); busy = false; }
     }
