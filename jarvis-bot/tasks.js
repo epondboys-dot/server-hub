@@ -704,7 +704,11 @@ async function handle(text, author, cfg, reply, ctx = {}) {
 
   if (v === 'cancel') {
     const id = String(rest[0] || '').toUpperCase();
-    if (!running || running.id !== id) return reply(`${id || 'That task'} is not running.`);
+    if (!running || running.id !== id) {
+      const t = state.tasks[id];
+      if (t && ['planned', 'answered', 'done', 'failed', 'interrupted'].includes(t.status)) return reply(`${id} isn't running; it's already ${t.status}. \`discard ${id}\` throws it away${t.status === 'planned' ? ` (nothing was changed; it was only a plan)` : ''}.`);
+      return reply(`${id || 'That task'} is not running.`);
+    }
     running.child.kill('SIGTERM');
     return reply(`Stopping ${id}.`);
   }
