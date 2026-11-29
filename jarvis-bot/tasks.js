@@ -232,6 +232,27 @@ function plainError(e, where = '') {
   if (LIMIT_RE.test(m)) return 'the agent is at its usage limit';
   return m.slice(0, 300);
 }
+// Tasks merged on GitHub directly (a PR merged by hand, a founder merging Bridges) never set t.merged, so they kept
+// showing "to merge" (Nov 29: T11, T28, T29, T31). Ask GitHub, at most every 10 minutes: a merged PR for the branch,
+// or a branch with nothing that isn't on main, means it's merged.
+let lastReconcile = 0;
+async function reconcileMerged(cfg, force = false) {
+  if (!force && Date.now() - lastReconcile < 10 * 60000) return 0;
+  lastReconcile = Date.now();
+  let found = 0;
+  for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
+    const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
+    try {
+      const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+      const pr = (prs || []).find(p => p.merged_at);
+      if (pr) { t.merged = pr.merged_at; t.pr = pr.number; t.mergedOutside = true; found++; continue; }
+      const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`);
+      if (cmp && cmp.ahead_by === 0) { t.merged = new Date().toISOString(); t.mergedOutside = true; found++; }
+    } catch (e) { if (/no GitHub token|401|403/.test(e.message)) break; } // 404 = branch gone and no merged PR: leave it
+  }
+  if (found) save();
+  return found;
+}
 const pendingMerge = new Map(); // task id -> { at, slug, sha } from the preview
 // After a merge: what the owner still needs to do for the change to take effect.
 const AFTER_MERGE = { 'server-hub': 'Send `update` to install it on Jarvis.', 'ai-daytrading-bot': 'Send `update desk` (then `confirm update desk`) to put it on the tradingserver.' };
@@ -588,6 +609,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   }
   if (ATTENTION_RE.test(text.trim())) {
     const page = Number(ATTENTION_RE.exec(text.trim())[1] || 1);
+    if (page === 1) await reconcileMerged(cfg).catch(() => 0);
     return reply(attention(ctx.channel || 'dm', page));
   }
   if (v === 'tasks') {
@@ -1008,6 +1030,18 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     });
   }
 
+  // `dismiss T3 T8 T9` (owner, Nov 29): "I've dealt with these" - hidden from what-needs-me and the summary.
+  // Nothing is deleted (the work copy and branch stay); `restore T3` brings one back. `dismiss old` = all untouched 7+ days.
+  if (v === 'dismiss' || v === 'restore') {
+    const ids = /^old$/i.test(rest[0] || '') && v === 'dismiss'
+      ? Object.values(state.tasks).filter(t => !t.merged && !t.dismissed && !['working', 'planning', 'queued'].includes(t.status) && Date.now() - lastTouched(t) > 7 * 864e5 && lastTouched(t) > 0).map(t => t.id)
+      : rest.map(x => String(x).toUpperCase().replace(/[,.]$/, '')).filter(x => /^T\d+$/.test(x));
+    if (!ids.length) return reply(v === 'dismiss' ? 'Usage: `dismiss T3 T8 …` (or `dismiss old` for everything untouched 7+ days). Nothing is deleted; `restore T3` brings one back.' : 'Usage: `restore T3 …`');
+    const done = [], skip = [];
+    for (const id of ids) { const t = state.tasks[id]; if (!t || ['working', 'planning'].includes(t.status)) { skip.push(id); continue; } t.dismissed = v === 'dismiss'; done.push(id); }
+    save();
+    return reply(`${v === 'dismiss' ? 'Dismissed' : 'Restored'} ${done.length ? done.join(', ') : 'nothing'}${skip.length ? ` (skipped ${skip.join(', ')}: not found or running)` : ''}.${v === 'dismiss' && done.length ? ' Nothing was deleted; `restore <id>` brings one back.' : ''}`);
+  }
   if (v === 'discard') {
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
     if (!t) return reply('Usage: `discard <id>`');
@@ -1351,9 +1385,12 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   if (by(['done']).length) lines.push(`- Finished: ${by(['done']).map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
   if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
   if (by(['failed', 'interrupted']).length) lines.push(`- Stopped: ${by(['failed', 'interrupted']).map(name).join(', ')} (\`details T<n>\`)`);
-  const waiting = all.filter(t => !t.merged && !t.queued && !isStale(t) &&
+  const waiting = all.filter(t => !t.merged && !t.queued && !t.dismissed && !isStale(t) &&
     (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
-  if (waiting.length) lines.push(`- Waiting on you: ${waiting.map(t => `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`).join(', ')} (\`what needs me?\`)`);
+  if (waiting.length) {
+    const w = waiting.sort((a, b) => b.n - a.n), shown = w.slice(0, 6).map(t => `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`);
+    lines.push(`- Waiting on you: ${waiting.length} (${shown.join(', ')}${w.length > 6 ? `, +${w.length - 6} more` : ''}). \`what needs me?\` lists them; \`dismiss T<n> …\` clears ones you've dealt with.`);
+  }
   const runs = readUsage(sinceMs);
   if (runs.length) {
     const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + ((r.tokens && (r.tokens.input || 0) + (r.tokens.output || 0)) || 0), 0);
@@ -1383,7 +1420,7 @@ function attention(channel, page) {
   const rows = [];
   let stale = 0;
   for (const t of Object.values(state.tasks)) {
-    if (t.channel !== channel || t.queued || t.merged) continue;
+    if (t.channel !== channel || t.queued || t.merged || t.dismissed) continue;
     if (isStale(t)) { if (['planned', 'failed', 'interrupted', 'done'].includes(t.status) && !t.empty) stale++; continue; }
     let action;
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
@@ -1461,5 +1498,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };

@@ -73,7 +73,10 @@ test('the daily digest reports merged, finished, stopped and waiting work', () =
   assert.match(d, /Merged: T5/);
   assert.match(d, /Finished: T6 \(trading\) \(pushed\)/);
   assert.match(d, /Stopped: T7/);
-  assert.match(d, /Waiting on you: .*T6 to merge.*T8 plan/);
+  assert.match(d, /Waiting on you: 3 \(T9 to review, T8 plan, T6 to merge\)/);
+  s.tasks.T9.dismissed = true;
+  assert.match(tasks.dailyDigest(), /Waiting on you: 2 \(T8 plan, T6 to merge\)/);
+  delete s.tasks.T9.dismissed;
   assert.doesNotMatch(d.split('Waiting on you')[0], /T9/); // finished 3 days ago: not in "since yesterday"
   assert.match(d, /T9 to review/);                           // but still waiting on the owner
   s.tasks = {};
@@ -100,4 +103,40 @@ test('health levels and alerts: posted once, again on worsening, and on recovery
   assert.equal(health.alerts(res('bad')).length, 1);             // got worse: posted again
   assert.match(health.alerts(res('ok'))[0], /Back to normal: PA PC gpu temp/);
   assert.equal(health.alerts(res('ok')).length, 0);
+});
+
+test('dismiss hides tasks without deleting them, restore brings them back, running tasks are skipped', async () => {
+  const s = state(); s.tasks = {};
+  const now = new Date().toISOString(), old = new Date(Date.now() - 9 * 864e5).toISOString();
+  s.tasks.T1 = { id: 'T1', n: 1, repo: 'retro-game-platform', status: 'done', channel: 'c', request: 'a', created: old, finished: old };
+  s.tasks.T2 = { id: 'T2', n: 2, repo: 'retro-game-platform', status: 'planned', channel: 'c', request: 'b', created: now };
+  s.tasks.T3 = { id: 'T3', n: 3, repo: 'retro-game-platform', status: 'working', channel: 'c', request: 'c', created: old };
+  const replies = []; const run = t => tasks.handle(t, 'owner', {}, async m => replies.push(m), { channel: 'c' });
+  assert.ok(tasks.isTaskCommand('dismiss T1 T3'));
+  await run('dismiss T1, T3');
+  assert.match(replies.at(-1), /Dismissed T1 \(skipped T3/);
+  assert.doesNotMatch(attention('c', 1), /T1 \(/);
+  assert.ok(s.tasks.T1, 'not deleted');
+  await run('restore T1');
+  assert.match(attention('c', 1), /T1 \(/);
+  await run('dismiss old');
+  assert.match(replies.at(-1), /Dismissed T1\./);  // T2 is new, T3 is running
+});
+
+test('tasks merged on GitHub by hand are noticed: merged PR, or nothing left that is not on main', async t => {
+  const s = state(); s.tasks = {};
+  const now = new Date().toISOString();
+  for (const n of [28, 29, 30]) s.tasks[`T${n}`] = { id: `T${n}`, n, repo: 'ai-daytrading-bot', status: 'done', pushed: true, channel: 'c', request: 'r', created: now, finished: now };
+  t.mock.method(global, 'fetch', async url => {
+    const u = String(url);
+    const json = body => ({ ok: true, json: async () => body });
+    if (/pulls\?state=closed/.test(u)) return json(/T28/.test(decodeURIComponent(u)) ? [{ number: 2, merged_at: '2026-11-28T15:00:00Z' }] : []);
+    if (/compare\/main\.\.\..*T29/.test(decodeURIComponent(u))) return json({ ahead_by: 0, behind_by: 4 });
+    return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ message: 'Not Found' }) };
+  });
+  assert.equal(await tasks.reconcileMerged({ JARVIS_PUSH_TOKEN: 'test' }, true), 2);
+  assert.equal(s.tasks.T28.pr, 2);
+  assert.ok(s.tasks.T29.merged);
+  assert.equal(s.tasks.T30.merged, undefined); // branch gone and no merged PR: left alone
+  assert.doesNotMatch(attention('c', 1), /T28|T29/);
 });

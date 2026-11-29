@@ -246,6 +246,7 @@ const HELP = [
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
   '- **Talk normally:** several things in one message ("check the desk, then plan what\'s next on retro"), ask about earlier work ("how did T28 go?", "what did that change?"), "do the same for crease", "undo that". If something could mean different things I ask one short question. I remember the conversation across restarts.',
   '- `think <anything>`: talk it through with the strongest Claude model (it can read all the projects, changes nothing). Plain "help me think about…" / "what should I focus on?" goes there too. Screenshots you attach are passed to the agents.',
+  '- `dismiss T3 T8 …`: you\'ve dealt with these, so they leave `what needs me?` and the summary (nothing is deleted; `restore T3` undoes). `dismiss old` does every task untouched for 7+ days. Tasks merged on GitHub by hand are noticed automatically.',
   '- `summary` (or "what happened today?"): the last day\'s finished, merged and stopped tasks, what waits on you, agent runs. The 7:30 morning post now includes it plus fresh machine health.',
   '- `health` (or "how hot is everything?"): temperatures, disk space, drive health, memory, GPU, UPS and who is online for every machine. Jarvis checks every 10 minutes and posts only problems. `health help` for setup.',
   '- **Per project:** `use sixes codex model astra 6 medium effort` (or "for sixes use codex astra 6 on medium"); `use retro plans codex low effort` + `use retro builds claude high effort` to split; `use sixes default` clears. `models` shows all. Words in a request still win.',
@@ -358,6 +359,7 @@ async function onText(msg, text) {
     }
     if (cmd === 'status') { await msg.channel.sendTyping(); return send(msg.channel, await statusText()); }
     if (cmd === 'summary' || cmd === 'daily summary' || cmd === 'what happened today' || cmd === 'what happened today?') {
+      await tasks.reconcileMerged(cfg).catch(() => 0);
       return send(msg.channel, [tasks.dailyDigest(), health.oneLine(lastHealth) || ''].filter(Boolean).join('\n'));
     }
     if (cmd === 'health help') return send(msg.channel, health.HELP);
@@ -482,6 +484,7 @@ setInterval(async () => {
   try {
     // Fresh machine readings first, so the status line's health summary is from this morning.
     try { lastHealth = await health.collect(cfg, tasks.workerOp); } catch (e) { console.error('morning health:', e.message); }
+    await tasks.reconcileMerged(cfg, true).catch(() => 0);
     const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
     const n = needsYou();
     if (n) parts.push('**Needs you**\n' + n);
