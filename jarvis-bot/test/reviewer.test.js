@@ -1,0 +1,89 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { command } = require('../reviewer');
+
+function setup(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-reviewer-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  process.env.KB_DIR = path.join(home, 'knowledge');
+  const replies = [];
+  return { home, replies, run: arg => command(arg, async msg => { replies.push(msg); }, home),
+    records: () => JSON.parse(fs.readFileSync(path.join(home, 'hub/reviewer/runs.json'), 'utf8')) };
+}
+
+function mockModel(t, predict) {
+  return t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/api/chat');
+    const { messages, model } = JSON.parse(options.body);
+    assert.equal(model, 'qwen3:30b');
+    assert.deepEqual(messages.map(m => m.role), ['system', 'user']);
+    const input = JSON.parse(messages[1].content);
+    assert.deepEqual(Object.keys(input).sort(), ['contract', 'files']);
+    const value = predict(input);
+    return { ok: true, json: async () => ({ message: { content: JSON.stringify(value) } }) };
+  });
+}
+
+test('scorecard distinguishes misses, false alarms, bad citations, and a correctly located issue', async t => {
+  const { run, replies, records } = setup(t);
+  const verdicts = [
+    ['issue', 'return build(task);'], ['issue', 'return publish(matches[0]);'], ['clear'],
+    ['clear'], ['issue', 'invented();'], ['unsure'],
+  ];
+  let n = 0;
+  mockModel(t, () => {
+    const [verdict, evidence] = verdicts[n++];
+    return { verdict, evidence, file: 'workflow.js', reason: 'Fixture prediction.' };
+  });
+  await run('check');
+  assert.deepEqual(records()[0].counts, { located: 1, missed: 1, falseAlarms: 1, clear: 1, unsure: 2, wrongLine: 0 });
+  const report = replies.at(-1);
+  await run('last');
+  assert.equal(replies.at(-1), report);
+  assert.equal(n, 6);
+});
+
+test('real task review pins the local branch, omits unrelated files and leaves the worktree unchanged', async t => {
+  const { home, run, replies, records } = setup(t);
+  const repo = path.join(home, 'projects/server-hub');
+  const bot = path.join(repo, 'jarvis-bot');
+  fs.mkdirSync(bot, { recursive: true });
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost',
+    '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q');
+  fs.writeFileSync(path.join(bot, 'tasks.js'), 'function approve() {}\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'jarvis/T7');
+  fs.writeFileSync(path.join(bot, 'tasks.js'), 'function approve() { return build(); }\n');
+  fs.writeFileSync(path.join(repo, 'notes.txt'), 'private fixture marker');
+  git('add', '.'); git('commit', '-qm', 'candidate');
+  const head = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(bot, 'tasks.js'), 'uncommitted fixture marker\n');
+  const before = git('status', '--porcelain');
+  const dir = path.join(home, 'hub/tasks');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tasks.json'), JSON.stringify({ tasks: {
+    T7: { repo: 'server-hub', base, request: 'Wait for approval' }, T8: { repo: 'the-crease', base },
+  } }));
+  const mock = mockModel(t, input => {
+    assert.equal(input.files.length, 1);
+    assert.doesNotMatch(input.files[0].patch, /fixture marker/);
+    return { verdict: 'issue', reason: 'This starts a build immediately.', file: 'jarvis-bot/tasks.js', evidence: 'function approve() { return build(); }' };
+  });
+  await run('T7');
+  const [record] = records();
+  assert.equal(record.base, base);
+  assert.equal(record.head, head);
+  assert.equal(record.result.verdict, 'issue');
+  assert.equal(git('status', '--porcelain'), before);
+  await run('T8');
+  assert.match(replies.at(-1), /Choose a hub coding task/);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(records().length, 1);
+});
