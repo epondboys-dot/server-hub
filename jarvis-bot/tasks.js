@@ -430,7 +430,10 @@ async function routeProject(text, cfg) {
   } catch { return null; }
 }
 
-async function handle(text, author, cfg, reply, ctx = {}) {
+// Tests swap in a stand-in for the command handler (testHooks.handle); the bot never sets it.
+const testHooks = { handle: null };
+function handle(...args) { return (testHooks.handle || handleCommand)(...args); }
+async function handleCommand(text, author, cfg, reply, ctx = {}) {
   const [verb, ...rest] = text.trim().split(/\s+/);
   let v = verb.toLowerCase();
 
@@ -641,6 +644,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
+      if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
       const wrong = /^\s*WRONG PROJECT:\s*([\w-]+)\s*[-–:]?\s*(.*)$/im.exec(res.out || '');
       const other = wrong ? resolveProject(wrong[1].toLowerCase()) : null;
@@ -655,6 +659,7 @@ async function handle(text, author, cfg, reply, ctx = {}) {
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
       return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it, just tell me what to change. Nothing changes until then.`);
     } catch (e) {
+      if (t.status === 'superseded') return; // stopped because the owner corrected the project
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
       return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
@@ -1047,6 +1052,13 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const t0 = text.trim();
   state.focus = state.focus || {};
 
+  // Several plans waiting: a bare "go" is ambiguous, so ask instead of picking the newest (owner, Nov 29).
+  const plansWaiting = () => Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'planned' && Date.now() - Date.parse(x.created) < 6 * 3600 * 1000).sort((a, b) => a.n - b.n);
+  const whichOf = (list) => list.map(x => `${x.id} (${NAME_OF[x.repo] || x.repo})`).join(', ').replace(/, ([^,]*)$/, ' or $1');
+  if (APPROVE_RE.test(t0) && plansWaiting().length > 1) {
+    await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`.`);
+    return true;
+  }
   if (APPROVE_RE.test(t0)) {
     const t = latestTask(channel, ['planned']);
     if (!t) {
@@ -1061,6 +1073,10 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // "Go, and then ..." / "yes and also ...": approve the plan on the table first, then treat the rest as the next request
   // (it waits in line behind the approved work).
   const lead = /^(yes|yeah|yep|go|go ahead|do it|approve|approved|ok go|sounds good|lgtm)\b[\s,.!;:-]*(?:and|then|and then|also|after that|plus)\b[\s,]*(.+)$/is.exec(t0);
+  if (lead && plansWaiting().length > 1) {
+    await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`, then send the rest again.`);
+    return true;
+  }
   if (lead) {
     const t = latestTask(channel, ['planned']);
     if (t) {
@@ -1071,7 +1087,14 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     }
   }
   if (/^(push|push it|push that|push to github|send it to github)[.! ]*$/i.test(t0)) {
-    const t = latestTask(channel, ['done'], 3 * 24 * 3600 * 1000);
+    // Only finished, unpushed tasks with changes. Ask when there are several, or the one left isn't the project in focus.
+    const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'done' && !x.pushed && !x.empty && Date.now() - Date.parse(x.created) < 3 * 24 * 3600 * 1000).sort((a, b) => a.n - b.n);
+    const focusNow = state.focus[channel];
+    if (ready.length > 1 || (ready.length === 1 && focusNow && ready[0].repo !== focusNow)) {
+      await reply(`Which task: ${whichOf(ready)}?${ready.length === 1 ? ` You're on ${NAME_OF[focusNow] || focusNow} now.` : ''} Say \`push T<n>\`.`);
+      return true;
+    }
+    const t = ready[0] || null;
     if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
     await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
   }
@@ -1134,7 +1157,19 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     learnPhrase(prev.text, { intent: c.intent, action: c.action, project: c.project });
     await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
-  lastRoute.set(channel, { at: Date.now(), text: t0, route: { intent: c.intent, action: c.action || null, project: c.project || null } });
+  // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
+  // on the right project, and drop the plan made in the wrong one (stopping it if it is still being planned).
+  if (c.corrects && prev && prev.request && Date.now() - prev.at < 10 * 60000 && ['work', 'look'].includes(c.intent) && ['work', 'look'].includes(prev.route.intent)
+    && PROJECTS[c.project] && PROJECTS[c.project] !== prev.repo) {
+    c = { ...c, request: prev.request, pickFrom: prev.pickFrom, revise: false };
+    const wrong = Object.values(state.tasks).filter(x => x.channel === channel && x.repo === prev.repo && ['planned', 'planning'].includes(x.status) && Date.parse(x.created) >= prev.at - 1000).sort((a, b) => b.n - a.n)[0];
+    if (wrong) {
+      if (running && running.id === wrong.id) running.child.kill('SIGTERM');
+      wrong.status = 'superseded'; wrong.finished = new Date().toISOString(); save();
+      await reply(`Dropped ${wrong.id} (${NAME_OF[wrong.repo] || wrong.repo}).`);
+    }
+  }
+  lastRoute.set(channel, { at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, route: { intent: c.intent, action: c.action || null, project: c.project || null } });
   if (c.clarify && !ctx.noClarify && !known && !['chat', 'discuss'].includes(c.intent) && !c.task) {
     pendingClarify.set(channel, { text: t0, question: c.clarify, at: Date.now() });
     await reply(c.clarify);
@@ -1195,7 +1230,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   // Keep the owner's agent / effort / model choice even if the router reworded the request.
   const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?/i]
-    .map(re => re.exec(t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
+    .map(re => re.exec(c.pickFrom || t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
   await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, ctx);
   }
 }
@@ -1257,5 +1292,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive },
+module.exports = { recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
