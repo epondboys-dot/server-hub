@@ -128,6 +128,17 @@ function briefingMaterial() {
   try { const f = path.join(BRIEFINGS, 'latest.md'); return [{ project: 'hub', source: 'latest daily briefing', text: mask(fs.readFileSync(f, 'utf8')).slice(0, 20000) }]; } catch { return []; }
 }
 
+function reviewerFeedback() {
+  let records;
+  try { records = JSON.parse(fs.readFileSync(path.join(HOME, 'hub/reviewer/feedback.json'), 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return records.map(({ review, rating, note }) => ({
+    project: 'server-hub',
+    source: `Owner review of ${review.id} at ${review.head} (run ${review.runId})`,
+    text: mask(`Owner rating: ${rating}\nOwner's verification: ${note}\nLocal reviewer (${review.model}) originally said ${review.result.verdict}: ${review.result.reason}`),
+  }));
+}
+
 // ---------- learning ----------
 async function learn({ cards = true, log = console.log } = {}) {
   // A separate SQLite file arbitrates between the Discord process and the nightly CLI.
@@ -145,7 +156,7 @@ async function learn({ cards = true, log = console.log } = {}) {
 async function refreshIndex(d, cards, log) {
   const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
-  const docs = [];
+  const docs = reviewerFeedback();
   for (const name of repos) for (const m of projectMaterial(name, path.join(PROJECTS, name))) docs.push({ project: name, ...m });
   docs.push(...taskMaterial(), ...briefingMaterial());
   if (cards) for (const name of repos) {
