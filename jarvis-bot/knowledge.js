@@ -138,9 +138,9 @@ function reviewerFeedback() {
 async function learn({ cards = true, log = console.log } = {}) {
   const d = db(), now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
-  const docs = [];
+  const docs = reviewerFeedback();
   for (const name of repos) for (const m of projectMaterial(name, path.join(PROJECTS, name))) docs.push({ project: name, ...m });
-  docs.push(...taskMaterial(), ...briefingMaterial(), ...reviewerFeedback());
+  docs.push(...taskMaterial(), ...briefingMaterial());
   for (const f of fs.existsSync(path.join(KB_DIR, 'skills')) ? fs.readdirSync(path.join(KB_DIR, 'skills')) : [])
     docs.push({ project: f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
 
