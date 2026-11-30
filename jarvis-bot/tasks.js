@@ -269,7 +269,56 @@ function readUsage(sinceMs) {
   return out;
 }
 
+function localResearchConfig(cfg) {
+  const url = cfg.OLLAMA_URL || 'http://127.0.0.1:11434';
+  if (!/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url)) throw new Error('Local questions require Ollama on the Jarvis Mac.');
+  const model = (cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b').trim();
+  if (/(?:^|[:-])cloud$/i.test(model)) throw new Error('Choose an installed local model for local questions.');
+  return { ...cfg, OLLAMA_AGENT_MODEL: /:local$/i.test(model) ? model : model + ':local' };
+}
+
+const SPECIALIST_HELP = 'Use `local agent draft hub queue Explain how task approval works`, `local agent list hub`, `local agent show hub queue`, or `local agent ask hub queue What happens after go?`.';
+
+async function localSpecialist(text, cfg, reply) {
+  const match = /^local agent\s+(draft|list|show|ask)\s+(\S+)(?:\s+([a-z][a-z0-9-]{0,31}))?(?:\s+([\s\S]+))?$/i.exec(text.trim());
+  if (!match) return reply(SPECIALIST_HELP);
+  const action = match[1].toLowerCase(), proj = resolveProject(match[2]), name = match[3]?.toLowerCase(), request = match[4]?.trim();
+  if (!proj || proj.remote) return reply('Choose a project checked out on the Jarvis Mac.');
+  const profiles = state.specialists || [];
+  if (action === 'list' && !name && !request) {
+    const names = profiles.filter(p => p.repo === proj.repo).map(p => p.name);
+    return reply(names.length ? `Local agents for ${proj.repo}: ${names.join(', ')}.` : `No local agents saved for ${proj.repo} yet. ${SPECIALIST_HELP}`);
+  }
+  if (!name || action === 'list' || (action === 'show' ? !!request : !request)) return reply(SPECIALIST_HELP);
+  const find = () => state.specialists?.find(p => p.repo === proj.repo && p.name === name);
+  const profile = find();
+  const describe = p => [`**${p.name}** (${p.repo}): ${p.job}`, ...p.checks.map(s => '- ' + s)].join('\n');
+  if (action !== 'draft' && !profile) return reply(`No agent named ${name} for ${proj.repo}. ${SPECIALIST_HELP}`);
+  if (action === 'show') return reply(describe(profile));
+  let localCfg;
+  try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
+  if (action === 'ask') return runLocalQuestion(proj, request, localCfg, reply, profile);
+  if (request.length > 400) return reply('Describe the research job in 400 characters or fewer.');
+  return exclusive(`a local agent draft on ${proj.repo}`, reply, async () => {
+    if (find()) return reply(`An agent named ${name} already exists for ${proj.repo}. Pick another name to keep both versions.`);
+    const cardPath = path.join(process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge'), 'skills', proj.repo + '.md');
+    let card;
+    try { card = fs.readFileSync(cardPath, 'utf8').trim().slice(0, 8000); }
+    catch (e) { if (e.code !== 'ENOENT') return reply('Jarvis could not read the project skill card.'); }
+    if (!card) return reply(`Run \`learn\` to write a skill card for ${proj.repo}, then draft the agent again.`);
+    await reply(`Drafting ${name} from the ${proj.repo} skill card with local Ollama.`);
+    try {
+      const checks = await localAgent.draftChecklist(localCfg, proj.repo, request, card);
+      const entry = { repo: proj.repo, name, job: request, checks };
+      (state.specialists ||= []).push(entry);
+      try { save(); } catch (e) { state.specialists.pop(); throw e; }
+      return reply(`${describe(entry)}\nTry it with \`local agent ask ${match[2]} ${name} <question>\`.`);
+    } catch (e) { return reply(`Draft stopped: ${plainError(e, 'Ollama on Jarvis')}.`); }
+  });
+}
+
 async function localQuestion(text, cfg, reply) {
+  if (/^local agent\b/i.test(text.trim())) return localSpecialist(text, cfg, reply);
   if (/^local results$/i.test(text.trim())) {
     const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.localOnly);
     const count = outcome => runs.filter(r => r.outcome === outcome).length;
@@ -279,19 +328,20 @@ async function localQuestion(text, cfg, reply) {
   const proj = match && resolveProject(match[1].toLowerCase());
   if (!proj) return reply('Use `local ask <project> <question>` with a project checked out on Jarvis.');
   if (proj.remote) return reply('That project runs on the PA PC. Local questions read project copies on the Jarvis Mac.');
-  const url = cfg.OLLAMA_URL || 'http://127.0.0.1:11434';
-  if (!/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url)) return reply('Local questions require Ollama on the Jarvis Mac.');
-  const model = (cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b').trim();
-  if (/(?:^|[:-])cloud$/i.test(model)) return reply('Choose an installed local model for local questions.');
-  // Ollama's explicit :local source keeps even a model alias from using a cloud runner.
-  const localModel = /:local$/i.test(model) ? model : model + ':local';
+  let localCfg;
+  try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
+  return runLocalQuestion(proj, match[2], localCfg, reply);
+}
+
+async function runLocalQuestion(proj, question, cfg, reply, profile) {
+  const localModel = cfg.OLLAMA_AGENT_MODEL;
   return exclusive(`a local question on ${proj.repo}`, reply, async () => {
     await reply(`Reading the existing ${proj.repo} checkout on Jarvis with ${localModel}.`);
     const started = Date.now();
     let outcome = 'error', rounds = 0, message;
     try {
-      const answer = await localAgent.ask({ ...cfg, OLLAMA_AGENT_MODEL: localModel }, {
-        project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question: match[2],
+      const answer = await localAgent.ask(cfg, {
+        project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question, checks: profile?.checks,
       });
       rounds = answer.rounds;
       outcome = answer.confident ? 'answered' : 'unsure';
@@ -300,7 +350,7 @@ async function localQuestion(text, cfg, reply) {
       message = `Local lookup stopped: ${plainError(e, 'Ollama on Jarvis')}.`;
     }
     recordUsage({ repo: proj.repo, kind: 'look', agent: 'local', model: localModel, machine: 'jarvis',
-      localOnly: true, outcome, rounds, ms: Date.now() - started, tokens: null, cost: 0 });
+      localOnly: true, specialist: profile?.name, outcome, rounds, ms: Date.now() - started, tokens: null, cost: 0 });
     return reply(message);
   });
 }
@@ -468,6 +518,7 @@ const USAGE = [
   '- **Just talk to me.** "what\'s next on retro", "fix the login bug in x3", "take a look at the project": I work out the project (and remember it for follow-ups), read it with Claude Code or Codex, and bring back a plan. Say `go` to carry it out, or tell me what to change. Questions about a project ("how does scoring work in sixes?") get an answer from the files. Anything new while an agent works waits in line; nothing gets interrupted. `stop` stops the running job.',
   '- `work on <anything>` / `look <project> <question>`: the same, spelled out',
   '- `local ask hub How does the queue work?`: read the existing project copy using Ollama only. `local results`: local-only outcomes in the last seven days.',
+  '- `local agent draft hub queue Explain task approval`: design a named research agent from the project skill card. Try it with `local agent ask hub queue What happens after go?`.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',

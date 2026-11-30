@@ -6,6 +6,8 @@ Jarvis's private phone channel. Written November 20, 2026. It runs on the Mac mi
 - `status`: uptime, disk, local AI (Ollama) health and models, whether `tradingserver` answers over Tailscale
 - `briefing`: the "Needs you" list from a daily briefing file, if one is set
 - `local ask hub How does task approval work?`: asks Ollama to read the Mac's current hub checkout. The explicit local command skips Git fetch, live desk requests, and external coding agents. If the files do not support an answer, Jarvis reports that. `local results` counts answers, uncertain results and errors over seven days.
+- After `learn`, send `local agent draft hub queue Explain how approvals and queued tasks work`. Ollama uses the hub's saved skill card to design a short research checklist. Jarvis shows you the checklist and saves it under the name `queue` for this project.
+- Send `local agent ask hub queue What happens when two plans are waiting and I say go?` to try the checklist against the current checkout. Use `local agent list hub` to see saved names and `local agent show hub queue` to read one. To try a revised version after learning new material, draft it under a new name. These agents run only when you ask for them by name.
 - Ordinary project questions and coding requests follow the configured routing and may use Claude Code or Codex. `help` lists the commands on the installed bot.
 - posts a morning summary at 07:30
 - Task commands can plan, build, push and merge through the project's configured approval flow.
