@@ -18,7 +18,9 @@ tmutil destinationinfo
 sudo tmutil startbackup --auto && echo "    first backup started (it runs in the background; the first one takes a while)"
 
 echo "=== 3. UPS (CyberPower over USB)"
-if pmset -g ps | grep -qi "UPS"; then
+# A Mac mini has no internal battery, so any power source listed with an id (e.g. "-CP1500PFCLCDa (id=…)") is the UPS.
+# macOS lists it by model name, not the word "UPS" (Nov 30: the old check missed it).
+if pmset -g ps | grep -v -i "InternalBattery" | grep -q "(id="; then
   pmset -g ps
   # On UPS battery: shut Jarvis down cleanly when the UPS reports 30% left or 8 minutes left, whichever comes first.
   sudo pmset -u haltlevel 30 haltremain 8 haltafter 0

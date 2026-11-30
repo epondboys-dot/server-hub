@@ -59,9 +59,11 @@ async function jarvisReadings(cfg, t) {
   const hot = (lvl && +lvl[1] > 0) || (perf && +perf[1] > 0);
   r.push({ key: 'jarvis.thermal', label: 'Heat throttling', value: hot ? `yes (macOS is slowing the chip: ${th.out.trim().split('\n').slice(-2).join('; ')})` : 'none', level: hot ? WARN : OK });
   // A UPS on USB shows up here once it's connected (owner's UPS is on the shopping list).
-  const batt = await run('/usr/bin/pmset', ['-g', 'batt']);
-  if (/UPS/i.test(batt.out)) {
-    const onBatt = /'Battery Power'|'UPS Power'/i.test(batt.out), pc = /(\d+)%/.exec(batt.out);
+  // The UPS is listed by model name (e.g. "-CP1500PFCLCDa (id=…) 100%; AC attached"), not the word "UPS".
+  const batt = await run('/usr/bin/pmset', ['-g', 'ps']);
+  const upsLine = batt.out.split('\n').find(l => /\(id=/.test(l) && !/InternalBattery/i.test(l));
+  if (upsLine) {
+    const onBatt = /'Battery Power'|'UPS Power'/i.test(batt.out) || /discharging/i.test(upsLine), pc = /(\d+)%/.exec(upsLine);
     r.push({ key: 'jarvis.ups', label: 'UPS', value: `${onBatt ? 'ON BATTERY (power is out)' : 'on wall power'}${pc ? `, ${pc[1]}% charged` : ''}`, level: onBatt ? BAD : OK });
   }
   try { const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/tags', { signal: AbortSignal.timeout(5000) }); r.push({ key: 'jarvis.ollama', label: 'Local AI', value: res.ok ? 'answering' : `HTTP ${res.status}`, level: res.ok ? OK : BAD }); }
