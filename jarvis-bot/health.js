@@ -26,6 +26,7 @@ const T = cfg => ({
   diskTempWarn: +cfg.HEALTH_DISK_TEMP_WARN || 60,
   diskFreeWarnPct: +cfg.HEALTH_DISK_FREE_WARN_PCT || 10, diskFreeBadPct: +cfg.HEALTH_DISK_FREE_BAD_PCT || 5,
   memFreeWarnPct: +cfg.HEALTH_MEM_FREE_WARN_PCT || 8,
+  backupWarnDays: +cfg.HEALTH_BACKUP_WARN_DAYS || 2, backupBadDays: +cfg.HEALTH_BACKUP_BAD_DAYS || 7,
 });
 const tempLevel = (v, warn, bad) => (v == null ? INFO : v >= bad ? BAD : v >= warn ? WARN : OK);
 const diskLevel = (freePct, t) => (freePct == null ? INFO : freePct < t.diskFreeBadPct ? BAD : freePct < t.diskFreeWarnPct ? WARN : OK);
@@ -66,11 +67,39 @@ async function jarvisReadings(cfg, t) {
     const onBatt = /'Battery Power'|'UPS Power'/i.test(batt.out) || /discharging/i.test(upsLine), pc = /(\d+)%/.exec(upsLine);
     r.push({ key: 'jarvis.ups', label: 'UPS', value: `${onBatt ? 'ON BATTERY (power is out)' : 'on wall power'}${pc ? `, ${pc[1]}% charged` : ''}`, level: onBatt ? BAD : OK });
   }
+  r.push(await backupReading(t));
   try { const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/tags', { signal: AbortSignal.timeout(5000) }); r.push({ key: 'jarvis.ollama', label: 'Local AI', value: res.ok ? 'answering' : `HTTP ${res.status}`, level: res.ok ? OK : BAD }); }
   catch { r.push({ key: 'jarvis.ollama', label: 'Local AI', value: 'not answering', level: BAD }); }
   const h = os.uptime() / 3600;
   r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });
   return { name: 'Jarvis', online: true, readings: r };
+}
+
+// Time Machine to the 8 TB drive (Nov 30). `tmutil status` says whether a backup is running and how far along;
+// `tmutil latestbackup` names the newest finished one (…/2026-11-30-183012.backup). Warn after 2 days, bad after 7.
+async function backupReading(t) {
+  const st = await run('/usr/bin/tmutil', ['status'], 15000);
+  const running = /Running\s*=\s*1/.test(st.out);
+  const pctRaw = /Percent\s*=\s*"?([\d.]+)"?/.exec(st.out), pct = pctRaw ? Math.round(parseFloat(pctRaw[1]) * (parseFloat(pctRaw[1]) <= 1 ? 100 : 1)) : null;
+  const phase = (/BackupPhase\s*=\s*(\w+)/.exec(st.out) || [])[1];
+  const lb = await run('/usr/bin/tmutil', ['latestbackup'], 15000);
+  const m = /(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(lb.out);
+  let last = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+  if (!last) { // fallback that needs no special permission: Time Machine's own record of finished backups
+    const d = await run('/usr/bin/defaults', ['read', '/Library/Preferences/com.apple.TimeMachine'], 10000);
+    const dates = [...d.out.matchAll(/"?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4})"?/g)].map(x => Date.parse(x[1].replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'))).filter(x => !isNaN(x));
+    if (dates.length) last = new Date(Math.max(...dates));
+  }
+  const running_ = running ? `backing up now${pct != null && pct >= 0 ? ` (${pct}%)` : phase ? ` (${phase.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()})` : ''}` : '';
+  if (last) {
+    const h = (Date.now() - last) / 36e5;
+    const when = h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
+    return { key: 'jarvis.backup', label: 'Backup', value: `last finished ${when}${running_ ? `; ${running_}` : ''}`, level: h > (t.backupBadDays * 24) ? BAD : h > (t.backupWarnDays * 24) ? WARN : OK };
+  }
+  if (running) return { key: 'jarvis.backup', label: 'Backup', value: `first backup ${running_.replace('backing up now', 'in progress')}`, level: INFO };
+  if (/permission|not permitted|Full Disk Access/i.test(lb.err + lb.out)) return { key: 'jarvis.backup', label: 'Backup', value: "can't read Time Machine (needs Full Disk Access for Jarvis)", level: INFO };
+  if (!fs.existsSync('/Volumes/JarvisTM')) return { key: 'jarvis.backup', label: 'Backup', value: 'backup drive JarvisTM is not connected', level: WARN };
+  return { key: 'jarvis.backup', label: 'Backup', value: 'no finished backup yet', level: WARN };
 }
 
 // ---------- PA PC (worker `health`) ----------

@@ -318,7 +318,7 @@ function actionsFor(msg) {
     desk_link: { label: 'the phone desk page link', desc: 'the link to the phone desk page / desk gateway / trading page on the phone', run: cmd('desk link') },
     desk_control: { label: 'the exact desk command to send', desc: 'the owner wants to pause, resume, stop, start or restart the trading desk', run: async () => say('That changes the desk, so send the exact command: `pause desk` / `resume desk` (entries off/on), or `stop desk`, `restart desk`, `start desk` (each asks you to confirm).') },
     daily_summary: { label: 'the daily summary', desc: 'what happened in the last day: tasks finished, merged or stopped, what is waiting on the owner, agent runs and tokens', run: cmd('summary') },
-    machine_health: { label: 'machine health readings', desc: 'temperatures, heat, disk space, drive health, memory, GPU, UPS and which machines are online, for Jarvis, the PA PC, tradingserver and the other Tailscale devices. Use for any question about temps, overheating, fans, disks filling up or whether a machine is on.', run: cmd('health') },
+    machine_health: { label: 'machine health readings', desc: 'temperatures, heat, disk space, drive health, memory, GPU, UPS, Time Machine backups (is one running, when the last finished) and which machines are online, for Jarvis, the PA PC, tradingserver and the other Tailscale devices. Use for any question about temps, overheating, fans, disks filling up or whether a machine is on.', run: cmd('health') },
     hub_status: { label: 'the hub status', desc: 'how Jarvis, the machines and the agent work are doing right now; what is running or queued', run: cmd('status') },
     agent_tasks: { label: 'the agent task list', desc: 'the list of agent tasks (T numbers) with their states and branches', run: cmd('tasks') },
     updates: { label: 'the version and update check', desc: 'Jarvis\'s version, what is new on GitHub, the last update result', run: cmd('updates') },
@@ -363,7 +363,7 @@ async function onText(msg, text) {
       return send(msg.channel, [tasks.dailyDigest(), health.oneLine(lastHealth) || ''].filter(Boolean).join('\n'));
     }
     if (cmd === 'health help') return send(msg.channel, health.HELP);
-    if (cmd === 'health' || cmd === 'temps' || cmd === 'temperatures') {
+    if (cmd === 'health' || cmd === 'temps' || cmd === 'temperatures' || cmd === 'backup' || cmd === 'backups' || cmd === 'ups') {
       await msg.channel.sendTyping();
       lastHealth = await health.collect(cfg, tasks.workerOp);
       return send(msg.channel, health.format(lastHealth));
