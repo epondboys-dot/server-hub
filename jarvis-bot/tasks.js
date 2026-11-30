@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const localAgent = require('./local-agent');
+const researchCheck = require('./research-check');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 
 const HOME = os.homedir();
@@ -324,6 +325,21 @@ async function localSpecialist(text, cfg, reply) {
 }
 
 async function localQuestion(text, cfg, reply) {
+  if (/^local research\b/i.test(text.trim())) {
+    if (/^local research results$/i.test(text.trim())) return reply(researchCheck.summary(state.researchCheck));
+    if (!/^local research check$/i.test(text.trim())) return reply('Use `local research check` or `local research results`.');
+    let localCfg;
+    try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
+    return exclusive('a local research check', reply, async () => {
+      let result;
+      try { result = await researchCheck.run(localCfg, reply); }
+      catch (e) { return reply(`Research practice stopped: ${plainError(e, 'Ollama on Jarvis')}.`); }
+      const previous = state.researchCheck;
+      state.researchCheck = result;
+      try { save(); } catch { state.researchCheck = previous; return reply(researchCheck.summary(result) + '\nCould not save this score.'); }
+      return reply(researchCheck.summary(result));
+    });
+  }
   if (/^local agent\b/i.test(text.trim())) return localSpecialist(text, cfg, reply);
   if (/^local results$/i.test(text.trim())) {
     const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.localOnly);
@@ -524,6 +540,7 @@ const USAGE = [
   '- **Just talk to me.** "what\'s next on retro", "fix the login bug in x3", "take a look at the project": I work out the project (and remember it for follow-ups), read it with Claude Code or Codex, and bring back a plan. Say `go` to carry it out, or tell me what to change. Questions about a project ("how does scoring work in sixes?") get an answer from the files. Anything new while an agent works waits in line; nothing gets interrupted. `stop` stops the running job.',
   '- `work on <anything>` / `look <project> <question>`: the same, spelled out',
   '- `local ask hub How does the queue work?`: read the existing project copy using Ollama only. `local results`: local-only outcomes in the last seven days.',
+  '- `local research check`: try three research questions with the installed Ollama model in a temporary practice project. `local research results`: last completed score.',
   '- `local agent draft hub queue Explain task approval`: design a named research agent from the project skill card. Try it with `local agent ask hub queue What happens after go?`.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',

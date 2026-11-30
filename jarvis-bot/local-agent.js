@@ -101,7 +101,7 @@ async function draftChecklist(cfg, project, job, card) {
 }
 
 // Returns { text, confident, rounds, ms, model } or throws.
-async function ask(cfg, { root, project, question, knowledge, note, checks }) {
+async function ask(cfg, { root, project, question, knowledge, note, checks, deadline }) {
   const started = Date.now();
   let toolUses = 0;
   const seenLines = new Set();
@@ -119,7 +119,9 @@ async function ask(cfg, { root, project, question, knowledge, note, checks }) {
     { role: 'user', content: (knowledge ? `Passages from the project knowledge base (may be partial or older than the files):\n${knowledge}\n\n` : '') +
       (checks ? `Research checklist (verify each relevant point against the current files):\n${checks.join('\n')}\n\n` : '') + `Question: ${question}` }];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
-    const msg = await chat(cfg, messages, 180000);
+    const timeout = deadline === undefined ? 180000 : Math.min(180000, deadline - Date.now());
+    if (timeout <= 0) throw new Error('Local research timed out');
+    const msg = await chat(cfg, messages, timeout);
     messages.push(msg);
     const calls = msg.tool_calls || [];
     if (!calls.length && (toolUses < 2 || !seenLines.size) && round < MAX_ROUNDS - 1) {
