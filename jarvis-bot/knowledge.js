@@ -109,20 +109,21 @@ function projectMaterial(name, repo) {
   if (log) items.push({ source: 'git log (latest 60 commits)', text: mask(log), key: true });
   return items;
 }
-function taskMaterial() {
-  try {
-    const st = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8'));
-    return Object.values(st.tasks || {}).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
-      const sections = [
-        `Request: ${String(t.request || '').slice(0, 1500)}`,
-        `Agent: ${t.doneBy || t.agent || ''}`,
-        t.error && `Recorded error:\n${String(t.error).slice(0, 1500)}`,
-        (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
-        t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
-      ];
-      return { project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`, text: mask(sections.filter(Boolean).join('\n')).slice(0, 12000) };
-    });
-  } catch { return []; }
+function readTaskState() {
+  try { return JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
+}
+function taskMaterial(st) {
+  return Object.values(st.tasks || {}).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
+    const sections = [
+      `Request: ${String(t.request || '').slice(0, 1500)}`,
+      `Agent: ${t.doneBy || t.agent || ''}`,
+      t.error && `Recorded error:\n${String(t.error).slice(0, 1500)}`,
+      (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
+      t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
+    ];
+    return { project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`, text: mask(sections.filter(Boolean).join('\n')).slice(0, 12000) };
+  });
 }
 function briefingMaterial() {
   try { const f = path.join(BRIEFINGS, 'latest.md'); return [{ project: 'hub', source: 'latest daily briefing', text: mask(fs.readFileSync(f, 'utf8')).slice(0, 20000) }]; } catch { return []; }
@@ -158,7 +159,14 @@ async function learn({ cards = true, log = console.log } = {}) {
 async function refreshIndex(d, cards, log) {
   const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
-  const feedback = reviewerFeedback(), taskDocs = taskMaterial();
+  const taskState = readTaskState();
+  const taskDocs = taskMaterial(taskState);
+  const feedback = reviewerFeedback();
+  for (const [id, r] of Object.entries(taskState.specialistRatings || {})) {
+    const ownerNote = mask(`Owner marked the earlier answer ${r.rating}. Owner's verification: ${r.note}`);
+    feedback.push({ project: r.repo, source: `Owner review of specialist ${r.specialist} (answer ${id})`,
+      ratedAt: Date.parse(r.ratedAt) || 0, ownerNote, text: ownerNote });
+  }
   const docs = [...feedback, ...taskDocs, ...briefingMaterial()];
   for (const name of repos) {
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));

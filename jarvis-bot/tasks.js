@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { randomBytes } = require('node:crypto');
 const localAgent = require('./local-agent');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 
@@ -266,7 +267,11 @@ const AFTER_MERGE = { 'server-hub': 'Send `update` to install it on Jarvis.', 'a
 // ---- usage log: every agent run, with tier, model, time and (when the tool reports them) tokens ----
 const USAGE_FILE = path.join(HOME, 'hub', 'usage.jsonl');
 function recordUsage(entry) {
-  try { fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true }); fs.appendFileSync(USAGE_FILE, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n'); } catch (e) { console.error('usage log:', e.message); }
+  try {
+    fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true });
+    fs.appendFileSync(USAGE_FILE, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    return true;
+  } catch (e) { console.error('usage log:', e.message); return false; }
 }
 function readUsage(sinceMs) {
   let lines = []; try { lines = fs.readFileSync(USAGE_FILE, 'utf8').split('\n'); } catch {}
@@ -285,7 +290,34 @@ function localResearchConfig(cfg) {
 
 const SPECIALIST_HELP = 'Use `local agent draft hub queue Explain how task approval works`, `local agent list hub`, `local agent show hub queue`, or `local agent ask hub queue What happens after go?`.';
 
+function rateSpecialist(text) {
+  const rate = /^local agent rate\s+([a-f0-9]{12})\s+(correct|wrong)\s+([\s\S]+)$/i.exec(text);
+  const withdraw = /^local agent unrate\s+([a-f0-9]{12})$/i.exec(text);
+  if (!withdraw && (!rate || !rate[3].trim() || rate[3].length > 600)) {
+    return 'Use the answer ID from Discord: `local agent rate <id> correct|wrong <what you verified>` (1–600 characters), or `local agent unrate <id>`.';
+  }
+  const id = (withdraw || rate)[1].toLowerCase();
+  const ratings = state.specialistRatings ||= {};
+  const prior = ratings[id];
+  if (withdraw && !prior) return 'There is no saved rating for that answer ID.';
+  if (withdraw) delete ratings[id];
+  else {
+    const run = prior || readUsage(Date.now() - 60 * 864e5).find(r => r.runId === id && r.localOnly && r.specialist && r.outcome === 'answered');
+    if (!run) return 'Unknown answer ID. Use the ID on a specialist answer from the last 60 days.';
+    if (!knowledge) return 'Jarvis could not load its knowledge module to save this note.';
+    ratings[id] = { repo: run.repo, specialist: run.specialist, rating: rate[2].toLowerCase(),
+      note: knowledge.mask(rate[3].trim()), ratedAt: new Date().toISOString() };
+  }
+  try { save(); } catch {
+    if (prior) ratings[id] = prior; else delete ratings[id];
+    return 'Jarvis could not save the rating change. Try again.';
+  }
+  return withdraw ? `Removed the rating for ${id}. Run \`learn\` to refresh the project knowledge.` :
+    `Recorded ${ratings[id].rating} for ${ratings[id].specialist} on ${ratings[id].repo}. Its next question can use your note. Run \`learn\` to refresh project knowledge.`;
+}
+
 async function localSpecialist(text, cfg, reply) {
+  if (/^local agent (?:rate|unrate)\b/i.test(text.trim())) return reply(rateSpecialist(text.trim()));
   const match = /^local agent\s+(draft|list|show|ask)\s+(\S+)(?:\s+([a-z][a-z0-9-]{0,31}))?(?:\s+([\s\S]+))?$/i.exec(text.trim());
   if (!match) return reply(SPECIALIST_HELP);
   const action = match[1].toLowerCase(), proj = resolveProject(match[2]), name = match[3]?.toLowerCase(), request = match[4]?.trim();
@@ -328,7 +360,11 @@ async function localQuestion(text, cfg, reply) {
   if (/^local results$/i.test(text.trim())) {
     const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.localOnly);
     const count = outcome => runs.filter(r => r.outcome === outcome).length;
-    return reply(`Local-only questions in the last 7 days: ${runs.length}. Answered: ${count('answered')}. Insufficient evidence: ${count('unsure')}. Errors: ${count('error')}. These are the agent's outcomes; answer accuracy still needs checking.`);
+    const specialistAnswers = runs.filter(r => r.specialist && r.outcome === 'answered');
+    const checked = specialistAnswers.map(r => state.specialistRatings?.[r.runId]).filter(Boolean);
+    const correct = checked.filter(r => r.rating === 'correct').length;
+    return reply(`Local-only questions in the last 7 days: ${runs.length}. Answered: ${count('answered')}. Insufficient evidence: ${count('unsure')}. Errors: ${count('error')}.` +
+      ` Owner checked ${checked.length} of ${specialistAnswers.length} specialist answers: ${correct} correct, ${checked.length - correct} wrong.`);
   }
   const match = /^local ask\s+(\S+)\s+([\s\S]+)$/i.exec(text.trim());
   const proj = match && resolveProject(match[1].toLowerCase());
@@ -346,8 +382,13 @@ async function runLocalQuestion(proj, question, cfg, reply, profile) {
     const started = Date.now();
     let outcome = 'error', rounds = 0, message;
     try {
+      const notes = profile && Object.values(state.specialistRatings || {})
+        .filter(r => r.repo === proj.repo && r.specialist === profile.name)
+        .sort((a, b) => b.ratedAt.localeCompare(a.ratedAt)).slice(0, 3)
+        .map(r => `Owner marked an earlier answer ${r.rating}. Verified detail: ${r.note}`);
       const answer = await localAgent.ask(cfg, {
         project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question, checks: profile?.checks,
+        knowledge: notes?.join('\n'),
       });
       rounds = answer.rounds;
       outcome = answer.confident ? 'answered' : 'unsure';
@@ -355,8 +396,10 @@ async function runLocalQuestion(proj, question, cfg, reply, profile) {
     } catch (e) {
       message = `Local lookup stopped: ${plainError(e, 'Ollama on Jarvis')}.`;
     }
-    recordUsage({ repo: proj.repo, kind: 'look', agent: 'local', model: localModel, machine: 'jarvis',
+    const runId = profile && outcome === 'answered' ? randomBytes(6).toString('hex') : undefined;
+    const recorded = recordUsage({ runId, repo: proj.repo, kind: 'look', agent: 'local', model: localModel, machine: 'jarvis',
       localOnly: true, specialist: profile?.name, outcome, rounds, ms: Date.now() - started, tokens: null, cost: 0 });
+    if (runId && recorded) message += `\nAfter checking, send \`local agent rate ${runId} correct|wrong <what you verified>\`.`;
     return reply(message);
   });
 }
