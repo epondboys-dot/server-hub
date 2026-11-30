@@ -243,11 +243,17 @@ async function reconcileMerged(cfg, force = false) {
   for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
     try {
-      const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}`);
-      const pr = (prs || []).find(p => p.merged_at);
-      if (pr) { t.merged = pr.merged_at; t.pr = pr.number; t.mergedOutside = true; found++; continue; }
-      const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`);
-      if (cmp && cmp.ahead_by === 0) { t.merged = new Date().toISOString(); t.mergedOutside = true; found++; }
+      let cmp;
+      try { cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`); }
+      catch (e) { if (!/GitHub 404/.test(e.message)) throw e; } // GitHub may delete a branch after merge.
+      if (cmp?.ahead_by === 0) { t.merged = new Date().toISOString(); t.mergedOutside = true; found++; continue; }
+      const head = cmp?.commits?.at(-1)?.sha;
+      if (cmp && !head) continue;
+      const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&base=main&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+      const pr = prs.find(p => p.merged_at && p.base?.ref === 'main' && p.head?.ref === branch &&
+        p.head.repo?.full_name?.toLowerCase() === slug.toLowerCase() &&
+        (cmp ? p.head.sha === head : !(Date.parse(t.pushed) > Date.parse(p.merged_at))));
+      if (pr) { t.merged = pr.merged_at; t.pr = pr.number; t.mergedOutside = true; found++; }
     } catch (e) { if (/no GitHub token|401|403/.test(e.message)) break; } // 404 = branch gone and no merged PR: leave it
   }
   if (found) save();
@@ -855,7 +861,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (AUTO_PUSH.has(t.repo) && log !== '(no commits)') {
         if (!/^jarvis\/T\d+$/.test(branch)) throw new Error(`refusing to push ${branch}`);
         let pushed = '';
-        try { git(wt, ['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]); pushed = 'ok'; } catch (e) { pushed = e.message.slice(0, 300); }
+        try { git(wt, ['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]); pushed = 'ok'; t.pushed = new Date().toISOString(); save(); } catch (e) { pushed = e.message.slice(0, 300); }
         const url = remoteWebUrl(src);
         return reply([
           `**${t.id} done** (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, '',
@@ -1033,12 +1039,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // `dismiss T3 T8 T9` (owner, Nov 29): "I've dealt with these" - hidden from what-needs-me and the summary.
   // Nothing is deleted (the work copy and branch stay); `restore T3` brings one back. `dismiss old` = all untouched 7+ days.
   if (v === 'dismiss' || v === 'restore') {
-    const ids = /^old$/i.test(rest[0] || '') && v === 'dismiss'
-      ? Object.values(state.tasks).filter(t => !t.merged && !t.dismissed && !['working', 'planning', 'queued'].includes(t.status) && Date.now() - lastTouched(t) > 7 * 864e5 && lastTouched(t) > 0).map(t => t.id)
+    const ids = rest.length === 1 && /^old$/i.test(rest[0]) && v === 'dismiss'
+      ? Object.values(state.tasks).filter(t => t.channel === (ctx.channel || 'dm') && !t.queued && !t.merged && !t.dismissed && !['working', 'planning'].includes(t.status) && Date.now() - lastTouched(t) > 7 * 864e5 && lastTouched(t) > 0).map(t => t.id)
       : rest.map(x => String(x).toUpperCase().replace(/[,.]$/, '')).filter(x => /^T\d+$/.test(x));
     if (!ids.length) return reply(v === 'dismiss' ? 'Usage: `dismiss T3 T8 …` (or `dismiss old` for everything untouched 7+ days). Nothing is deleted; `restore T3` brings one back.' : 'Usage: `restore T3 …`');
     const done = [], skip = [];
-    for (const id of ids) { const t = state.tasks[id]; if (!t || ['working', 'planning'].includes(t.status)) { skip.push(id); continue; } t.dismissed = v === 'dismiss'; done.push(id); }
+    for (const id of ids) { const t = state.tasks[id]; if (!t || t.queued || ['working', 'planning'].includes(t.status)) { skip.push(id); continue; } t.dismissed = v === 'dismiss'; done.push(id); }
     save();
     return reply(`${v === 'dismiss' ? 'Dismissed' : 'Restored'} ${done.length ? done.join(', ') : 'nothing'}${skip.length ? ` (skipped ${skip.join(', ')}: not found or running)` : ''}.${v === 'dismiss' && done.length ? ' Nothing was deleted; `restore <id>` brings one back.' : ''}`);
   }
@@ -1074,7 +1080,7 @@ const pendingAsk = new Map(); // channel -> request waiting for "which project?"
 const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
 
 function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
-  return Object.values(state.tasks).filter(t => t.channel === channel && statuses.includes(t.status) && Date.now() - Date.parse(t.created) < maxAgeMs)
+  return Object.values(state.tasks).filter(t => t.channel === channel && !t.dismissed && !t.queued && statuses.includes(t.status) && Date.now() - Date.parse(t.created) < maxAgeMs)
     .sort((a, b) => b.n - a.n)[0] || null;
 }
 
@@ -1165,7 +1171,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
 
   // Several plans waiting: a bare "go" is ambiguous, so ask instead of picking the newest (owner, Nov 29).
   // Every plan still waiting counts, however old it is (an 8-hour-old plan is still waiting for a go).
-  const plansWaiting = () => Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'planned').sort((a, b) => a.n - b.n);
+  const plansWaiting = () => Object.values(state.tasks).filter(x => x.channel === channel && !x.dismissed && !x.queued && x.status === 'planned').sort((a, b) => a.n - b.n);
   const whichOf = (list) => list.map(x => `${x.id} (${NAME_OF[x.repo] || x.repo})`).join(', ').replace(/, ([^,]*)$/, ' or $1');
   if (APPROVE_RE.test(t0) && plansWaiting().length > 1) {
     await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`.`);
@@ -1207,7 +1213,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   if (/^(push|push it|push that|push to github|send it to github)[.! ]*$/i.test(t0)) {
     // Only finished, unpushed tasks with changes. Ask when there are several, or the one left isn't the project in focus.
-    const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'done' && !x.pushed && !x.empty && Date.now() - Date.parse(x.created) < 3 * 24 * 3600 * 1000).sort((a, b) => a.n - b.n);
+    const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'done' && !x.dismissed && !x.merged && !x.pushed && !x.empty && Date.now() - Date.parse(x.created) < 3 * 24 * 3600 * 1000).sort((a, b) => a.n - b.n);
     const focusNow = state.focus[channel];
     if (ready.length > 1 || (ready.length === 1 && focusNow && ready[0].repo !== focusNow)) {
       await reply(`Which task: ${whichOf(ready)}?${ready.length === 1 ? ` You're on ${NAME_OF[focusNow] || focusNow} now.` : ''} Say \`push T<n>\`.`);
@@ -1224,7 +1230,9 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     await handle(useA ? `use ${useA[1]} ${useA[2]}` : `use ${useB[2]} ${useB[1]}${useB[3] || ''}`, author, cfg, reply, ctx); return true;
   }
   if (/^(merge|merge it|merge that|merge the last one)[.! ]*$/i.test(t0)) {
-    const t = Object.values(state.tasks).filter(x => x.pushed && !x.merged && x.repo !== 'bridges-app').sort((a, b) => b.n - a.n)[0];
+    const candidates = Object.values(state.tasks).filter(x => x.channel === channel && x.status === 'done' && !x.dismissed && x.pushed && !x.merged && x.repo !== 'bridges-app');
+    if (candidates.length > 1) { await reply(`Which task should I preview: ${whichOf(candidates)}? Say \`merge T<n>\`.`); return true; }
+    const t = candidates[0];
     await (t ? handle(`merge ${t.id}`, author, cfg, reply, ctx) : reply('Nothing pushed is waiting to be merged. `push T<n>` first.')); return true;
   }
   if (STOP_RE.test(t0) && busy()) {
@@ -1393,7 +1401,7 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   }
   const runs = readUsage(sinceMs);
   if (runs.length) {
-    const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + ((r.tokens && (r.tokens.input || 0) + (r.tokens.output || 0)) || 0), 0);
+    const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + (r.tokens?.in ?? r.tokens?.input ?? 0) + (r.tokens?.out ?? r.tokens?.output ?? 0), 0);
     lines.push(`- Agent runs: ${runs.length} (Claude ${n('claude')}, Codex ${n('codex')}, local ${n('local')})${tok ? `, about ${Math.round(tok / 1000)}k tokens` : ''}`);
   }
   return lines.length ? `**Since yesterday**\n${lines.join('\n')}` : '**Since yesterday**\nNo agent work.';
@@ -1476,7 +1484,7 @@ function workStatus() {
   }
   if (!live.length && busy()) lines.push(`- ▶️ ${busy()}`);
   if (queue.length) lines.push(`- ⏳ Waiting: ${queue.map(q => q.label.replace(/^a (plan|look) on /, '$1 on ')).join(', ')}`);
-  const ready = all.filter(t => t.status === 'planned').slice(0, 3);
+  const ready = all.filter(t => t.status === 'planned' && !t.dismissed && !t.queued).slice(0, 3);
   if (ready.length) lines.push(`- ✋ Plan ready for your go: ${ready.map(t => `**${t.id}** (${NAME_OF[t.repo] || t.repo})`).join(', ')}`);
   const recent = all.filter(t => ['done', 'failed'].includes(t.status))
     .filter(t => Date.now() - Date.parse(t.finished || t.created) < 24 * 3600 * 1000).slice(0, 3);

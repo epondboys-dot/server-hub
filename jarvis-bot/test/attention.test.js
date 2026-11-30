@@ -31,9 +31,10 @@ test('attention reads saved tasks after a restart, pages decisions, and suggests
   // Simulate a previously waiting plan now approved and queued in this process.
   api._test.state().tasks.T3.queued = true;
   const replies = [];
+  t.mock.method(global, 'fetch', async () => ({ ok: false, status: 403, json: async () => ({ message: 'offline fixture' }) }));
   const run = async (text, channel = 'a') => {
     assert.ok(api.isTaskCommand(text));
-    await api.handle(text, 'owner', {}, async msg => replies.push(msg), { channel });
+    await api.handle(text, 'owner', { JARVIS_PUSH_TOKEN: 'test-only' }, async msg => replies.push(msg), { channel });
     return replies.at(-1);
   };
   const page1 = await run('What needs me?');

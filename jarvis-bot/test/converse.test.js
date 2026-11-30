@@ -36,6 +36,28 @@ function setup() {
 }
 
 // ---- "go" ----
+test('dismissed plans and finished tasks are not implicit targets; restoring a plan makes it eligible again', async () => {
+  const { say, calls, replies, add, channel } = setup();
+  const plan = add('server-hub', 'planned', { dismissed: true });
+  add('server-hub', 'done', { dismissed: true });
+  add('server-hub', 'done', { pushed: true, dismissed: true });
+  add('server-hub', 'done', { pushed: true, channel: 'another-channel' });
+  await say('go'); await say('push it'); await say('merge it');
+  assert.deepEqual(calls, []);
+  hooks.handle = null;
+  await tasks.handle('restore ' + plan.id, 'owner', {}, async m => replies.push(m), { channel });
+  hooks.handle = async cmd => { calls.push(cmd); };
+  await say('go');
+  assert.deepEqual(calls, ['approve ' + plan.id]);
+});
+
+test('merge it asks when two pushed tasks in the channel could be intended', async () => {
+  const { say, calls, replies, add } = setup();
+  const a = add('server-hub', 'done', { pushed: true }), b = add('retro-game-platform', 'done', { pushed: true });
+  await say('merge it');
+  assert.deepEqual(calls, []);
+  assert.ok(replies.at(-1).includes(a.id) && replies.at(-1).includes(b.id));
+});
 test('"go" with two plans waiting asks which one and approves nothing', async () => {
   const { calls, replies, say, add } = setup();
   const a = add('the-crease', 'planned'), b = add('retro-game-platform', 'planned');

@@ -93,6 +93,30 @@ test('logs keep only recent days', () => {
   assert.equal(tasks.trimLog(path.join(home, 'missing.jsonl')), 0);
 });
 
+test('digest reads the actual usage log token fields and legacy fields', () => {
+  const at = new Date().toISOString();
+  fs.mkdirSync(path.dirname(tasks.USAGE_FILE), { recursive: true });
+  fs.writeFileSync(tasks.USAGE_FILE, [{ at, agent: 'codex', tokens: { in: 6000, out: 2000 } },
+    { at, agent: 'claude', tokens: { input: 1400, output: 600 } }].map(r => JSON.stringify(r)).join('\n'));
+  try { assert.match(tasks.dailyDigest(), /10k tokens/); }
+  finally { fs.unlinkSync(tasks.USAGE_FILE); }
+});
+
+test('a merged PR into a different base or an older task revision keeps current work pending', async t => {
+  const s = state(); s.tasks = {};
+  for (const n of [90, 91, 92]) s.tasks['T' + n] = { id: 'T' + n, repo: 'server-hub', pushed: '2026-11-29T12:00:00Z' };
+  t.mock.method(global, 'fetch', async url => {
+    const id = decodeURIComponent(url).match(/jarvis\/(T\d+)/)[1];
+    const json = data => ({ ok: true, json: async () => data });
+    if (url.includes('/compare/')) return id === 'T92' ? { ok: false, status: 404, json: async () => ({}) }
+      : json({ ahead_by: 2, commits: [{ sha: 'current' }] });
+    return json([{ number: 5, merged_at: '2026-11-28T15:00:00Z', base: { ref: id === 'T90' ? 'staging' : 'main' },
+      head: { ref: 'jarvis/' + id, sha: id === 'T90' ? 'current' : 'older', repo: { full_name: 'epondboys-dot/server-hub' } } }]);
+  });
+  assert.equal(await tasks.reconcileMerged({ JARVIS_PUSH_TOKEN: 'test' }, true), 0);
+  assert.ok(Object.values(s.tasks).every(row => !row.merged));
+});
+
 test('health levels and alerts: posted once, again on worsening, and on recovery', () => {
   const { tempLevel, diskLevel, T } = health._test, t = T({});
   assert.equal(tempLevel(50, 83, 90), 'ok'); assert.equal(tempLevel(85, 83, 90), 'warn'); assert.equal(tempLevel(95, 83, 90), 'bad'); assert.equal(tempLevel(null, 83, 90), 'info');
@@ -130,7 +154,8 @@ test('tasks merged on GitHub by hand are noticed: merged PR, or nothing left tha
   t.mock.method(global, 'fetch', async url => {
     const u = String(url);
     const json = body => ({ ok: true, json: async () => body });
-    if (/pulls\?state=closed/.test(u)) return json(/T28/.test(decodeURIComponent(u)) ? [{ number: 2, merged_at: '2026-11-28T15:00:00Z' }] : []);
+    if (/pulls\?state=closed/.test(u)) return json(/T28/.test(decodeURIComponent(u)) ? [{ number: 2, merged_at: '2026-11-28T15:00:00Z',
+      base: { ref: 'main' }, head: { ref: 'jarvis/T28', repo: { full_name: 'epondboys-dot/ai-daytrading-bot' } } }] : []);
     if (/compare\/main\.\.\..*T29/.test(decodeURIComponent(u))) return json({ ahead_by: 0, behind_by: 4 });
     return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ message: 'Not Found' }) };
   });
