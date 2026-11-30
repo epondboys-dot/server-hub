@@ -132,9 +132,11 @@ function reviewerFeedback() {
   let records;
   try { records = JSON.parse(fs.readFileSync(path.join(HOME, 'hub/reviewer/feedback.json'), 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  return records.map(({ review, rating, note }) => ({
+  return records.map(({ review, rating, note, ratedAt }) => ({
     project: 'server-hub',
     source: `Owner review of ${review.id} at ${review.head} (run ${review.runId})`,
+    ratedAt: Date.parse(ratedAt) || 0,
+    ownerNote: mask(`${rating}: ${note}`),
     text: mask(`Owner rating: ${rating}\nOwner's verification: ${note}\nLocal reviewer (${review.model}) originally said ${review.result.verdict}: ${review.result.reason}`),
   }));
 }
@@ -156,14 +158,19 @@ async function learn({ cards = true, log = console.log } = {}) {
 async function refreshIndex(d, cards, log) {
   const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
-  const docs = reviewerFeedback();
-  for (const name of repos) for (const m of projectMaterial(name, path.join(PROJECTS, name))) docs.push({ project: name, ...m });
-  docs.push(...taskMaterial(), ...briefingMaterial());
-  if (cards) for (const name of repos) {
-    const key = projectMaterial(name, path.join(PROJECTS, name)).filter(m => m.key);
+  const feedback = reviewerFeedback(), taskDocs = taskMaterial();
+  const docs = [...feedback, ...taskDocs, ...briefingMaterial()];
+  for (const name of repos) {
+    const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
+    for (const m of projectDocs) docs.push({ project: name, ...m });
+    if (!cards) continue;
+    const key = projectDocs.filter(m => m.key);
     const material = key.map(m => `--- ${m.source} ---\n${m.text.slice(0, 6000)}`).join('\n\n').slice(0, 40000);
-    const tasks = taskMaterial().filter(t => t.project === name).slice(-5).map(t => `--- ${t.source} ---\n${t.text.slice(0, 2000)}`).join('\n\n');
-    const fp = sha(material + tasks), metaKey = `card:${name}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
+    const tasks = taskDocs.filter(t => t.project === name).slice(-5).map(t => `--- ${t.source} ---\n${t.text.slice(0, 2000)}`).join('\n\n');
+    const reviews = feedback.filter(r => r.project === name).sort((a, b) => a.ratedAt - b.ratedAt).slice(-5)
+      .map(r => `--- ${r.source} ---\n${r.ownerNote}`).join('\n\n');
+    const verified = reviews ? `\n\nOwner-checked reviews (use the owner's verification when it corrects an earlier agent report):\n${reviews}` : '';
+    const fp = sha(material + tasks + verified), metaKey = `card:${name}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
     const target = path.join(KB_DIR, 'skills', `${name}.md`);
     if (prev && prev.value === fp && fs.existsSync(target)) continue;
     log(`writing skill card for ${name}`);
@@ -175,7 +182,7 @@ async function refreshIndex(d, cards, log) {
 ## Recent changes (last 2 weeks of commits, plain words)
 ## Gotchas learned (from task results and handoffs)
 
-${material}\n\n${tasks}`);
+${material}\n\n${tasks}${verified}`);
     if (!card) throw new Error(`Local Ollama returned an empty skill card for ${name}.`);
     fs.writeFileSync(target + '.tmp', `# ${name} skill card\n_Written by Jarvis's local model on ${now.slice(0, 10)} from the project's own docs; check the sources before acting._\n\n${mask(card)}\n`);
     fs.renameSync(target + '.tmp', target);
