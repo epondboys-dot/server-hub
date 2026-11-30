@@ -333,7 +333,7 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
-  if (/^local (?:ask\b|results$)/i.test(text.trim())) {
+  if (/^local (?:ask\b|agent\b|results$)/i.test(text.trim())) {
     return tasks.localQuestion(text, cfg, message => send(msg.channel, message));
   }
   // Several lines that each name a project ("small plan for crease" / "plan small task for daytradingbot") are separate requests.
