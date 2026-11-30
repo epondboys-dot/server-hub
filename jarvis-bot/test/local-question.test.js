@@ -23,7 +23,7 @@ test('local questions read the checkout and stop locally for uncertainty, failur
     assert.equal(body.model, 'qwen3:30b:local');
     calls++;
     if (mode === 'error') return { ok: false, status: 503 };
-    const content = 'README.md says this fixture exports PNG previews.\nCONFIDENCE: high';
+    const content = 'README.md says this fixture exports PNG previews.\nSOURCE: README.md:1\nCONFIDENCE: high';
     const message = mode === 'answer' && !body.messages.some(m => m.role === 'tool')
       ? { tool_calls: [
         { function: { name: 'search', arguments: { pattern: 'PNG' } } },

@@ -35,7 +35,7 @@ test('the owner can draft a project specialist from learn and run it after a res
       assert.match(body.messages[1].content, /Read the task approval tests/);
       assert.deepEqual(body.tools.map(tool => tool.function.name), ['list_files', 'read_file', 'search']);
       message = body.messages.some(m => m.role === 'tool')
-        ? { content: 'README.md says that two waiting plans require an explicit task ID.\nCONFIDENCE: high' }
+        ? { content: 'README.md says that two waiting plans require an explicit task ID.\nSOURCE: README.md:1\nCONFIDENCE: high' }
         : { tool_calls: [
           { function: { name: 'search', arguments: { pattern: 'plans' } } },
           { function: { name: 'read_file', arguments: { path: 'README.md' } } },

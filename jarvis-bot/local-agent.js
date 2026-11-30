@@ -30,11 +30,16 @@ function listFiles(root, rel) {
 function readFile(root, rel, start = 1, lines = 200) {
   const p = inside(root, rel);
   const st = fs.statSync(p); if (!st.isFile()) throw new Error('not a file');
-  const text = fs.readFileSync(p, 'utf8').slice(0, 2_000_000).split('\n');
-  const a = Math.max(1, +start || 1), n = Math.min(400, Math.max(1, +lines || 200));
-  return text.slice(a - 1, a - 1 + n).map((l, i) => `${a + i}: ${l}`).join('\n').slice(0, MAX_FILE) + (a - 1 + n < text.length ? `\n(… ${text.length} lines in total)` : '');
+  const buf = Buffer.alloc(Math.min(st.size, 2_000_000));
+  const fd = fs.openSync(p, 'r');
+  let bytes;
+  try { bytes = fs.readSync(fd, buf, 0, buf.length, 0); } finally { fs.closeSync(fd); }
+  const text = buf.toString('utf8', 0, bytes).split('\n');
+  const a = Math.max(1, Math.trunc(+start) || 1), n = Math.min(400, Math.max(1, Math.trunc(+lines) || 200));
+  const suffix = bytes < st.size ? '\n(… file preview limited to the first 2 MB)' : a - 1 + n < text.length ? `\n(… ${text.length} lines in total)` : '';
+  return text.slice(a - 1, a - 1 + n).map((l, i) => `${a + i}: ${l}`).join('\n').slice(0, MAX_FILE) + suffix;
 }
-function searchFiles(root, pattern) {
+function searchFiles(root, pattern, seenLines) {
   let re; try { re = new RegExp(String(pattern).slice(0, 200), 'i'); } catch { re = new RegExp(String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
   const hits = []; const stack = [root]; let seen = 0;
   while (stack.length && hits.length < 40 && seen < 4000) {
@@ -47,10 +52,22 @@ function searchFiles(root, pattern) {
       if (!d.isFile() || !/\.(md|txt|js|jsx|ts|tsx|mjs|cjs|json|py|cs|cpp|h|hpp|ini|toml|yml|yaml|html|css|sh|ps1)$/i.test(d.name)) continue;
       seen++;
       let t; try { if (fs.statSync(full).size > 800000) continue; t = fs.readFileSync(full, 'utf8'); } catch { continue; }
-      t.split('\n').forEach((l, i) => { if (hits.length < 40 && re.test(l)) hits.push(`${rel}:${i + 1}: ${l.trim().slice(0, 160)}`); });
+      t.split('\n').forEach((l, i) => {
+        if (hits.length >= 40 || !re.test(l)) return;
+        hits.push({ source: `${rel}:${i + 1}`, snippet: l.trim().slice(0, 160) });
+      });
     }
   }
-  return hits.join('\n') || 'no matches';
+  const lines = [];
+  let size = 0;
+  for (const hit of hits) {
+    const line = `${hit.source}: ${hit.snippet}`;
+    size += line.length + 1;
+    if (size > MAX_FILE) break;
+    lines.push(line);
+    if (hit.snippet) seenLines?.add(hit.source);
+  }
+  return lines.join('\n') || 'no matches';
 }
 
 const TOOLS = [
@@ -87,13 +104,15 @@ async function draftChecklist(cfg, project, job, card) {
 async function ask(cfg, { root, project, question, knowledge, note, checks }) {
   const started = Date.now();
   let toolUses = 0;
-  let foundEvidence = false;
+  const seenLines = new Set();
+  let requestedCitation = false;
   root = fs.realpathSync(root);
   const sys = [
     `You are Jarvis's local research agent for the project "${project}". Answer the owner's question about this project using only what you find.`,
     'Tools: list_files, read_file, search (read-only, inside this project). Look before answering: read the README/AGENTS/HANDOFF or status docs and the code that matters.',
     'Never invent file names, numbers or behaviour. If you could not find it, say so.',
     'Answer plainly in under 200 words and name the files you relied on.',
+    'For a high-confidence answer, put SOURCE: relative/path:line on its own line immediately before CONFIDENCE. Choose a nonblank line you actually saw in a search result or file read that supports your answer.',
     'Your LAST line must be exactly "CONFIDENCE: high" if the files clearly answer the question, otherwise "CONFIDENCE: low".',
   ].join('\n');
   const messages = [{ role: 'system', content: sys },
@@ -103,7 +122,7 @@ async function ask(cfg, { root, project, question, knowledge, note, checks }) {
     const msg = await chat(cfg, messages, 180000);
     messages.push(msg);
     const calls = msg.tool_calls || [];
-    if (!calls.length && (toolUses < 2 || !foundEvidence) && round < MAX_ROUNDS - 1) {
+    if (!calls.length && (toolUses < 2 || !seenLines.size) && round < MAX_ROUNDS - 1) {
       // It tried to answer (or give up) without looking (T34, Nov 28: "not sure" after 1 step). Make it search first.
       messages.push({ role: 'user', content: 'Before answering, use the tools: search for the key words of the question and read the files that match. Then answer.' });
       continue;
@@ -111,15 +130,31 @@ async function ask(cfg, { root, project, question, knowledge, note, checks }) {
     if (!calls.length) {
       const text = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       const confident = /(?:^|\n)CONFIDENCE:[ \t]*high$/i.test(text);
-      return { text: text.replace(/\n?CONFIDENCE:\s*\w+\s*$/i, '').trim(), confident: foundEvidence && confident && text.length > 40, rounds: round, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
+      const body = text.replace(/\n?CONFIDENCE:\s*\w+\s*$/i, '').trim();
+      const source = /(?:^|\n)SOURCE:[ \t]*(.+:\d+)[ \t]*$/i.exec(body);
+      const answer = source ? body.slice(0, source.index).trim() : body;
+      const cited = !!source && seenLines.has(source[1]);
+      if (confident && !cited && seenLines.size && !requestedCitation && round < MAX_ROUNDS) {
+        requestedCitation = true;
+        messages.push({ role: 'user', content: 'Please cite a file and line from your tool results that supports this answer, using the SOURCE line format. If none supports it, use low confidence.' });
+        continue;
+      }
+      return { text: cited ? `${answer}\nSource: ${source[1]}` : answer, confident: confident && cited && answer.length > 20, rounds: round, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
     }
     toolUses += Math.min(calls.length, 4);
     for (const c of calls.slice(0, 4)) {
       const fn = c.function || {}; let a = fn.arguments || {}; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
       let out;
       try {
-        out = fn.name === 'list_files' ? listFiles(root, a.path) : fn.name === 'read_file' ? readFile(root, a.path, a.start, a.lines) : fn.name === 'search' ? searchFiles(root, a.pattern) : `unknown tool ${fn.name}`;
-        if ((fn.name === 'read_file' && /^\d+: [^\r\n]*\S/m.test(out)) || (fn.name === 'search' && out !== 'no matches')) foundEvidence = true;
+        out = fn.name === 'list_files' ? listFiles(root, a.path) : fn.name === 'read_file' ? readFile(root, a.path, a.start, a.lines) : fn.name === 'search' ? searchFiles(root, a.pattern, seenLines) : `unknown tool ${fn.name}`;
+        out = out.slice(0, MAX_FILE);
+        if (fn.name === 'read_file') {
+          const rel = path.relative(root, path.resolve(root, a.path)).split(path.sep).join('/');
+          for (const row of out.split('\n')) {
+            const line = /^(\d+): (.*)/.exec(row);
+            if (line && line[2].trim()) seenLines.add(`${rel}:${line[1]}`);
+          }
+        }
       } catch (e) { out = `error: ${e.message}`; }
       if (note) note(`${fn.name} ${a.path || a.pattern || ''}`);
       messages.push({ role: 'tool', content: String(out).slice(0, MAX_FILE) });
