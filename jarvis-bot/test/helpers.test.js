@@ -165,3 +165,17 @@ test('tasks merged on GitHub by hand are noticed: merged PR, or nothing left tha
   assert.equal(s.tasks.T30.merged, undefined); // branch gone and no merged PR: left alone
   assert.doesNotMatch(attention('c', 1), /T28|T29/);
 });
+
+test('"dismiss old" says why nothing qualifies, and takes a day count', async () => {
+  const s = state(); s.tasks = {};
+  const d = n => new Date(Date.now() - n * 864e5).toISOString();
+  s.tasks.T3 = { id: 'T3', n: 3, repo: 'retro-game-platform', status: 'done', channel: 'c', request: 'a', created: d(6), finished: d(6) };
+  s.tasks.T8 = { id: 'T8', n: 8, repo: 'retro-game-platform', status: 'planned', channel: 'c', request: 'b', created: d(1) };
+  const replies = []; const run = t => tasks.handle(t, 'owner', {}, async m => replies.push(m), { channel: 'c' });
+  await run('dismiss old');
+  assert.match(replies.at(-1), /Nothing here is untouched for 7\+ days yet .*T3, is 6 day/);
+  assert.match(replies.at(-1), /dismiss T3 T8/);
+  await run('dismiss old 3');
+  assert.match(replies.at(-1), /^Dismissed T3\./);
+  assert.ok(!s.tasks.T8.dismissed);
+});
