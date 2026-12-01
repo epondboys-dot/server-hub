@@ -147,7 +147,7 @@ async function tailscalePeers(cfg) {
   const res = await run(bin, ['status', '--json'], 15000);
   try {
     const j = JSON.parse(res.out);
-    return Object.values(j.Peer || {}).map(p => ({ name: (p.HostName || p.DNSName || '?').replace(/\.$/, ''), online: !!p.Online, lastSeen: p.LastSeen, os: p.OS }));
+    return Object.values(j.Peer || {}).map(p => ({ name: (String(p.DNSName || '').split('.')[0] || p.HostName || '?'), /* console name (fl-pc), not the device's own (localhost) */ online: !!p.Online, lastSeen: p.LastSeen, os: p.OS }));
   } catch { return null; }
 }
 const ago = iso => { const ms = Date.now() - Date.parse(iso); if (!iso || isNaN(ms) || ms < 0 || iso.startsWith('0001')) return 'never'; const h = ms / 36e5; return h < 1 ? `${Math.round(ms / 6e4)} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`; };

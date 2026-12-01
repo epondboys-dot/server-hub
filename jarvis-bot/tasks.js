@@ -1150,9 +1150,21 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // `dismiss T3 T8 T9` (owner, Nov 29): "I've dealt with these" - hidden from what-needs-me and the summary.
   // Nothing is deleted (the work copy and branch stay); `restore T3` brings one back. `dismiss old` = all untouched 7+ days.
   if (v === 'dismiss' || v === 'restore') {
-    const ids = rest.length === 1 && /^old$/i.test(rest[0]) && v === 'dismiss'
-      ? Object.values(state.tasks).filter(t => t.channel === (ctx.channel || 'dm') && !t.queued && !t.merged && !t.dismissed && !['working', 'planning'].includes(t.status) && Date.now() - lastTouched(t) > 7 * 864e5 && lastTouched(t) > 0).map(t => t.id)
+    // `dismiss old` = untouched 7+ days; `dismiss old 3` = 3+ days (Nov 30: nothing was 7 days old yet, and the reply was
+    // only the usage text).
+    const oldMode = v === 'dismiss' && /^old$/i.test(rest[0] || '') && rest.length <= 2 && (rest.length === 1 || /^\d+$/.test(rest[1]));
+    const days = oldMode && rest[1] ? Math.max(0, +rest[1]) : 7;
+    const open = t => t.channel === (ctx.channel || 'dm') && !t.queued && !t.merged && !t.dismissed && !['working', 'planning'].includes(t.status);
+    const ids = oldMode
+      ? Object.values(state.tasks).filter(t => open(t) && Date.now() - lastTouched(t) > days * 864e5 && lastTouched(t) > 0).map(t => t.id)
       : rest.map(x => String(x).toUpperCase().replace(/[,.]$/, '')).filter(x => /^T\d+$/.test(x));
+    if (!ids.length && oldMode) {
+      const waiting = Object.values(state.tasks).filter(open).sort((a, b) => a.n - b.n);
+      const age = t => Math.floor((Date.now() - lastTouched(t)) / 864e5);
+      return reply(waiting.length
+        ? `Nothing here is untouched for ${days}+ day${days === 1 ? '' : 's'} yet (the oldest, ${waiting.reduce((a, b) => age(a) >= age(b) ? a : b).id}, is ${Math.max(...waiting.map(age))} day(s) old). Use a shorter age, e.g. \`dismiss old 3\`, or name them: \`dismiss ${waiting.map(t => t.id).join(' ')}\` (remove any you still want).`
+        : 'Nothing is waiting in this channel, so there is nothing to dismiss.');
+    }
     if (!ids.length) return reply(v === 'dismiss' ? 'Usage: `dismiss T3 T8 …` (or `dismiss old` for everything untouched 7+ days). Nothing is deleted; `restore T3` brings one back.' : 'Usage: `restore T3 …`');
     const done = [], skip = [];
     for (const id of ids) { const t = state.tasks[id]; if (!t || t.queued || ['working', 'planning'].includes(t.status)) { skip.push(id); continue; } t.dismissed = v === 'dismiss'; done.push(id); }
