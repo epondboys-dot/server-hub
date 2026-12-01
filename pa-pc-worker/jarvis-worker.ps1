@@ -93,6 +93,21 @@ switch ($action) {
     if ($errs -and $errs.Count) { Fail "server-hub $rev worker has syntax errors; kept the current one: $($errs[0].Message)" }
     $self = $PSCommandPath
     $norm = { param($f) ((Get-Content -Raw $f) -replace "`r`n", "`n").Trim() }
+    # Codex desktop-session runner (Dec 1): copy it next to the worker and make sure its scheduled task exists.
+    $runnerNew = Join-Path $src 'pa-pc-worker\codex-runner.ps1'; $runner = Join-Path (Split-Path $self) 'codex-runner.ps1'
+    if (Test-Path $runnerNew) {
+      $rerrs = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($runnerNew, [ref]$null, [ref]$rerrs)
+      if (-not ($rerrs -and $rerrs.Count) -and (-not (Test-Path $runner) -or (& $norm $runnerNew) -ne (& $norm $runner))) { Copy-Item $runnerNew $runner -Force; Note "codex runner updated to server-hub $rev" }
+      if ((Test-Path $runner) -and -not (Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue)) {
+        try {
+          $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`""
+          $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+          $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+          Register-ScheduledTask -TaskName 'JarvisCodexRunner' -Action $act -Principal $pr -Settings $set -Description 'Runs Jarvis Codex jobs in the logged-in desktop session (Codex sandbox needs it).' | Out-Null
+          Note 'codex runner task registered'
+        } catch { Note "codex runner task: $($_.Exception.Message)" }
+      }
+    }
     if ((& $norm $new) -eq (& $norm $self)) { Write-Output "PA PC worker already current (server-hub $rev)."; exit 0 }
     Copy-Item $self "$self.prev" -Force; Copy-Item $new $self -Force
     Note "selfupdate to server-hub $rev"
@@ -206,21 +221,43 @@ if (-not $agentCmd) { Fail "$agent.cmd not found for this session (APPDATA '$env
 trap { Note "ERROR in $id at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; [Console]::Error.WriteLine("Worker error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"); exit 3 }
 $readTools = @('Read', 'Glob', 'Grep')
 $blocked = @('Bash', 'WebFetch', 'WebSearch', 'NotebookEdit')   # no shell at all: building, pushing and git are the worker's job
+# Codex jobs go to the JarvisCodexRunner scheduled task (codex-runner.ps1), which runs in the owner's logged-in desktop
+# session where Codex's Windows sandbox works. Returns $null when that isn't possible (no task, nobody logged on).
+function CodexInDesktopSession($argList) {
+  $task = Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue
+  $user = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+  if (-not $task -or -not $user) { return $null }
+  $jobs = Join-Path $WorkRoot 'codex-jobs'; New-Item -ItemType Directory -Force -Path $jobs | Out-Null
+  $base = Join-Path $jobs "$id-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+  @{ cwd = $repo; args = @($argList); prompt = $prompt } | ConvertTo-Json -Depth 4 | Out-File -FilePath "$base.job.json" -Encoding utf8
+  try { Start-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction Stop } catch { Remove-Item "$base.job.json" -Force -ErrorAction SilentlyContinue; Note "codex runner start failed: $($_.Exception.Message)"; return $null }
+  $deadline = (Get-Date).AddMinutes(110)
+  while ((Get-Date) -lt $deadline -and -not (Test-Path "$base.result.json")) { Start-Sleep -Seconds 2 }
+  if (-not (Test-Path "$base.result.json")) { Remove-Item "$base.job.json" -Force -ErrorAction SilentlyContinue; return @{ code = 124; log = "Codex in the desktop session didn't finish in time (timed out)." } }
+  $r = Get-Content "$base.result.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+  $log = if (Test-Path "$base.log") { Get-Content "$base.log" -Raw -Encoding UTF8 } else { '' }
+  Remove-Item "$base.*" -Force -ErrorAction SilentlyContinue
+  return @{ code = [int]$r.code; log = $log }
+}
 function RunAgent($write) {
   Push-Location $repo
   try {
     if ($agent -eq 'codex') {
-      $outFile = Join-Path $env:TEMP "jarvis-codex-$id-$([guid]::NewGuid().ToString('N')).txt"
+      $cj = Join-Path $WorkRoot 'codex-jobs'; New-Item -ItemType Directory -Force -Path $cj | Out-Null
+      $outFile = Join-Path $cj "out-$id-$([guid]::NewGuid().ToString('N')).txt"   # readable from both the SSH and the desktop session
       $script:AgentStart = Get-Date
       $effortArgs = if ($CodexEffort) { @('-c', "model_reasoning_effort=`"$CodexEffort`"") } else { @() }
       if ($NamedModel) { $effortArgs = @('-m', $NamedModel) + $effortArgs }
       # Over SSH the 'elevated' Windows sandbox times out (T40, Nov 29: every file read failed). 'unelevated' works there.
       $effortArgs = @('-c', 'windows.sandbox="unelevated"') + $effortArgs
-      $res = $prompt | & $agentCmd.Source exec --skip-git-repo-check -s $(if ($write) { 'workspace-write' } else { 'read-only' }) @effortArgs -o $outFile - 2>&1
+      $argList = @('exec', '--skip-git-repo-check', '-s', $(if ($write) { 'workspace-write' } else { 'read-only' })) + $effortArgs + @('-o', $outFile, '-')
+      # Codex's sandbox can't start in this SSH session; run it in the owner's desktop session when that's possible.
+      $viaDesk = CodexInDesktopSession $argList
+      if ($viaDesk) { $res = $viaDesk.log; $code = $viaDesk.code; Note "codex $id ran in the desktop session" }
+      else { $res = $prompt | & $agentCmd.Source @argList 2>&1; $code = $LASTEXITCODE; Note "codex $id ran in the SSH session (desktop runner unavailable)" }
       $script:UsageLine = '@@usage ' + (@{ ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
-      $code = $LASTEXITCODE
       Note "codex $id exit $code, output file $(Test-Path $outFile)"
-      $last = if (Test-Path $outFile) { Get-Content $outFile -Raw; Remove-Item $outFile -Force } else { '' }
+      $last = if (Test-Path $outFile) { Get-Content $outFile -Raw -Encoding UTF8; Remove-Item $outFile -Force } else { '' }
       if ($code -ne 0) { [Console]::Error.WriteLine(($res | Out-String)); exit 3 }
       if (-not "$last".Trim()) { [Console]::Error.WriteLine("Codex returned nothing (exit $code). $(($res | Out-String).Trim())"); exit 3 }
       return $last
