@@ -179,3 +179,8 @@ test('"dismiss old" says why nothing qualifies, and takes a day count', async ()
   assert.match(replies.at(-1), /^Dismissed T3\./);
   assert.ok(!s.tasks.T8.dismissed);
 });
+
+test('Jarvis\'s own time limit is reported as running out of time, not as a machine being offline', () => {
+  assert.match(plainError(new Error('claude exited 143\n(timed out)')), /ran out of time/);
+  assert.match(plainError(new Error('ssh: connect to host 10.10.10.87 port 22: Operation timed out'), 'the PA PC'), /couldn't reach the PA PC/);
+});

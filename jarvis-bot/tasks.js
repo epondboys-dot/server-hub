@@ -225,6 +225,8 @@ async function gh(cfg, method, url, body) {
 // Technical errors in plain words (owner sweep, Nov 29: raw "GitHub 404" / "spawn ENOENT" told him nothing).
 function plainError(e, where = '') {
   const m = String((e && (e.stderr || e.message)) || e || '').trim();
+  // Jarvis's own time limit marks the agent's output "(timed out)" (T46, Dec 1: that was reported as a network failure).
+  if (/\(timed out\)/.test(m)) return 'it ran out of time and was stopped (a vaguer or bigger request takes longer; try a more specific one, or "quick model")';
   if (/ETIMEDOUT|timed out|No route to host|Could not resolve|Connection refused|Connection closed|ECONNREFUSED|EHOSTUNREACH|Network is unreachable/i.test(m)) return `couldn't reach ${where || 'the other machine'} (asleep, off or offline?)`;
   if (/Permission denied \(publickey|Host key verification failed/i.test(m)) return `${where || 'the other machine'} refused Jarvis's key`;
   if (/GitHub 401|Bad credentials/i.test(m)) return 'GitHub rejected the token (expired or wrong)';
@@ -746,7 +748,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     // Plain words also choose (owner, Nov 29: "using Codex ... on medium effort"): "using/with/via Codex|Claude",
     // "low|medium|high effort" or "top|mid|light tier", and "model <name>" (noted; see modelNote below).
     let joined = words.join(' '), tierPick = null, modelAsk = null;
-    const am = /\b(?:using|use|with|via|by|on)\s+(codex|claude(?:\s+code)?)\b/i.exec(joined);
+    const am = /\b(?:using|use|usage|uses|with|via|by|on)\s+(codex|claude(?:\s+code)?)\b/i.exec(joined);
     if (am && !forced) { forced = /codex/i.test(am[1]) ? 'codex' : 'claude'; }
     const em = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b/i.exec(joined);
     if (em) tierPick = { low: 'light', medium: 'mid', high: 'top' }[(em[1] || em[2] || '').toLowerCase()] || em[3].toLowerCase();
@@ -769,6 +771,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     const restWords = words.filter((_, i) => i !== pi).filter((w, i) => !(i === pi - 1 && /^(for|on|in)$/i.test(w)));
     // `plan retro` on its own means "what's next on retro" (owner, Nov 27).
+    const onlyChoice = t => !String(t).replace(/\b(?:using|use|usage|uses|with|via|by|on)\s+(?:codex|claude(?:\s+code)?)\b|\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b|\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?|\b(?:codex|claude|best|quick)\b|\bmodel\b|[:,.()]/gi, ' ').trim();
+    if (restWords.length && onlyChoice(restWords.join(' '))) restWords.push('—', 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.');
     const request = restWords.join(' ').trim() || (proj ? 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.' : '');
     if (!proj || !request) return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
     const kind = v;
@@ -1497,7 +1501,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);
   // Keep the owner's agent / effort / model choice even if the router reworded the request.
-  const picks = [/\b(?:using|use|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?/i]
+  const picks = [/\b(?:using|use|usage|uses|with|via|by)\s+(?:codex|claude(?:\s+code)?)\b/i, /\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b/i, /\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?/i]
     .map(re => re.exec(c.pickFrom || t0)).filter(m => m && !c.request.toLowerCase().includes(m[0].toLowerCase())).map(m => m[0]);
   await handle(`${c.intent === 'look' ? 'look' : 'plan'} ${word} ${c.request}${picks.length ? ` (${picks.join(', ')})` : ''}`, author, cfg, reply, { ...ctx, origin });
   }
