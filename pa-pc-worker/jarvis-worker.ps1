@@ -42,7 +42,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -119,6 +119,14 @@ switch ($action) {
     if (Get-Command codex.cmd -ErrorAction SilentlyContinue) { $o = & npm.cmd install -g --silent '@openai/codex@latest' 2>&1; $msgs += "Codex: $((& codex.cmd --version 2>&1 | Select-Object -Last 1))" }
     Write-Output ("PA PC tools: " + ($msgs -join '; ')); exit 0
   }
+  'reboot' {
+    # Owner-confirmed restart from Jarvis (Dec 1): gets the PA PC back to a signed-in desktop when it is stuck at the
+    # sign-in screen (autologin signs in after a restart). One minute's notice; `shutdown /a` at the PC cancels it.
+    Note 'reboot requested by Jarvis'
+    & shutdown.exe /r /t 60 /c 'Jarvis: restart requested by the owner (autologin will sign back in).' 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Windows refused the restart (code $LASTEXITCODE)." }
+    Write-Output 'PA PC restarting in 60 seconds; it signs back in by itself. `health` shows it again in about 3 minutes.'; exit 0
+  }
   'health' {
     # Read-only machine readings for Jarvis's health checks (Nov 29). One JSON line; every part is best-effort.
     $h = [ordered]@{ machine = 'PA PC' }
@@ -131,6 +139,8 @@ switch ($action) {
     try { $os = Get-CimInstance Win32_OperatingSystem; $h.memFreeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1); $h.memTotalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
           $h.uptimeHours = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1) } catch {}
     try { $h.cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average } catch {}
+    # Who is signed in at the desktop: Codex jobs run there (codex-runner.ps1). Empty = sitting at the sign-in screen.
+    try { $h.desktopUser = "$((Get-CimInstance Win32_ComputerSystem).UserName)" } catch {}
     $h.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }

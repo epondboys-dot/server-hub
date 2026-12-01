@@ -592,6 +592,7 @@ const USAGE = [
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
+  '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `push sixes` (both ask you to confirm)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `push crease` (asks you to confirm)',
 ].join('\n');
@@ -633,6 +634,22 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // checkpoint and status run straight away; build and push ask the owner to confirm (Unreal builds are approved
   // one at a time, Nov 23). The worker never force-pushes, so a push refuses if GitHub has newer work.
   // Crease added Nov 27: `test crease` (= build) runs its tests straight away; push still asks to confirm.
+  // `restart pa pc` (Dec 1): when the PA PC is stuck at the sign-in screen, a restart lets autologin sign back in.
+  // Confirmed like build/push, and queued so it never interrupts an agent job or build on the PA PC.
+  if (/^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(text.trim())) {
+    pendingConfirm.set(author, { action: 'restart', word: 'sixes', at: Date.now() });
+    return reply('Restart the PA PC? It waits for any running PA PC job to finish, gives Windows one minute\'s notice, and autologin signs back in after about 3 minutes. Type `confirm restart` within 5 minutes.');
+  }
+  if (/^confirm\s+restart$/i.test(text.trim())) {
+    const pend = pendingConfirm.get(author);
+    if (!pend || pend.action !== 'restart' || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `restart pa pc` first.');
+    pendingConfirm.delete(author);
+    const m = machineFor('lax-sixes', cfg);
+    return exclusive('restart pa pc', reply, async () => {
+      try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, 'reboot T0 lax-sixes -'), 60000, 'pa-reboot', 'the PA PC worker', '')); }
+      catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
+    });
+  }
   const paOp = /^(?:(build|test|push|checkpoint)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push))$/i.exec(text.trim());
   if (paOp) {
     const m = machineFor('lax-sixes', cfg);
@@ -1634,4 +1651,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push)$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };

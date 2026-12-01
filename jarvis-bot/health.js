@@ -118,6 +118,9 @@ async function paPcReadings(cfg, t, workerOp) {
     r.push({ key: `pa.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${d.temp}°C` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
   }
   if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(Math.round).join('/')}°C (motherboard, not the CPU)`, level: INFO });
+  if ('desktopUser' in j) r.push(j.desktopUser
+    ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
+    : { key: 'pa.desktop', label: 'Signed in', value: 'NO: sitting at the sign-in screen, so Codex can\'t read files. Send `restart pa pc` (autologin signs back in)', level: WARN });
   if (j.rebootPending) r.push({ key: 'pa.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
   if (j.uptimeHours != null) r.push({ key: 'pa.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return { name: 'PA PC', online: true, readings: r };
