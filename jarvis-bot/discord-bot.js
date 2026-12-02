@@ -16,6 +16,8 @@ const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
 const tasks = require('./tasks');
 const desk = require('./desk');
 const knowledge = require('./knowledge');
+const { learningCommand, resultPoller, withTyping, queueUpdate } = require('./discord-work');
+const requestLearn = learningCommand(tasks.exclusive, knowledge.learn);
 const reviewer = require('./reviewer');
 
 // ---------- config ----------
@@ -182,38 +184,36 @@ async function pendingHub() {
   if (await gitOut(['fetch', '-q', 'origin']) === null) return { error: 'could not reach GitHub' };
   const head = await gitOut(['rev-parse', 'origin/main']);
   const v = installedVersion();
-  if (!head || head === v) return { head, list: [] };
+  if (!head) return { error: 'could not read the fetched main revision' };
+  if (head === v) return { head, list: [] };
   const log = await gitOut(['log', '--format=%h %s', `${v}..origin/main`]);
   return { head, list: (log || `(installed version ${v.slice(0, 7)} not found; will install ${head.slice(0, 7)})`).split('\n').filter(Boolean) };
 }
 function requestUpdate(modes) {
-  fs.mkdirSync(`${UPD_DIR}/queue`, { recursive: true });
-  fs.writeFileSync(`${UPD_DIR}/queue/${Date.now()}-${modes.join('-')}`, modes.join(' '));
+  queueUpdate(UPD_DIR, modes);
 }
 function updateWhenIdle(modes, target, why) {
   const label = tasks.busyLabel();
   if (label && target) send(target, `${why} I'll start it when ${label} finishes, so nothing gets cut off.`).catch(() => {});
   tasks.whenIdle(() => {
-    if (target) send(target, `Updating now (${modes.join(' + ')}). ${modes.includes('hub') ? 'I\'ll restart and post the result in about a minute.' : 'I\'ll post the result here.'}`).catch(() => {});
-    requestUpdate(modes);
+    try { requestUpdate(modes); } catch (e) {
+      console.error('queue update:', e.message);
+      if (target) send(target, 'Jarvis could not queue the update. Please try again.').catch(() => {});
+      return;
+    }
+    if (target) send(target, `Queued the ${modes.join(' + ')} update. I'll post the updater's result in my home channel.`).catch(() => {});
   });
 }
 // Post the updater's result once (works across the restart an update causes).
-let lastResult = null;
-async function announceResult() {
-  let text; try { text = fs.readFileSync(RESULT_FILE, 'utf8'); } catch { return; }
-  const id = (/^id (\d+)/m.exec(text) || [])[1];
-  if (!id) return;
-  const seenFile = `${UPD_DIR}/announced`;
-  if (lastResult === null) { try { lastResult = fs.readFileSync(seenFile, 'utf8').trim(); } catch { lastResult = ''; } }
-  if (id === lastResult) return;
-  lastResult = id; try { fs.writeFileSync(seenFile, id); } catch {}
-  const ok = /^ok 1/m.test(text);
-  const body = text.split('\n').filter(l => l && !/^(id|ok) /.test(l)).join('\n');
+const postResult = resultPoller(RESULT_FILE, `${UPD_DIR}/announced`, async (ok, body) => {
   const extra = ok ? '' : '\n\nSay `fix the hub update` and I\'ll have an agent read the logs and plan a fix (it lands after you push it).';
-  if (client.isReady()) await send(await homeChannel(), `**Update ${ok ? 'done' : 'had a problem'}**\n${body}${extra}`);
+  await send(await homeChannel(), `**Update ${ok ? 'done' : 'had a problem'}**\n${body}${extra}`);
+});
+async function announceResult() {
+  if (!client.isReady()) return;
+  const body = await postResult();
   // New hub code may carry a new PA PC worker: let the PC fetch it from GitHub itself.
-  if (/Jarvis updated/.test(body)) tasks.whenIdle(async () => { const r = await tasks.workerOp('selfupdate', cfg, 5 * 60000); if (!/already current|not set up/.test(r)) send(await homeChannel(), r).catch(() => {}); });
+  if (body && /Jarvis updated/.test(body)) tasks.whenIdle(async () => { const r = await tasks.workerOp('selfupdate', cfg, 5 * 60000); if (!/already current|not set up/.test(r)) send(await homeChannel(), r).catch(() => {}); });
 }
 
 // ---------- discord ----------
@@ -375,18 +375,13 @@ async function onText(msg, text) {
       return send(msg.channel, `**Knowledge base** (last learned ${s.learnedAt ? new Date(s.learnedAt).toLocaleString('en-US') : 'never'})\n` +
         (s.passages.map(p => `- ${p.project}: ${p.n} passages`).join('\n') || '- empty') + `\nSkill cards: ${s.skillCards.map(f => f.replace(/\.md$/, '')).join(', ') || 'none yet'}`);
     }
-    if (cmd === 'learn' || /^ask\s+\S/i.test(text)) {
+    if (cmd === 'learn') return await requestLearn(msg.channel, text => send(msg.channel, text));
+    if (/^ask\s+\S/i.test(text)) {
       if (busy) return send(msg.channel, 'Still working on the last request, one moment.');
-      busy = true; await msg.channel.sendTyping(); const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
+      busy = true;
       try {
-        if (cmd === 'learn') {
-          await send(msg.channel, 'Checking for new material in the projects, tasks and briefings.');
-          const r = await knowledge.learn({ log: () => {} });
-          if (r.busy) return send(msg.channel, 'A learning run is already in progress. Your last completed knowledge index is available.');
-          return send(msg.channel, `Done: ${r.projects} projects, ${r.passages} passages (${r.embedded} new). Skill cards refreshed where the docs changed.`);
-        }
-        return send(msg.channel, await knowledge.answer(text.replace(/^ask\s+/i, '')));
-      } finally { clearInterval(typing); busy = false; }
+        return await withTyping(msg.channel, async () => send(msg.channel, await knowledge.answer(text.replace(/^ask\s+/i, ''))));
+      } finally { busy = false; }
     }
     if (/^(update|updates|update (jarvis|hub|everything|all|tools|desk)|confirm update desk)$/i.test(cmd)) {
       const what = cmd.replace(/^update\s*/, '');
@@ -438,9 +433,7 @@ async function onText(msg, text) {
     h.pop(); // ask() adds the question itself
     if (busy) return send(msg.channel, 'Still working on your last question, one moment.');
     busy = true;
-    await msg.channel.sendTyping();
-    const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
-    try { await send(msg.channel, await ask(msg.channelId, text)); } finally { clearInterval(typing); busy = false; }
+    try { await withTyping(msg.channel, async () => send(msg.channel, await ask(msg.channelId, text))); } finally { busy = false; }
   } catch (e) {
     console.error(`${new Date().toISOString()} error:`, e.message);
     await send(msg.channel, `Sorry, that didn't work: ${e.message}`).catch(() => {});

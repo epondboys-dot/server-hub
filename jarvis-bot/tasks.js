@@ -116,7 +116,7 @@ let active = null; // label of the job in progress (covers the gaps between agen
 const queue = [];
 const busy = () => active || (running && running.id);
 const idleWaiters = [];
-function flushIdle() { if (busy()) return; while (idleWaiters.length) { try { idleWaiters.shift()(); } catch (e) { console.error('idle hook:', e.message); } } }
+function flushIdle() { while (!busy() && !queue.length && idleWaiters.length) { try { idleWaiters.shift()(); } catch (e) { console.error('idle hook:', e.message); } } }
 // Run fn as soon as no agent job is running or waiting (right away if idle). Used for self-updates.
 function whenIdle(fn) { if (!busy() && !queue.length) fn(); else idleWaiters.push(fn); }
 function busyLabel() { return busy() ? `${busy()}${queue.length ? ` (+${queue.length} waiting)` : ''}` : null; }
@@ -130,7 +130,7 @@ async function exclusive(label, reply, fn) {
     active = null;
     const next = queue.shift();
     if (!next) setImmediate(flushIdle);
-    if (next) setImmediate(() => exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${plainError(e)}`)));
+    if (next) exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${plainError(e)}`));
   }
 }
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
@@ -1650,5 +1650,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
