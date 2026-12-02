@@ -497,8 +497,10 @@ const LIMIT_RE = /usage limit|rate.?limit|limit reached|hit your .{0,20}limit|li
 const COOLDOWN_MS = 3 * 60 * 60 * 1000;
 function restingUntil(agent) { return (state.resting && state.resting[agent]) || 0; }
 function rest(agent) { state.resting = state.resting || {}; state.resting[agent] = Date.now() + COOLDOWN_MS; save(); }
+// Owner, Dec 2: a named agent (in the request or a project's `use` setting) still goes first, but if it is out of
+// usage or hangs, the other agent takes over and Jarvis says so; the work shouldn't stop on one agent.
 function pickOrder(preferred) {
-  if (preferred) return [preferred];
+  if (preferred) return [preferred, preferred === 'codex' ? 'claude' : 'codex'];
   const order = ['claude', 'codex'];
   return order.sort((a, b) => (restingUntil(a) > Date.now()) - (restingUntil(b) > Date.now()));
 }
@@ -536,7 +538,10 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
       return { agent, out };
     } catch (e) {
       lastError = e;
-      if (LIMIT_RE.test(e.message)) { rest(agent); if (note) await note(`${NAMES[agent]} is at its usage limit; switching.`); continue; }
+      const next = order[order.indexOf(agent) + 1];
+      if (LIMIT_RE.test(e.message)) { rest(agent); if (note) await note(`${NAMES[agent]} is at its usage limit; ${next ? `switching to ${NAMES[next]} for this one` : 'no other agent is left to try'}.`); continue; }
+      // Owner, Dec 2: an agent that hangs until the time limit (T46, T48) gets one go from the other agent.
+      if (/\(timed out\)/.test(e.message) && next) { if (note) await note(`${NAMES[agent]} hung and hit the time limit; trying ${NAMES[next]}${write ? ' (it starts from whatever the first agent had already changed in the task copy)' : ''}.`); continue; }
       if (/returned an empty answer|returned nothing/.test(e.message) && agent !== order[order.length - 1]) { if (note) await note(`${NAMES[agent]} gave no answer (${e.message.slice(0, 160)}); trying ${NAMES[order[order.indexOf(agent) + 1]]}.`); continue; }
       throw Object.assign(e, { agent });
     }
