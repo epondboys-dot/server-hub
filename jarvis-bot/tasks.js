@@ -291,7 +291,35 @@ function localResearchConfig(cfg) {
   return { ...cfg, OLLAMA_AGENT_MODEL: /:local$/i.test(model) ? model : model + ':local' };
 }
 
-const SPECIALIST_HELP = 'Use `local agent draft hub queue Explain how task approval works`, `local agent list hub`, `local agent show hub queue`, or `local agent ask hub queue What happens after go?`.';
+const SPECIALIST_HELP = 'Use `local agent list hub`, `local agent draft hub queue Explain how task approval works`, `local agent ask hub queue What happens after go?`, or `local agent use hub queue`. To return to the general researcher, send `local agent reset hub`.';
+
+function defaultSpecialist(repo) {
+  const name = state.specialistDefaults?.[repo];
+  return name && state.specialists?.find(p => p.repo === repo && p.name === name);
+}
+
+function changeSpecialist(repo, name) {
+  const previous = state.specialistDefaults;
+  const next = { ...previous };
+  if (name) next[repo] = name; else delete next[repo];
+  state.specialistDefaults = next;
+  try { save(); } catch { state.specialistDefaults = previous; return 'Could not save the project preference. Try again.'; }
+  return `Local questions on ${repo} now use ${name || 'the general researcher'}.\nExplicit agent choices still apply.`;
+}
+
+function specialistNotes(profile) {
+  if (!profile) return '';
+  return Object.values(state.specialistRatings || {})
+    .filter(r => r.repo === profile.repo && r.specialist === profile.name)
+    .sort((a, b) => b.ratedAt.localeCompare(a.ratedAt)).slice(0, 3)
+    .map(r => `Owner marked an earlier answer ${r.rating}. Verified detail: ${r.note}`).join('\n');
+}
+
+function logResearch(entry, profile) {
+  const runId = profile && entry.outcome === 'answered' ? randomBytes(6).toString('hex') : undefined;
+  const recorded = recordUsage({ ...entry, specialist: profile?.name, runId, kind: 'look', agent: 'local', machine: 'jarvis', tokens: null, cost: 0 });
+  return runId && recorded ? `\nAfter checking, send \`local agent rate ${runId} correct|wrong <what you verified>\`.` : '';
+}
 
 function rateSpecialist(text) {
   const rate = /^local agent rate\s+([a-f0-9]{12})\s+(correct|wrong)\s+([\s\S]+)$/i.exec(text);
@@ -305,7 +333,7 @@ function rateSpecialist(text) {
   if (withdraw && !prior) return 'There is no saved rating for that answer ID.';
   if (withdraw) delete ratings[id];
   else {
-    const run = prior || readUsage(Date.now() - 60 * 864e5).find(r => r.runId === id && r.localOnly && r.specialist && r.outcome === 'answered');
+    const run = prior || readUsage(Date.now() - 60 * 864e5).find(r => r.runId === id && r.agent === 'local' && r.specialist && r.outcome === 'answered');
     if (!run) return 'Unknown answer ID. Use the ID on a specialist answer from the last 60 days.';
     if (!knowledge) return 'Jarvis could not load its knowledge module to save this note.';
     ratings[id] = { repo: run.repo, specialist: run.specialist, rating: rate[2].toLowerCase(),
@@ -321,21 +349,29 @@ function rateSpecialist(text) {
 
 async function localSpecialist(text, cfg, reply) {
   if (/^local agent (?:rate|unrate)\b/i.test(text.trim())) return reply(rateSpecialist(text.trim()));
-  const match = /^local agent\s+(draft|list|show|ask)\s+(\S+)(?:\s+([a-z][a-z0-9-]{0,31}))?(?:\s+([\s\S]+))?$/i.exec(text.trim());
+  const match = /^local agent\s+(draft|list|show|ask|use|reset|results)\s+(\S+)(?:\s+([a-z][a-z0-9-]{0,31}))?(?:\s+([\s\S]+))?$/i.exec(text.trim());
   if (!match) return reply(SPECIALIST_HELP);
   const action = match[1].toLowerCase(), proj = resolveProject(match[2]), name = match[3]?.toLowerCase(), request = match[4]?.trim();
   if (!proj || proj.remote) return reply('Choose a project checked out on the Jarvis Mac.');
   const profiles = state.specialists || [];
   if (action === 'list' && !name && !request) {
-    const names = profiles.filter(p => p.repo === proj.repo).map(p => p.name);
+    const names = profiles.filter(p => p.repo === proj.repo).map(p => p.name === state.specialistDefaults?.[proj.repo] ? p.name + ' (default)' : p.name);
     return reply(names.length ? `Local agents for ${proj.repo}: ${names.join(', ')}.` : `No local agents saved for ${proj.repo} yet. ${SPECIALIST_HELP}`);
   }
-  if (!name || action === 'list' || (action === 'show' ? !!request : !request)) return reply(SPECIALIST_HELP);
+  if (action === 'reset' && !name && !request) return reply(changeSpecialist(proj.repo));
+  if (!name || ['list', 'reset'].includes(action) || (['draft', 'ask'].includes(action) ? !request : !!request)) return reply(SPECIALIST_HELP);
   const find = () => state.specialists?.find(p => p.repo === proj.repo && p.name === name);
   const profile = find();
   const describe = p => [`**${p.name}** (${p.repo}): ${p.job}`, ...p.checks.map(s => '- ' + s)].join('\n');
   if (action !== 'draft' && !profile) return reply(`No agent named ${name} for ${proj.repo}. ${SPECIALIST_HELP}`);
   if (action === 'show') return reply(describe(profile));
+  if (action === 'use') return reply(changeSpecialist(proj.repo, name));
+  if (action === 'results') {
+    const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.agent === 'local' && r.repo === proj.repo && r.specialist === name);
+    const answered = runs.filter(r => r.outcome === 'answered');
+    const ratings = answered.map(r => state.specialistRatings?.[r.runId]).filter(Boolean);
+    return reply(`${name} on ${proj.repo}, last 7 days: ${runs.length} questions, ${answered.length} answered, ${runs.filter(r => r.outcome === 'unsure').length} unsure, ${runs.filter(r => r.outcome === 'error').length} errors.\nOwner checked ${ratings.length} of ${answered.length} answers: ${ratings.filter(r => r.rating === 'correct').length} correct, ${ratings.filter(r => r.rating === 'wrong').length} wrong.`);
+  }
   let localCfg;
   try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
   if (action === 'ask') return runLocalQuestion(proj, request, localCfg, reply, profile);
@@ -390,23 +426,19 @@ async function localQuestion(text, cfg, reply) {
   if (proj.remote) return reply('That project runs on the PA PC. Local questions read project copies on the Jarvis Mac.');
   let localCfg;
   try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
-  return runLocalQuestion(proj, match[2], localCfg, reply);
+  return runLocalQuestion(proj, match[2], localCfg, reply, defaultSpecialist(proj.repo));
 }
 
 async function runLocalQuestion(proj, question, cfg, reply, profile) {
   const localModel = cfg.OLLAMA_AGENT_MODEL;
   return exclusive(`a local question on ${proj.repo}`, reply, async () => {
-    await reply(`Reading the existing ${proj.repo} checkout on Jarvis with ${localModel}.`);
+    await reply(`Reading the existing ${proj.repo} checkout on Jarvis with ${profile ? profile.name + ' on ' : ''}${localModel}.`);
     const started = Date.now();
     let outcome = 'error', rounds = 0, message;
     try {
-      const notes = profile && Object.values(state.specialistRatings || {})
-        .filter(r => r.repo === proj.repo && r.specialist === profile.name)
-        .sort((a, b) => b.ratedAt.localeCompare(a.ratedAt)).slice(0, 3)
-        .map(r => `Owner marked an earlier answer ${r.rating}. Verified detail: ${r.note}`);
       const answer = await localAgent.ask(cfg, {
         project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question, checks: profile?.checks,
-        knowledge: notes?.join('\n'),
+        knowledge: specialistNotes(profile),
       });
       rounds = answer.rounds;
       outcome = answer.confident ? 'answered' : 'unsure';
@@ -414,10 +446,7 @@ async function runLocalQuestion(proj, question, cfg, reply, profile) {
     } catch (e) {
       message = `Local lookup stopped: ${plainError(e, 'Ollama on Jarvis')}.`;
     }
-    const runId = profile && outcome === 'answered' ? randomBytes(6).toString('hex') : undefined;
-    const recorded = recordUsage({ runId, repo: proj.repo, kind: 'look', agent: 'local', model: localModel, machine: 'jarvis',
-      localOnly: true, specialist: profile?.name, outcome, rounds, ms: Date.now() - started, tokens: null, cost: 0 });
-    if (runId && recorded) message += `\nAfter checking, send \`local agent rate ${runId} correct|wrong <what you verified>\`.`;
+    message += logResearch({ repo: proj.repo, model: localModel, localOnly: true, outcome, rounds, ms: Date.now() - started }, profile);
     return reply(message);
   });
 }
@@ -587,6 +616,7 @@ const USAGE = [
   '- `local ask hub How does the queue work?`: read the existing project copy using Ollama only. `local results`: local-only outcomes in the last seven days.',
   '- `local research check`: try three research questions with the installed Ollama model in a temporary practice project. `local research results`: last completed score.',
   '- `local agent draft hub queue Explain task approval`: design a named research agent from the project skill card. Try it with `local agent ask hub queue What happens after go?`.',
+  '- `local agent results hub queue`: see its seven-day record. `local agent use hub queue` selects it for routine local questions. `local agent reset hub` restores the general researcher.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
@@ -819,7 +849,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
     const known = false && modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
     if (modelAsk && agent !== 'local') await reply(`Model: trying **${modelSlug(agent, modelAsk)}** (from "${modelAsk}") at ${{ top: 'high', mid: 'medium', light: 'low' }[tierFor(t)]} effort. If ${NAMES[agent]} doesn't accept that name, I'll use its default model and tell you.`);
-    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${kind === 'look' && !machine && state.localQuestions !== false && !forced ? "my local agent first" : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
+    const localFirst = kind === 'look' && !machine && state.localQuestions !== false && !forced;
+    const profile = localFirst && defaultSpecialist(proj.repo);
+    const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
+    await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -843,19 +876,31 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     try {
       // Questions about projects on Jarvis go to Jarvis's own local agent first (free, private, no limits).
       // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
-      if (kind === 'look' && !machine && state.localQuestions !== false && !forced) { // a project setting for questions also skips it
+      if (localFirst) {
+        const started = Date.now();
+        let r;
         try {
+          const researchCfg = profile ? localResearchConfig(cfg) : cfg;
           let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo); } catch {}
-          const steps = [];
-          const r = await localAgent.ask(cfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request, knowledge: ctxKb, note: s => steps.push(s) });
-          if (t.status === 'superseded') return;
-          recordUsage({ id, repo: proj.repo, kind: 'look', agent: 'local', tier: 'local', model: r.model, machine: 'jarvis', ms: r.ms, tokens: null, cost: 0, confident: r.confident, rounds: r.rounds });
+          r = await localAgent.ask(researchCfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request,
+            checks: profile?.checks, knowledge: [specialistNotes(profile), ctxKb].filter(Boolean).join('\n\n') });
+        } catch (e) {
+          console.error('local agent:', e.message);
+          if (profile && t.status !== 'superseded') {
+            logResearch({ id, repo: proj.repo, tier: 'local', outcome: 'error', ms: Date.now() - started }, profile);
+            await reply(`The local specialist stopped. Asking ${NAMES[order[0]]}.`);
+          }
+        }
+        if (t.status === 'superseded') return;
+        if (r) {
+          const ratingHint = logResearch({ id, repo: proj.repo, tier: 'local', model: r.model, ms: r.ms, confident: r.confident,
+            outcome: r.confident ? 'answered' : 'unsure', rounds: r.rounds }, profile);
           if (r.confident) {
             agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
-            return reply(`**${id}** (${proj.repo}, Jarvis's local agent, ${r.rounds} step${r.rounds === 1 ? '' : 's'})\n${t.plan}\n\nNot sure about this answer? Say \`look ${NAME_OF[proj.repo] || proj.repo} --claude ${short(request, 60)}\` for a second opinion.`);
+            return reply(`**${id}** (${proj.repo}, ${profile ? localLabel : "Jarvis's local agent"}, ${r.rounds} step${r.rounds === 1 ? '' : 's'})\n${t.plan}${ratingHint}\n\nNot sure about this answer? Say \`look ${NAME_OF[proj.repo] || proj.repo} --claude ${short(request, 60)}\` for a second opinion.`);
           }
           await reply(`My local agent wasn't sure (${r.rounds} step${r.rounds === 1 ? '' : 's'}); asking ${NAMES[order[0]]}.`);
-        } catch (e) { console.error('local agent:', e.message); }
+        }
         if (t.status === 'superseded') return;
       }
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
