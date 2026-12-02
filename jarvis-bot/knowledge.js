@@ -151,12 +151,28 @@ async function learn({ cards = true, log = console.log } = {}) {
     try { lock.exec('PRAGMA busy_timeout = 0; BEGIN IMMEDIATE'); }
     catch (e) { if (e.errcode === 5) return { busy: true }; throw e; }
     const d = db();
-    try { return await refreshIndex(d, cards, log); }
+    let phase = 'Opening the project index';
+    const progress = (detail, state = 'working') => {
+      phase = detail;
+      try {
+        d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnProgress',
+          JSON.stringify({ at: new Date().toISOString(), state, phase }));
+      } catch (e) { console.error('learn progress:', e.message); }
+    };
+    try {
+      progress(phase);
+      const result = await refreshIndex(d, cards, log, progress);
+      progress(`${result.projects} projects, ${result.passages} passages, ${result.embedded} newly indexed`, 'complete');
+      return result;
+    } catch (e) {
+      progress(phase, 'failed');
+      throw e;
+    }
     finally { d.close(); }
   } finally { lock.close(); }
 }
 
-async function refreshIndex(d, cards, log) {
+async function refreshIndex(d, cards, log, progress) {
   const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
   const taskState = readTaskState();
@@ -169,6 +185,7 @@ async function refreshIndex(d, cards, log) {
   }
   const docs = [...feedback, ...taskDocs, ...briefingMaterial()];
   for (const name of repos) {
+    progress(`Reading project ${name}`);
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
     for (const m of projectDocs) docs.push({ project: name, ...m });
     if (!cards) continue;
@@ -182,6 +199,7 @@ async function refreshIndex(d, cards, log) {
     const target = path.join(KB_DIR, 'skills', `${name}.md`);
     if (prev && prev.value === fp && fs.existsSync(target)) continue;
     log(`writing skill card for ${name}`);
+    progress(`Writing the ${name} skill card with Ollama`);
     const card = await generate(`Write the skill card for the project "${name}" from the material below. Markdown, under 450 words, with these headings:
 ## What it is
 ## How to run and test it (exact commands from the material)
@@ -200,6 +218,7 @@ ${material}\n\n${tasks}${verified}`);
     docs.push({ project: f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
 
   const fresh = [], has = d.prepare('SELECT 1 FROM chunks WHERE hash = ?');
+  progress('Checking passages against the last completed index');
   for (const doc of docs) for (const p of splitPassages(doc.text)) {
     const h = sha(`${doc.project}\n${doc.source}\n${p.text}`); if (seen.has(h)) continue; seen.add(h);
     if (!has.get(h)) fresh.push({ h, project: doc.project, source: doc.source, heading: p.heading, text: p.text });
@@ -210,14 +229,16 @@ ${material}\n\n${tasks}${verified}`);
   for (const h of seen) retain.run(h);
   const ins = d.prepare('INSERT INTO staged (hash, project, source, heading, text, embedding, seen) VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (let i = 0; i < fresh.length; i += 64) {
+    progress(`Indexing new passages with Ollama: ${i} of ${fresh.length} staged`);
     const batch = fresh.slice(i, i + 64), vecs = await embed(batch.map(b => `${b.project} · ${b.source} · ${b.heading}\n${b.text}`));
     batch.forEach((b, k) => ins.run(b.h, b.project, b.source, b.heading, b.text, Buffer.from(new Float32Array(vecs[k]).buffer), now));
   }
+  progress('Publishing the new search index');
   d.exec('BEGIN IMMEDIATE');
   try {
     d.exec('INSERT INTO chunks (hash, project, source, heading, text, embedding, seen) SELECT hash, project, source, heading, text, embedding, seen FROM staged');
     const gone = d.prepare('DELETE FROM chunks WHERE hash NOT IN (SELECT hash FROM retained)').run().changes;
-    d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', now);
+    d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', new Date().toISOString());
     d.exec('COMMIT');
     log(`removed ${gone} outdated passages`);
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
@@ -258,7 +279,22 @@ function stats() {
   return { learnedAt: at?.value || null, passages: n, skillCards: cards };
 }
 
-module.exports = { learn, search, answer, contextFor, stats, mask };
+function learnStatus() {
+  const file = path.join(KB_DIR, 'kb.sqlite');
+  if (!fs.existsSync(file)) return 'No learning run recorded yet.';
+  const d = new DatabaseSync(file, { readOnly: true });
+  try {
+    const rows = d.prepare("SELECT key, value FROM meta WHERE key IN ('learnedAt','learnProgress')").all();
+    const values = Object.fromEntries(rows.map(r => [r.key, r.value]));
+    const last = values.learnedAt ? `Last published index: ${values.learnedAt}.` : 'No completed search index yet.';
+    if (!values.learnProgress) return last;
+    const { at, state, phase } = JSON.parse(values.learnProgress);
+    const label = { working: 'Last reported step', complete: 'Learning completed', failed: 'Learning stopped during this step' }[state];
+    return `${label} (${at}): ${phase}.\n${last}`;
+  } finally { d.close(); }
+}
+
+module.exports = { learn, search, answer, contextFor, stats, mask, learnStatus };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
@@ -266,6 +302,7 @@ if (require.main === module) {
     if (cmd === 'learn') console.log(await learn({ cards: !rest.includes('--no-cards') }));
     else if (cmd === 'ask') console.log(await answer(rest.join(' ')));
     else if (cmd === 'stats') console.log(JSON.stringify(stats(), null, 2));
-    else { console.error('Usage: node knowledge.js learn [--no-cards] | ask "<question>" | stats'); process.exitCode = 2; }
+    else if (cmd === 'status') console.log(learnStatus());
+    else { console.error('Usage: node knowledge.js learn [--no-cards] | ask "<question>" | stats | status'); process.exitCode = 2; }
   })().catch(e => { console.error(e.message); process.exitCode = 1; });
 }
