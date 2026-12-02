@@ -240,7 +240,7 @@ const HELP = [
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
-  '- `learn`: refresh the knowledge base now (it also learns every night at 02:30)',
+  '- `learn`: refresh the knowledge base now (it also learns every night at 02:30). `learn status`: check the latest step and the last completed index.',
   '- `reviewer check`: test six examples. `reviewer details`: see each practice verdict. `reviewer T<n>`: review a local hub task. `reviewer last`: recall the latest result. `reviewer progress`: see owner-checked outcomes.',
   '- `knowledge`: what the knowledge base holds and when it last learned',
   '- **Just ask for live things too**: "what trades are open?", "give me the desk page", "how\'s everything running?" get answered right away, no agent. If I get you wrong, tell me ("no, I wanted a report") and I learn it; or teach me: "when I say X, I mean Y". `phrases` lists what I\'ve learned',
@@ -374,6 +374,10 @@ async function onText(msg, text) {
       const s = knowledge.stats();
       return send(msg.channel, `**Knowledge base** (last learned ${s.learnedAt ? new Date(s.learnedAt).toLocaleString('en-US') : 'never'})\n` +
         (s.passages.map(p => `- ${p.project}: ${p.n} passages`).join('\n') || '- empty') + `\nSkill cards: ${s.skillCards.map(f => f.replace(/\.md$/, '')).join(', ') || 'none yet'}`);
+    }
+    if (cmd === 'learn status') {
+      const queued = requestLearn.isQueued() ? 'A Discord learning request is queued.\n' : '';
+      return send(msg.channel, queued + knowledge.learnStatus());
     }
     if (cmd === 'learn') return await requestLearn(msg.channel, text => send(msg.channel, text));
     if (/^ask\s+\S/i.test(text)) {

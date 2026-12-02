@@ -70,12 +70,14 @@ test('updates wait for queued and running Discord learning, even when typing fai
   });
   const active = tasks.exclusive('a project question', reply, () => releaseTask.promise);
   await learn(channel, reply);
+  assert.equal(learn.isQueued(), true);
   await learn(channel, reply);
   assert.match(messages.join('\n'), /already running or queued/);
   tasks.whenIdle(() => { updated = true; idle.resolve(); });
   releaseTask.resolve();
   await active;
   assert.match(tasks.busyLabel(), /knowledge refresh/);
+  assert.equal(learn.isQueued(), false);
   assert.equal(updated, false);
   releaseLearn.resolve();
   await idle.promise;

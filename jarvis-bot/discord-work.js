@@ -54,11 +54,12 @@ async function withTyping(channel, work) {
 }
 
 function learningCommand(exclusive, learn) {
-  let pending = false;
-  return async function request(channel, reply) {
-    if (pending) return reply('A learning request is already running or queued.');
-    pending = true;
+  let state = 'idle';
+  async function request(channel, reply) {
+    if (state !== 'idle') return reply('A learning request is already running or queued.');
+    state = 'queued';
     return exclusive('a knowledge refresh', reply, async () => {
+      state = 'running';
       try {
         await withTyping(channel, async () => {
           await reply('Checking for new material in the projects, tasks and briefings.');
@@ -66,9 +67,11 @@ function learningCommand(exclusive, learn) {
           if (r.busy) return reply('A learning run is already in progress. Your last completed knowledge index is available.');
           return reply(`Done: ${r.projects} projects, ${r.passages} passages (${r.embedded} new). Skill cards refreshed where the material changed.`);
         });
-      } finally { pending = false; }
+      } finally { state = 'idle'; }
     });
-  };
+  }
+  request.isQueued = () => state === 'queued';
+  return request;
 }
 
 module.exports = { resultPoller, withTyping, learningCommand, queueUpdate };

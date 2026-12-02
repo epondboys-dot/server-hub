@@ -14,6 +14,7 @@ test('failed refresh keeps the published index and releases the cross-process le
   process.env.KB_PROJECTS = path.join(home, 'repos');
   process.env.OLLAMA_URL = 'http://localhost:11434';
   const kb = require('../knowledge');
+  assert.match(kb.learnStatus(), /No learning run/);
   const dir = path.join(home, 'hub/tasks');
   fs.mkdirSync(dir, { recursive: true });
   const put = tasks => fs.writeFileSync(path.join(dir, 'tasks.json'), JSON.stringify({ tasks }));
@@ -40,17 +41,24 @@ test('failed refresh keeps the published index and releases the cross-process le
   await lateBatch.promise;
   try {
     assert.deepEqual(kb.stats(), previous);
+    const progress = kb.learnStatus();
+    assert.match(progress, /Last reported step.*64 of 70 staged/);
+    assert.ok(progress.includes(previous.learnedAt));
     // The scheduled learner is a separate Node process. It should return immediately.
     const result = execFileSync(process.execPath, ['-e',
       'require(process.argv[1]).learn({cards:false}).then(r=>process.stdout.write(JSON.stringify(r)))',
       require.resolve('../knowledge')], { encoding: 'utf8', timeout: 5000 });
     assert.deepEqual(JSON.parse(result), { busy: true });
+    const fromAnotherProcess = execFileSync(process.execPath, [require.resolve('../knowledge'), 'status'], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(fromAnotherProcess.trim(), progress);
   } finally { resume.resolve(); }
   await assert.rejects(refresh, /incomplete search vectors/);
+  assert.match(kb.learnStatus(), /Learning stopped during this step.*64 of 70 staged/);
   assert.deepEqual(kb.stats(), previous);
   interrupt = false;
   const retried = await learn();
   assert.equal(retried.embedded, 70);
+  assert.match(kb.learnStatus(), /Learning completed.*70 newly indexed/);
   assert.deepEqual(kb.stats().passages.map(r => r.n), [70]);
   const repo = path.join(process.env.KB_PROJECTS, 'server-hub');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
