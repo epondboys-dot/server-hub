@@ -17,6 +17,14 @@ ADMIN_USER=""; TRADING_HOST=100.111.197.47
 mkdir -p "$OUTD"; exec >>/Library/Logs/hub-update.log 2>&1
 echo; echo "=== $(date '+%F %T') hub-update"
 
+# Watchdog (Dec 2): a run that hangs (`claude --version` as root waited 33 hours) blocks every later update.
+# After 45 minutes, stop this run and its children and say so; the next request or the 04:20 run starts fresh.
+# Order matters: signal this run first (it acts once the stuck child dies), then its whole process group (launchd
+# starts the job as a group leader), else just its children; the watchdog itself is in that group and goes last.
+( sleep 2700; echo "=== $(date '+%F %T') watchdog: this update ran 45 minutes; stopping it"; kill -TERM $$ 2>/dev/null; kill -TERM -- -$$ 2>/dev/null || pkill -TERM -P $$ 2>/dev/null ) &
+WATCHDOG=$!; trap 'kill $WATCHDOG 2>/dev/null' EXIT
+
+
 # The job's own state and pid are the FIRST "state =" / "pid =" lines; later ones belong to nested sections.
 bot_running() { launchctl print "system/$LABEL" 2>/dev/null | awk '$1=="state" && $2=="=" && !s {s=$3} $1=="pid" && $2=="=" && !p {p=$3} END{ if (s=="running") print p }'; }
 # Stop-then-start can race on macOS ("Bootstrap failed: 5"): retry, then fall back to kickstart.
@@ -107,7 +115,11 @@ update_tools() {
       fi
     done
   done
-  local v; v="Claude Code $(/opt/homebrew/bin/claude --version 2>/dev/null | head -1 | awk '{print $1}'), Codex $(/opt/homebrew/bin/codex --version 2>/dev/null | awk '{print $NF}')"
+  # As the admin account and with a 20 s limit: run as root, `claude --version` can wait forever (Dec 1).
+  local cv xv
+  cv=$(sudo -u "$ADMIN_USER" -H perl -e 'alarm 20; exec @ARGV' /opt/homebrew/bin/claude --version 2>/dev/null | head -1 | awk '{print $1}')
+  xv=$(sudo -u "$ADMIN_USER" -H perl -e 'alarm 20; exec @ARGV' /opt/homebrew/bin/codex --version 2>/dev/null | awk '{print $NF}')
+  local v; v="Claude Code ${cv:-?}, Codex ${xv:-?}"
   if [ ${#changed[@]} -gt 0 ]; then note "Tools upgraded: ${changed[*]} ($v)."; else note "Tools already current ($v)."; fi
   [[ " ${changed[*]} " == *" node@24 "* ]] && launchctl kickstart -k "system/$LABEL"
 }
