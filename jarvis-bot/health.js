@@ -78,10 +78,15 @@ async function jarvisReadings(cfg, t) {
 
 // Claude Code and Codex on Jarvis must answer `--version` within 20 s (Dec 2: a damaged Claude Code install hung on
 // startup for a day and every plan ran out of time; `brew reinstall --cask claude-code` fixed it).
-const AGENT_FIX = {
-  claude: 'from your admin account: `brew reinstall --cask claude-code`',
-  codex: 'from your admin account: `brew reinstall codex` (or `npm install -g @openai/codex` if it came from npm)',
-};
+// The fix depends on how the agent was installed: a Homebrew app (Caskroom), a Homebrew package (Cellar) or npm.
+function agentFix(bin, agent) {
+  let real = bin; try { real = fs.realpathSync(bin); } catch {}
+  const cask = /\/Caskroom\/([^/]+)\//.exec(real), cellar = /\/Cellar\/([^/]+)\//.exec(real);
+  const npmPkg = /node_modules\/(@[^/]+\/[^/]+|[^@/][^/]*)\//.exec(real);
+  const cmd = cask ? `brew reinstall --cask ${cask[1]}` : cellar ? `brew reinstall ${cellar[1]}` : npmPkg ? `npm install -g ${npmPkg[1]}`
+    : agent === 'claude' ? 'brew reinstall --cask claude-code' : 'brew reinstall --cask codex';
+  return `from your admin account: \`${cmd}\``;
+}
 async function agentReadings(cfg) {
   const out = [];
   for (const [agent, label, bins] of [['claude', 'Claude Code', [cfg.CLAUDE_BIN, '/opt/homebrew/bin/claude', '/usr/local/bin/claude']],
@@ -92,7 +97,7 @@ async function agentReadings(cfg) {
     const ver = (/(\d+\.\d+[\w.-]*)/.exec(v.out) || [])[1];
     if (v.ok && ver) out.push({ key: `jarvis.agent.${agent}`, label, value: `answering (${ver})`, level: OK });
     else out.push({ key: `jarvis.agent.${agent}`, label,
-      value: Date.now() - started >= 19000 ? `HUNG on startup, so its plans will run out of time. Fix ${AGENT_FIX[agent]}` : `not starting (${(v.err || v.out).trim().slice(0, 100) || 'no output'}). Fix ${AGENT_FIX[agent]}`,
+      value: Date.now() - started >= 19000 ? `HUNG on startup, so its plans will run out of time. Fix ${agentFix(bin, agent)}` : `not starting (${(v.err || v.out).trim().slice(0, 100) || 'no output'}). Fix ${agentFix(bin, agent)}`,
       level: BAD });
   }
   return out;
