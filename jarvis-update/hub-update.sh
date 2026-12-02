@@ -159,7 +159,8 @@ EOS
   if [ $rc -eq 0 ]; then note "$out"; else bad "$out"; fi
 }
 
-for m in $(echo "$modes" | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
+# Hub first (Dec 2): it installs fixes to this updater and to Jarvis, so a slow or stuck tools/desk step can't hold them back.
+for m in $(echo "$modes" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | awk '$0=="hub"{print; next} {rest=rest $0 "\n"} END{printf "%s", rest}'); do
   case "$m" in hub) update_hub ;; tools) update_tools ;; desk) update_desk ;; *) echo "ignored request '$m'" ;; esac
 done
 if [ -n "${FALLBACK:-}" ] && [ -z "$(bot_running)" ]; then
