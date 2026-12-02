@@ -782,7 +782,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (queue.length) await reply(`Waiting in line: ${queue.map(q => q.label).join(', ')}`);
     const list = Object.values(state.tasks).sort((a, b) => b.n - a.n).slice(0, 8);
     if (!list.length) return reply('No tasks yet.\n\n' + USAGE);
-    return reply(list.map(t => `- **${t.id}** [${t.status}] ${t.agent || 'claude'} · ${t.repo}: ${short(t.request)}`).join('\n'));
+    return reply(list.map(t => `- **${t.id}** [${t.merged ? 'merged' : t.dismissed ? `dismissed, was ${t.status}` : t.status}] ${t.agent || 'claude'} · ${t.repo}: ${short(t.request)}`).join('\n'));
   }
 
   if (v === 'plan' || v === 'look') {
@@ -903,7 +903,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         }
         if (t.status === 'superseded') return;
       }
-      const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
+      // 20 minutes (Dec 2: a bare "plan retro" read every doc and hit the old 10-minute limit, T48).
+      const res = await runAuto(order, cfg, proj.dir, prompt, false, 20 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
