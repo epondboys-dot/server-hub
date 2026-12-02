@@ -13,6 +13,33 @@ function queueUpdate(dir, modes) {
   } finally { fs.rmSync(staging, { force: true }); }
 }
 
+function updateStatus(dir, resultFile, now = Date.now()) {
+  const lines = [];
+  try {
+    const count = fs.readdirSync(path.join(dir, 'queue'), { withFileTypes: true }).filter(f => f.isFile()).length;
+    if (count) lines.push(`Queued requests: ${count}.`);
+  } catch (e) { if (e.code !== 'ENOENT') lines.push('Could not read the update queue.'); }
+  function read(file) {
+    try { return fs.readFileSync(file, 'utf8'); }
+    catch (e) { if (e.code === 'ENOENT') return ''; throw e; }
+  }
+  try {
+    const progress = read(path.join(path.dirname(resultFile), 'update-progress.txt'));
+    const result = read(resultFile);
+    const id = text => /^id (\d+)\r?$/m.exec(text)?.[1];
+    const step = /^step (hub|tools|desk|recovery)\r?$/m.exec(progress)?.[1];
+    const start = /^started (\d+)\r?$/m.exec(progress)?.[1];
+    if (id(progress) && id(progress) !== id(result) && step && start) {
+      const minutes = Math.max(0, Math.floor((now / 1000 - Number(start)) / 60));
+      lines.push(`Latest unfinished update: last reported step **${step}**. Run started ${minutes} min ago.`);
+      if (minutes >= 45) lines.push('The run has reached the 45-minute watchdog limit without a recorded result.');
+    }
+    const body = result.split(/\r?\n/).filter(l => l && !/^(id|ok) /.test(l)).join('\n');
+    lines.push(body ? `Last recorded result:\n${body}` : 'No update result has been recorded yet.');
+  } catch { lines.push('Could not read the updater status files.'); }
+  return lines.join('\n');
+}
+
 // Only acknowledge an updater result after the Discord send resolves. A failed send is retried by the next poll.
 function resultPoller(resultFile, seenFile, post) {
   let delivered, saved, posting = false;
@@ -71,4 +98,4 @@ function learningCommand(exclusive, learn) {
   };
 }
 
-module.exports = { resultPoller, withTyping, learningCommand, queueUpdate };
+module.exports = { resultPoller, withTyping, learningCommand, queueUpdate, updateStatus };
