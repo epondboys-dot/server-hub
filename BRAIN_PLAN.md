@@ -109,6 +109,10 @@ See `projects.json`. Each entry: repo, machine and folder, the rules file agents
 3. **Name:** decided November 20: **Jarvis**.
 4. **Knee project:** include it in the registry or leave it out.
 
+## Long-term goal for the local model (owner, December 2, 2026)
+
+Jarvis's own local model is meant to grow until it is as capable as Claude, Codex, Grok, Perplexity and the other paid models. Until then the hub keeps using those models for real work, and everything they do is also material the local model learns from. Every change to Jarvis should move toward this goal, not away from it.
+
 ## How Jarvis picks an agent (decided December 2, 2026)
 
 This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pickOrder`, `runAuto`). Change both together.
