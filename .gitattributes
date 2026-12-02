@@ -1,5 +1,6 @@
 setup/*.sh text eol=lf
 jarvis-bot/*.sh text eol=lf
+jarvis-update/*.sh text eol=lf
 jarvis-bot/*.js text eol=lf
 jarvis-brain/*.sh text eol=lf
 jarvis-brain/*.js text eol=lf

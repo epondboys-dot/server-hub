@@ -15,4 +15,5 @@ Not automatic (on purpose): macOS/Windows/Ubuntu system updates, Ollama models, 
 Trust: code only comes from GitHub `main`. Anyone who can push to `server-hub` main can change what runs as root on Jarvis, so keep that repo's write access to the owner. Jarvis's own agents can't push (read-only token).
 
 Files: `/usr/local/libexec/pondboys/hub-update.sh`, log `/Library/Logs/hub-update.log`, result `/usr/local/var/pondboys/update-result.txt`, requests `/Users/jarvis/hub/update/queue/`.
+Send `update status` in Discord to see the installed version, queued requests, last reported step of an unfinished run, and last recorded result. It reads the Mac's local files. `updates` also checks GitHub. A normal termination signal during an update records the interrupted step. After a power loss the last step can remain until the next run.
 If an update fails, say `fix the hub update` in Discord: an agent reads the logs and plans a fix on `server-hub` (lands after you push it).

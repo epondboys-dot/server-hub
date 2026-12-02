@@ -16,7 +16,7 @@ const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
 const tasks = require('./tasks');
 const desk = require('./desk');
 const knowledge = require('./knowledge');
-const { learningCommand, resultPoller, withTyping, queueUpdate } = require('./discord-work');
+const { learningCommand, resultPoller, withTyping, queueUpdate, updateStatus } = require('./discord-work');
 const requestLearn = learningCommand(tasks.exclusive, knowledge.learn);
 const reviewer = require('./reviewer');
 
@@ -253,7 +253,7 @@ const HELP = [
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
-  '- `updates`: version and what is new · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
+  '- `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
 
@@ -383,12 +383,13 @@ async function onText(msg, text) {
         return await withTyping(msg.channel, async () => send(msg.channel, await knowledge.answer(text.replace(/^ask\s+/i, ''))));
       } finally { busy = false; }
     }
+    if (cmd === 'update status') return send(msg.channel, `Installed Jarvis: ${installedVersion().slice(0, 7)}\n${updateStatus(UPD_DIR, RESULT_FILE)}`);
     if (/^(update|updates|update (jarvis|hub|everything|all|tools|desk)|confirm update desk)$/i.test(cmd)) {
       const what = cmd.replace(/^update\s*/, '');
       if (cmd === 'updates') {
-        const p = await pendingHub(); let last = ''; try { last = fs.readFileSync(RESULT_FILE, 'utf8').split('\n').filter(l => !/^(id|ok) /.test(l)).join('\n'); } catch {}
+        const p = await pendingHub();
         return send(msg.channel, `**Jarvis version** ${installedVersion().slice(0, 7)}. ${p.error ? `GitHub: ${p.error}.` : p.list.length ? `**${p.list.length} new on GitHub:**\n${p.list.slice(0, 10).map(l => '- ' + l).join('\n')}` : 'Up to date with GitHub.'}` +
-          `\n\nLast update run:\n${last || '(none yet)'}\n\n\`update\`: Jarvis + X3 now · \`update tools\`: Claude Code, Codex, Ollama · \`update desk\`: the trading desk (asks first) · \`update everything\`. Every night at 03:15 Jarvis updates himself, the X3 bot, the tools and the PA PC worker when idle.`);
+          `\n\n${updateStatus(UPD_DIR, RESULT_FILE)}\n\n\`update\`: Jarvis + X3 now · \`update tools\`: Claude Code, Codex, Ollama · \`update desk\`: the trading desk (asks first) · \`update everything\`. Every night at 03:15 Jarvis updates himself, the X3 bot, the tools and the PA PC worker when idle.`);
       }
       if (what === 'desk') {
         pendingDeskUpdate = { by: msg.author.id, at: Date.now() };

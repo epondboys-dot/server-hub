@@ -7,6 +7,25 @@
 #                           desk   newest ai-daytrading-bot main -> tradingserver (owner confirms in Discord first)
 # Code only ever comes from GitHub main through Jarvis's read-only clones. Every step checks itself and rolls back:
 # if the bot does not stay up on new code, the previous copy goes back. Results: /usr/local/var/pondboys/update-result.txt
+stage() {
+  phase=$1
+  { echo "id $run_id"; echo "started $started"; echo "step $phase"; } > "$PROGRESS.tmp" &&
+    chmod 644 "$PROGRESS.tmp" && mv "$PROGRESS.tmp" "$PROGRESS"
+}
+publish_result() {
+  { echo "id $run_id"; echo "ok $ok"; printf '%s\n' "${report[@]}"; } > "$RESULT.tmp" &&
+    chmod 644 "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT" && rm -f "$PROGRESS"
+}
+interrupted() {
+  trap '' TERM
+  ok=0
+  report+=("FAILED: updater received a stop signal during $phase. Check the installed version and the update log before retrying.")
+  publish_result
+  exit 143
+}
+
+# Sourcing exposes just the status writers for the isolated shell regression test.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 set -uo pipefail
 J=jarvis; JH=/Users/$J; Q=$JH/hub/update/queue
 LIB=/usr/local/libexec/pondboys; CONF=$LIB/updater.conf
@@ -16,6 +35,10 @@ ADMIN_USER=""; TRADING_HOST=100.111.197.47
 [ -f "$CONF" ] && . "$CONF"
 mkdir -p "$OUTD"; exec >>/Library/Logs/hub-update.log 2>&1
 echo; echo "=== $(date '+%F %T') hub-update"
+
+PROGRESS=$OUTD/update-progress.txt
+started=$(date +%s); run_id=$started$(printf '%06d' "$$")
+phase=; report=(); ok=1
 
 # Watchdog (Dec 2): a run that hangs (`claude --version` as root waited 33 hours) blocks every later update.
 # After 45 minutes, stop this run and its children and say so; the next request or the 04:20 run starts fresh.
@@ -46,7 +69,6 @@ if [ -z "${modes// /}" ]; then
 fi
 echo "requested:$modes"
 
-report=(); ok=1
 note() { echo "$*"; report+=("$*"); }
 bad() { echo "FAILED: $*"; report+=("FAILED: $*"); ok=0; }
 as_j() { sudo -u "$J" -H bash -lc "$1"; }
@@ -160,13 +182,22 @@ EOS
 }
 
 # Hub first (Dec 2): it installs fixes to this updater and to Jarvis, so a slow or stuck tools/desk step can't hold them back.
+phase=setup
+trap interrupted TERM
 for m in $(echo "$modes" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | awk '$0=="hub"{print; next} {rest=rest $0 "\n"} END{printf "%s", rest}'); do
-  case "$m" in hub) update_hub ;; tools) update_tools ;; desk) update_desk ;; *) echo "ignored request '$m'" ;; esac
+  case "$m" in
+    hub) stage hub; update_hub ;;
+    tools) stage tools; update_tools ;;
+    desk) stage desk; update_desk ;;
+    *) echo "ignored request '$m'" ;;
+  esac
 done
 if [ -n "${FALLBACK:-}" ] && [ -z "$(bot_running)" ]; then
+  stage recovery
   restart_bot; sleep 15
   if [ -n "$(bot_running)" ]; then note "Jarvis was down overnight; restarted him."; else bad "Jarvis is down and would not restart; see ~jarvis/Library/Logs/jarvis-bot.log"; fi
 fi
-{ echo "id $(date +%s)"; echo "ok $ok"; printf '%s\n' "${report[@]}"; } > "$RESULT.tmp" && chmod 644 "$RESULT.tmp" && mv "$RESULT.tmp" "$RESULT"
+publish_result || { echo "FAILED: could not publish the update result"; exit 1; }
+trap - TERM
 # Wake the bot so it posts the result (if it is up and the hub update didn't already restart it).
 echo "done ok=$ok"
