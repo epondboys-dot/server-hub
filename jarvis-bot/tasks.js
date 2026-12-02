@@ -198,7 +198,16 @@ function choiceText(p) {
   const tier = p.tier;
   return `${p.agent ? NAMES[p.agent] : 'either agent'}${p.model ? ` ${modelSlug(p.agent || 'codex', p.model)}` : ''}${tier ? `, ${{ top: 'high', mid: 'medium', light: 'low' }[tier]} effort` : ''}`;
 }
-function prefFor(repo, kind) { return ((state.prefs || {})[repo] || {})[kind] || null; }
+// Owner, Dec 2: "Codex is the main coding agent for Sixes and Crease, using the Astra model." Plans and builds there
+// default to Codex on Astra; questions still go to the local agent first. `use <project> ...` overrides, and
+// `use <project> default` returns to these defaults. Claude Code stays the main agent for every other project.
+const ASTRA = 'astra 6';
+const DEFAULT_PREFS = {
+  'lax-sixes': { plan: { agent: 'codex', model: ASTRA }, do: { agent: 'codex', model: ASTRA } },
+  'the-crease': { plan: { agent: 'codex', model: ASTRA }, do: { agent: 'codex', model: ASTRA } },
+};
+function prefsOf(repo) { return (state.prefs || {})[repo] || DEFAULT_PREFS[repo] || null; }
+function prefFor(repo, kind) { return (prefsOf(repo) || {})[kind] || null; }
 function modelLabel(agent, m) { return agent === 'claude' ? m.model : `${m.model || 'default model'}, ${m.effort} effort`; }
 
 // ---- GitHub REST (merging a reviewed Jarvis branch). Token: JARVIS_PUSH_TOKEN, else Jarvis's saved GitHub login. ----
@@ -539,6 +548,9 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
     } catch (e) {
       lastError = e;
       const next = order[order.indexOf(agent) + 1];
+      // Kept on the task so Jarvis's local model learns which agent struggles with what (owner, Dec 2).
+      const tk = state.tasks[id], why = LIMIT_RE.test(e.message) ? 'usage limit' : /\(timed out\)/.test(e.message) ? 'hung to the time limit' : /returned an empty answer|returned nothing/.test(e.message) ? 'empty answer' : null;
+      if (tk && why && next) { (tk.switches = tk.switches || []).push({ from: agent, to: next, why, write: !!write, at: new Date().toISOString() }); save(); }
       if (LIMIT_RE.test(e.message)) { rest(agent); if (note) await note(`${NAMES[agent]} is at its usage limit; ${next ? `switching to ${NAMES[next]} for this one` : 'no other agent is left to try'}.`); continue; }
       // Owner, Dec 2: an agent that hangs until the time limit (T46, T48) gets one go from the other agent.
       if (/\(timed out\)/.test(e.message) && next) { if (note) await note(`${NAMES[agent]} hung and hit the time limit; trying ${NAMES[next]}${write ? ' (it starts from whatever the first agent had already changed in the task copy)' : ''}.`); continue; }
@@ -624,6 +636,7 @@ const USAGE = [
   '- `local agent results hub queue`: see its seven-day record. `local agent use hub queue` selects it for routine local questions. `local agent reset hub` restores the general researcher.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
+  '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
@@ -720,11 +733,16 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     state.localQuestions = /on/i.test(rest[0]); save();
     return reply(state.localQuestions ? 'Questions about projects go to my local agent first (it hands over to Claude Code when unsure).' : 'Questions go straight to Claude Code / Codex; my local agent is off.');
   }
+  if (v === 'playbook') {
+    const pb = knowledge && knowledge.playbook ? knowledge.playbook() : null;
+    if (!pb) return reply("No playbook yet. Send `learn`: my local model writes it from the agents' tasks, their switches and hang-ups, your reviews and the phrasings you've taught me.");
+    return reply(short(pb, 1900));
+  }
   if (v === 'models') {
     const rows = Object.keys(DEFAULT_TIERS).map(r => {
-      const p = (state.prefs || {})[r];
+      const p = prefsOf(r), mine = !!(state.prefs || {})[r];
       const parts = p ? ['plan', 'do', 'look'].filter(k => p[k]).map(k => `${({ plan: 'plans', do: 'builds', look: 'questions' })[k]}: ${choiceText(p[k])}`) : [];
-      return `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}${parts.length ? ` · ${parts.join(' · ')}` : ' · agent picked automatically'}`;
+      return `- ${NAME_OF[r] || r}: **${projectTier(r)}**${(state.tiers || {})[r] ? ' (set by you)' : ''}${parts.length ? ` · ${parts.join(' · ')}${mine ? ' (set by you)' : ' (standard)'}` : ' · Claude Code first, Codex as backup'}`;
     });
     return reply(['**Model tiers**', ...rows, '',
       `top = Claude ${CLAUDE_MODELS.top} / Codex ${CODEX_EFFORT.top} effort · mid = Claude ${CLAUDE_MODELS.mid} / Codex ${CODEX_EFFORT.mid} · light = Claude ${CLAUDE_MODELS.light} / Codex ${CODEX_EFFORT.light}`,
@@ -739,12 +757,16 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const phrase = rest.slice(1).join(' ');
     if (!proj) return reply('Usage: `use <project> [plans|builds|questions] <claude|codex> [model <name>] [low|medium|high effort]`, e.g. `use sixes codex model astra 6 medium effort`, or `use sixes default` to clear.');
     state.prefs = state.prefs || {};
-    if (/^(default|reset|clear|auto)$/i.test(phrase.trim())) { delete state.prefs[proj.repo]; save(); return reply(`${NAME_OF[proj.repo]}: back to automatic (picks Claude or Codex itself, ${projectTier(proj.repo)} tier).`); }
+    if (/^(default|reset|clear|auto)$/i.test(phrase.trim())) { delete state.prefs[proj.repo]; save(); return reply(`${NAME_OF[proj.repo]}: back to the standard setup (${DEFAULT_PREFS[proj.repo] ? `plans and builds: ${choiceText(DEFAULT_PREFS[proj.repo].plan)}` : 'Claude Code first, Codex as backup'}, ${projectTier(proj.repo)} tier).`); }
     const parsed = parseChoice(phrase);
     if (!parsed.agent && !parsed.tier && !parsed.model) return reply('Say which agent (claude or codex), and optionally `model <name>` and `low|medium|high effort`.');
     const kinds = /\bplans?\b|\bplanning\b/i.test(phrase) ? ['plan'] : /\bbuilds?\b|\bwork\b|\bdoing\b/i.test(phrase) ? ['do'] : /\bquestions?\b|\blooks?\b/i.test(phrase) ? ['look'] : ['plan', 'do', 'look'];
-    const cur = state.prefs[proj.repo] = state.prefs[proj.repo] || {};
-    for (const k of kinds) cur[k] = { ...(cur[k] || {}), ...Object.fromEntries(Object.entries(parsed).filter(([, x]) => x)) };
+    const cur = state.prefs[proj.repo] = state.prefs[proj.repo] || JSON.parse(JSON.stringify(DEFAULT_PREFS[proj.repo] || {}));
+    for (const k of kinds) {
+      const old = { ...(cur[k] || {}) };
+      if (parsed.agent && old.agent && parsed.agent !== old.agent && !parsed.model) delete old.model; // Astra means nothing to Claude
+      cur[k] = { ...old, ...Object.fromEntries(Object.entries(parsed).filter(([, x]) => x)) };
+    }
     save();
     const p0 = cur[kinds[0]];
     return reply(`${NAME_OF[proj.repo]} ${kinds.length === 3 ? '' : `(${kinds.map(k => ({ plan: 'plans', do: 'builds', look: 'questions' })[k]).join(', ')}) `}now uses ${choiceText(p0)}. A request that names its own agent or model still wins. \`models\` shows everything.`);
@@ -1037,6 +1059,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       }
       const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
       const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
+      t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
       // to review and merge. Only refs/heads/jarvis/T<n> is ever pushed, never main (main is the live app).
@@ -1701,4 +1724,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage)\b|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };

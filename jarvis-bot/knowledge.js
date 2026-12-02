@@ -118,6 +118,7 @@ function taskMaterial(st) {
     const sections = [
       `Request: ${String(t.request || '').slice(0, 1500)}`,
       `Agent: ${t.doneBy || t.agent || ''}`,
+      howItWent(t),
       t.error && `Recorded error:\n${String(t.error).slice(0, 1500)}`,
       (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
       t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
@@ -125,6 +126,46 @@ function taskMaterial(st) {
     return { project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`, text: mask(sections.filter(Boolean).join('\n')).slice(0, 12000) };
   });
 }
+// How a task went, not just what it said (owner, Dec 2: the local model should learn "what they do and how they do it").
+function howItWent(t) {
+  const outcome = t.mergedOutside || t.merged ? 'merged into main by the owner' : t.dismissed ? 'dismissed by the owner'
+    : t.status === 'discarded' ? 'discarded by the owner' : t.empty ? 'finished but changed nothing' : t.pushed ? 'pushed, not merged yet'
+    : t.status === 'failed' ? 'failed' : t.status;
+  const bits = [
+    `Kind: ${t.kind || 'plan'} on ${t.machine || 'jarvis'}`,
+    (t.model || t.tier) && `Model: ${t.model || 'default'}${t.tier ? ` (${t.tier} tier)` : ''}${t.ownChoice ? ', chosen by the owner' : ''}`,
+    t.modelRejected && `The owner's model "${t.modelRejected}" was not accepted; ran on the default`,
+    (t.switches || []).length && `Agent switches: ${t.switches.map(x => `${x.from} -> ${x.to} (${x.why})`).join('; ')}`,
+    (t.files || []).length && `Files changed: ${t.files.slice(0, 25).join(', ')}${t.files.length > 25 ? ` and ${t.files.length - 25} more` : ''}`,
+    `Outcome: ${outcome}`,
+  ];
+  return `How it went:\n${bits.filter(Boolean).map(b => `- ${b}`).join('\n')}`;
+}
+
+// How the owner talks to Jarvis: phrases he taught and corrections he made (router fixes). The brain learns from these.
+function phraseMaterial() {
+  let list; try { list = JSON.parse(fs.readFileSync(path.join(HOME, 'hub', 'phrases.json'), 'utf8')); } catch { return []; }
+  if (!Array.isArray(list) || !list.length) return [];
+  const lines = list.map(p => `- "${String(p.text || '').slice(0, 200)}" means ${p.route && p.route.intent}${p.route && p.route.action ? ` / ${p.route.action}` : ''}${p.route && p.route.project ? ` on ${p.route.project}` : ''}`);
+  return [{ project: 'server-hub', source: 'owner phrases and corrections (phrases.json)', text: mask(`How the owner phrases requests to Jarvis (taught or corrected by him):\n${lines.join('\n')}`).slice(0, 12000) }];
+}
+
+// Per-agent record from the usage log: runs, time, kinds, projects (last 30 days).
+function usageMaterial() {
+  let rows = [];
+  try { rows = fs.readFileSync(path.join(HOME, 'hub', 'usage.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
+  const since = Date.now() - 30 * 864e5; rows = rows.filter(r => Date.parse(r.at) >= since);
+  if (!rows.length) return [];
+  const by = {};
+  for (const r of rows) {
+    const k = `${r.agent} · ${r.model || 'default'} · ${r.kind} · ${r.repo || 'hub'} · ${r.machine || 'jarvis'}`;
+    const g = by[k] = by[k] || { n: 0, ms: 0, tok: 0 };
+    g.n++; g.ms += r.ms || 0; g.tok += r.tokens ? (r.tokens.in || 0) + (r.tokens.out || 0) : 0;
+  }
+  const lines = Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, g]) => `- ${k}: ${g.n} run(s), about ${Math.round(g.ms / g.n / 60000)} min each${g.tok ? `, ${Math.round(g.tok / 1000)}k tokens` : ''}`);
+  return [{ project: 'server-hub', source: 'agent usage, last 30 days (usage.jsonl)', text: `Agent runs (agent · model · kind · project · machine):\n${lines.join('\n')}` }];
+}
+
 function briefingMaterial() {
   try { const f = path.join(BRIEFINGS, 'latest.md'); return [{ project: 'hub', source: 'latest daily briefing', text: mask(fs.readFileSync(f, 'utf8')).slice(0, 20000) }]; } catch { return []; }
 }
@@ -183,7 +224,8 @@ async function refreshIndex(d, cards, log, progress) {
     feedback.push({ project: r.repo, source: `Owner review of specialist ${r.specialist} (answer ${id})`,
       ratedAt: Date.parse(r.ratedAt) || 0, ownerNote, text: ownerNote });
   }
-  const docs = [...feedback, ...taskDocs, ...briefingMaterial()];
+  const talk = phraseMaterial(), usage = usageMaterial();
+  const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage];
   for (const name of repos) {
     progress(`Reading project ${name}`);
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
@@ -214,8 +256,9 @@ ${material}\n\n${tasks}${verified}`);
     fs.renameSync(target + '.tmp', target);
     d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(metaKey, fp);
   }
+  if (cards) await writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress);
   for (const f of fs.readdirSync(path.join(KB_DIR, 'skills')).filter(name => name.endsWith('.md')))
-    docs.push({ project: f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
+    docs.push({ project: f === `${PLAYBOOK}.md` ? 'server-hub' : f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
 
   const fresh = [], has = d.prepare('SELECT 1 FROM chunks WHERE hash = ?');
   progress('Checking passages against the last completed index');
@@ -244,6 +287,35 @@ ${material}\n\n${tasks}${verified}`);
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
   return { projects: repos.length, passages: seen.size, embedded: fresh.length };
 }
+
+// The brain's own notes (owner, Dec 2: Ollama "should be the one learning from the other agents ... and the fixes of
+// communications so that it can become the brain we want"). Written from every task's how-it-went record, the agent
+// switches, the usage log, the owner's reviews and his phrases/corrections. Kept as skills/agents-playbook.md, indexed
+// like the project cards so `ask`, chat and the local agent can use it. It records; it never changes routing by itself.
+const PLAYBOOK = 'agents-playbook';
+async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress) {
+  const recent = taskDocs.slice(-40).map(t => `--- ${t.project} · ${t.source} ---\n${t.text.replace(/(Plan|Agent answer|Agent-reported outcome):\n[\s\S]*/, m => m.slice(0, 700))}`).join('\n\n').slice(0, 45000);
+  const reviews = feedback.sort((a, b) => a.ratedAt - b.ratedAt).slice(-10).map(r => `--- ${r.source} ---\n${r.ownerNote}`).join('\n\n');
+  const material = [recent, usage.map(u => u.text).join('\n'), talk.map(t => t.text).join('\n'), reviews && `Owner reviews:\n${reviews}`].filter(Boolean).join('\n\n');
+  if (!material.trim()) return;
+  const fp = sha(material), metaKey = `card:${PLAYBOOK}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
+  const target = path.join(KB_DIR, 'skills', `${PLAYBOOK}.md`);
+  if (prev && prev.value === fp && fs.existsSync(target)) return;
+  log('writing the agents playbook'); progress('Writing the agents playbook with Ollama');
+  const card = await generate(`You are Jarvis, the owner's home AI hub, learning from the coding agents you dispatch (Claude Code and Codex) and from how the owner talks to you. From the material below, write your playbook. Markdown, under 600 words, these headings:
+## Who does what (which agent and model each project uses, and what kind of work each handles well)
+## How the agents work (patterns in how they plan and build: files they touch, how long runs take, what gets merged vs dismissed)
+## Where they struggle (hangs, usage limits, empty answers, rejected models, plans the owner discarded, and on which projects)
+## How the owner talks to me (his phrasings and corrections, so I read him right the first time)
+## Lessons for next time (short, concrete rules drawn only from the material)
+
+${material}`, 32768);
+  if (!card) throw new Error('Local Ollama returned an empty agents playbook.');
+  fs.writeFileSync(target + '.tmp', `# Jarvis agents playbook\n_Written by Jarvis's local model on ${now.slice(0, 10)} from task records, agent usage, owner reviews and owner phrasing; check the tasks before acting on it._\n\n${mask(card)}\n`);
+  fs.renameSync(target + '.tmp', target);
+  d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(metaKey, fp);
+}
+function playbook() { try { return fs.readFileSync(path.join(KB_DIR, 'skills', `${PLAYBOOK}.md`), 'utf8'); } catch { return null; } }
 
 // ---------- asking ----------
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
@@ -294,7 +366,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { learn, search, answer, contextFor, stats, mask, learnStatus };
+module.exports = { learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

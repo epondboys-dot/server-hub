@@ -602,10 +602,10 @@ How money saved on the desk and the network goes toward better AI, and which age
 
 | Agent or tool | Job | Runs on | Cost |
 | --- | --- | --- | --- |
-| **The brain** (hub manager) | Daily briefing, project status, routing work to the right agent, approvals over Discord | New Mac mini | Its model gets picked at Phase 1: local first, with Claude for hard calls |
-| **Claude Code** (Claude Pro or Max) | Main coding agent: Sixes, Rewind Arcade, the Trading Desk, the brain itself | Florida PC and PA machines | $20 a month, or $17 billed annually; Max from $100 |
-| **ChatGPT Plus / Codex** | Second opinion on code, image creation for The Crease | Florida PC | $20 a month |
-| **Local models (Ollama)** | Private or bulk work: summaries, sorting, drafting, the Bridges assistant's first pass, anything that shouldn't leave the house | New Mac mini (48 GB) | Free |
+| **The brain** (Jarvis, hub manager) | Daily briefing, project status, routing work to the right agent, approvals over Discord. Its local model learns from every agent task and from the owner's corrections (decided Dec 2) | New Mac mini | Local Ollama first, with Claude for hard calls |
+| **Claude Code** (Claude Pro or Max) | Main coding agent: Rewind Arcade, the Trading Desk, the brain itself, Bridges and X3. Backup for Sixes and The Crease (decided Dec 2) | Jarvis (Mac mini), Florida PC | $20 a month, or $17 billed annually; Max from $100 |
+| **ChatGPT Plus / Codex** | Main coding agent for Sixes and The Crease on the Astra model (decided Dec 2). Backup for every other project; image creation for The Crease | PA PC (through Jarvis), Florida PC | $20 a month |
+| **Local models (Ollama)** | Private or bulk work: summaries, sorting, drafting, the Bridges assistant's first pass, anything that shouldn't leave the house. Answers project questions first. Learns how Claude Code and Codex work (what they change, how long, where they fail) and how the owner phrases things, written up in its agents playbook, so it can grow into the brain (decided Dec 2) | New Mac mini (48 GB) | Free |
 | **Perplexity** (new) | Research agent: cited web answers and current news | Sonar API called by the brain, or the Perplexity app | API pay-as-you-go, or Pro at $20 a month ($17 annual) |
 | **The Crease content engine** | Lacrosse content drafts, clips, scheduling | PA PC | Uses the plans above |
 | **Trading Desk agents** | Paper trading, market research, nightly reports | 2014 Mac mini (Linux) | Market data from the broker; news through Perplexity |

@@ -105,9 +105,25 @@ See `projects.json`. Each entry: repo, machine and folder, the rules file agents
 ## Open decisions
 
 1. **Brain model and budget:** decide when building the desk (Phase 2). Phase 0 uses no AI calls; the Phase 1 bot uses only the local Ollama model on Jarvis (no paid API).
-2. **Which agents it dispatches to:** Codex, Claude Code, or both.
+2. **Which agents it dispatches to:** decided December 2: both, with set roles (see "How Jarvis picks an agent" below).
 3. **Name:** decided November 20: **Jarvis**.
 4. **Knee project:** include it in the registry or leave it out.
+
+## How Jarvis picks an agent (decided December 2, 2026)
+
+This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pickOrder`, `runAuto`). Change both together.
+
+1. **Split the message.** Several requests in one message become separate jobs: urgent first, then quick actions, then questions, then work. Your order is kept when it matters.
+2. **Pick the project and machine.** Sixes and The Crease run on the PA PC (LAN only); everything else runs on Jarvis.
+3. **Pick the agent, first match wins:**
+   - an agent you name in the request ("using codex");
+   - your `use <project> ...` setting;
+   - the standard roles: **Codex on Astra** for Sixes and The Crease plans and builds; **Claude Code** for every other project;
+   - project questions go to Jarvis's local model first, which hands over when it isn't sure.
+4. **Pick the model:** the project's tier (top for Sixes and the hub, mid for the rest; questions one lower), unless you name a model or say "best" or "quick".
+5. **Backup:** if the chosen agent is at its usage limit, hangs to the time limit, or answers with nothing, the other agent takes over once and Jarvis says so.
+6. **Approval:** plans are read-only (10 minutes). Builds run on a branch (45 minutes) only after your "go"; push and merge each need your confirmation.
+7. **Learning:** after tasks and nightly, `learn` records how each task went (agent, model, files changed, switches, whether you merged it) and the phrases you taught or corrected. The local model writes these up as the **agents playbook** (`playbook` in Discord). It informs answers; it does not change these rules on its own.
 
 ## Phase 0: built October 29, 2026
 
