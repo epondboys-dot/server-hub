@@ -68,11 +68,34 @@ async function jarvisReadings(cfg, t) {
     r.push({ key: 'jarvis.ups', label: 'UPS', value: `${onBatt ? 'ON BATTERY (power is out)' : 'on wall power'}${pc ? `, ${pc[1]}% charged` : ''}`, level: onBatt ? BAD : OK });
   }
   r.push(await backupReading(t));
+  r.push(...await agentReadings(cfg));
   try { const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/tags', { signal: AbortSignal.timeout(5000) }); r.push({ key: 'jarvis.ollama', label: 'Local AI', value: res.ok ? 'answering' : `HTTP ${res.status}`, level: res.ok ? OK : BAD }); }
   catch { r.push({ key: 'jarvis.ollama', label: 'Local AI', value: 'not answering', level: BAD }); }
   const h = os.uptime() / 3600;
   r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });
   return { name: 'Jarvis', online: true, readings: r };
+}
+
+// Claude Code and Codex on Jarvis must answer `--version` within 20 s (Dec 2: a damaged Claude Code install hung on
+// startup for a day and every plan ran out of time; `brew reinstall --cask claude-code` fixed it).
+const AGENT_FIX = {
+  claude: 'from your admin account: `brew reinstall --cask claude-code`',
+  codex: 'from your admin account: `brew reinstall codex` (or `npm install -g @openai/codex` if it came from npm)',
+};
+async function agentReadings(cfg) {
+  const out = [];
+  for (const [agent, label, bins] of [['claude', 'Claude Code', [cfg.CLAUDE_BIN, '/opt/homebrew/bin/claude', '/usr/local/bin/claude']],
+    ['codex', 'Codex', [cfg.CODEX_BIN, '/opt/homebrew/bin/codex', '/usr/local/bin/codex']]]) {
+    const bin = firstBin(bins.filter(Boolean));
+    if (!bin) { out.push({ key: `jarvis.agent.${agent}`, label, value: 'not installed on Jarvis', level: INFO }); continue; }
+    const started = Date.now(), v = await run(bin, ['--version'], 20000);
+    const ver = (/(\d+\.\d+[\w.-]*)/.exec(v.out) || [])[1];
+    if (v.ok && ver) out.push({ key: `jarvis.agent.${agent}`, label, value: `answering (${ver})`, level: OK });
+    else out.push({ key: `jarvis.agent.${agent}`, label,
+      value: Date.now() - started >= 19000 ? `HUNG on startup, so its plans will run out of time. Fix ${AGENT_FIX[agent]}` : `not starting (${(v.err || v.out).trim().slice(0, 100) || 'no output'}). Fix ${AGENT_FIX[agent]}`,
+      level: BAD });
+  }
+  return out;
 }
 
 // Time Machine to the 8 TB drive (Nov 30). `tmutil status` says whether a backup is running and how far along;

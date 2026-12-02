@@ -416,6 +416,13 @@ async function onText(msg, text) {
       return;
     }
     if (desk.isDeskCommand(text)) { await msg.channel.sendTyping(); return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t)); }
+    const rv = !tasks.isTaskCommand(text) && tasks.revisionFor(text);
+    if (rv) {
+      const h0 = history.get(msg.channelId) || []; history.set(msg.channelId, h0);
+      const reply0 = t => { h0.push({ role: 'assistant', content: String(t).slice(0, 1500) }); while (h0.length > 20) h0.shift(); saveHistory(); return send(msg.channel, t); };
+      h0.push({ role: 'user', content: text.slice(0, 1500) });
+      return tasks.revise(rv, msg.author.username, cfg, reply0, { channel: msg.channelId, history: h0.slice(), actions: actionsFor(msg) });
+    }
     const buried = /\b(approve|discard|cancel)\s+(T\d+)\b/i.exec(text);
     if (buried && !tasks.isTaskCommand(text)) return send(msg.channel, `Did you mean \`${buried[1].toLowerCase()} ${buried[2].toUpperCase()}\`? Send it as its own message, nothing else, and I'll do it. New details belong in a fresh \`plan\`.`);
     // Replies from agent work are also remembered as conversation, so follow-ups ("change step 2", "go") make sense.

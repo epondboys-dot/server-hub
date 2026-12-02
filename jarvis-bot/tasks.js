@@ -960,7 +960,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.status = kind === 'look' ? 'answered' : 'planned';
       save();
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
-      return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it, just tell me what to change. Nothing changes until then.`);
+      return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it or answer its questions, reply \`${id}: <your answers>\` and I'll bring back a revised plan. Nothing changes until you approve.`);
     } catch (e) {
       if (t.status === 'superseded') return; // stopped because the owner corrected the project
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
@@ -1313,6 +1313,32 @@ const STOP_RE = /^(stop|cancel|stop it|cancel it|abort)[.! ]*$/i;
 const NAME_OF = { 'bridges-app': 'bridges', 'server-hub': 'hub', 'ai-daytrading-bot': 'trading', 'retro-game-platform': 'retro', 'the-crease': 'crease', 'x3-discord-admin-ai': 'x3', 'lax-sixes': 'sixes' };
 const pendingAsk = new Map(); // channel -> request waiting for "which project?"
 const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
+
+// Answers or changes for one waiting plan (owner, Dec 2: "T49: yes. Use the policy. ... Make those changes then I
+// approve T49" was refused as a buried command). A message that starts with a waiting plan's number, or that mentions
+// approving one alongside other words, revises that plan. The new plan still needs its own `go`: nothing is built on
+// a plan the owner hasn't seen.
+function revisionFor(text) {
+  const t = String(text || '').trim();
+  const lead = /^\*{0,2}(T\d+)\*{0,2}\s*[:,\-–—]\s*([\s\S]+)$/i.exec(t);
+  const buried = /\bapprove\s+(T\d+)\b/i.exec(t);
+  const id = ((lead && lead[1]) || (buried && buried[1]) || '').toUpperCase();
+  const task = id && state.tasks[id];
+  if (!task || task.status !== 'planned' || task.dismissed) return null;
+  const changes = (lead ? lead[2] : t)
+    .replace(/[,.;]?\s*(?:and\s+)?(?:then\s+)?(?:i(?:'ll| will)?\s+)?(?:will\s+)?approve\s+T\d+\b\.?/gi, '')
+    .replace(/\s+/g, ' ').trim();
+  if (changes.split(' ').filter(Boolean).length < 2 || APPROVE_RE.test(changes)) return null;
+  return { task, changes, approveAfter: !!buried };
+}
+async function revise({ task, changes, approveAfter }, author, cfg, reply, ctx = {}) {
+  task.status = 'superseded'; task.revisedWith = changes.slice(0, 2000); save();
+  const word = NAME_OF[task.repo] || task.repo;
+  await reply(`Revising **${task.id}** (${word}) with your answers. A new plan comes back here${approveAfter ? '; send `go` when it looks right' : ''}. Nothing is built until you approve it.`);
+  const keep = task.ownChoice && ['claude', 'codex'].includes(task.agent) ? ` (using ${task.agent})` : '';
+  const base = String(task.request || '').split(/\. Revise the earlier plan/)[0]; // a second revision doesn't nest the first
+  return handle(`plan ${word} ${base}${keep}. Revise the earlier plan (${task.id}) with the owner's answers and changes: ${changes}\nEarlier plan:\n${task.plan}`, author, cfg, reply, ctx);
+}
 
 function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
   return Object.values(state.tasks).filter(t => t.channel === channel && !t.dismissed && !t.queued && statuses.includes(t.status) && Date.now() - Date.parse(t.created) < maxAgeMs)
@@ -1741,5 +1767,5 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
-module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
