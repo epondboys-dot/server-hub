@@ -149,6 +149,9 @@ async function paPcReadings(cfg, t, workerOp) {
   if ('desktopUser' in j) r.push(j.desktopUser
     ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
     : { key: 'pa.desktop', label: 'Signed in', value: 'NO: sitting at the sign-in screen, so Codex can\'t read files. Send `restart pa pc` (autologin signs back in)', level: WARN });
+  if ('codexRunner' in j) r.push(j.codexRunner
+    ? { key: 'pa.codexRunner', label: 'Codex runner', value: 'ready (Codex reads files in the desktop session)', level: OK }
+    : { key: 'pa.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });
   if (j.rebootPending) r.push({ key: 'pa.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
   if (j.uptimeHours != null) r.push({ key: 'pa.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return { name: 'PA PC', online: true, readings: r };

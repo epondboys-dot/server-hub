@@ -103,8 +103,10 @@ switch ($action) {
           $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`""
           $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
           $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Queue -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-          Register-ScheduledTask -TaskName 'JarvisCodexRunner' -Action $act -Principal $pr -Settings $set -Description 'Runs Jarvis Codex jobs in the logged-in desktop session (Codex sandbox needs it).' | Out-Null
-          Note 'codex runner task registered'
+          # -ErrorAction Stop: over SSH Windows refuses this, and without it the refusal was silent (Dec 2: "registered"
+          # was logged at every update while the task never existed, so Codex kept running blind in the SSH session).
+          Register-ScheduledTask -TaskName 'JarvisCodexRunner' -Action $act -Principal $pr -Settings $set -Description 'Runs Jarvis Codex jobs in the logged-in desktop session (Codex sandbox needs it).' -ErrorAction Stop | Out-Null
+          if (Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue) { Note 'codex runner task registered' } else { Note 'codex runner task: Windows did not keep it; register it from the desktop session' }
         } catch { Note "codex runner task: $($_.Exception.Message)" }
       }
     }
@@ -141,6 +143,7 @@ switch ($action) {
     try { $h.cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average } catch {}
     # Who is signed in at the desktop: Codex jobs run there (codex-runner.ps1). Empty = sitting at the sign-in screen.
     try { $h.desktopUser = "$((Get-CimInstance Win32_ComputerSystem).UserName)" } catch {}
+    $h.codexRunner = [bool](Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue)
     $h.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }
