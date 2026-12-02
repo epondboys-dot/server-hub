@@ -214,6 +214,9 @@ async function learn({ cards = true, log = console.log } = {}) {
 }
 
 async function refreshIndex(d, cards, log, progress) {
+  // Training examples for the local model (owner, Dec 2). Separate file; a failure here never stops learning.
+  try { const tr = require('./training').collect(); log(`training examples: ${tr.total} (${tr.good} approved or merged)`); }
+  catch (e) { log(`training examples not updated: ${e.message}`); }
   const now = new Date().toISOString(), seen = new Set();
   const repos = fs.existsSync(PROJECTS) ? fs.readdirSync(PROJECTS).filter(n => fs.existsSync(path.join(PROJECTS, n, '.git'))) : [];
   const taskState = readTaskState();

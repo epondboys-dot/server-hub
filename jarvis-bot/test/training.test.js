@@ -1,0 +1,42 @@
+'use strict';
+// Owner, Dec 2: step 1 toward a local model as capable as the paid agents: save what they do, with the owner's verdict.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+
+test('training examples record agent work with the owner verdict, mask secrets and survive task removal', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-training-'));
+  process.env.HOME = home; process.env.TRAINING_DIR = path.join(home, 'hub', 'training');
+  try {
+    delete require.cache[require.resolve('../training')];
+    const tr = require('../training');
+    fs.mkdirSync(path.join(home, 'hub', 'tasks'), { recursive: true });
+    const put = tasks => fs.writeFileSync(path.join(home, 'hub', 'tasks', 'tasks.json'), JSON.stringify({ tasks }));
+    tr.savePrompt('T60', 'plan', 'Plan the goalie fix. token=abcdefghijklmnop1234');
+    tr.savePrompt('T60', 'do', 'Carry out the plan.');
+    tr.saveDiff('T60', 'diff --git a/Goalie.cpp b/Goalie.cpp\n+clear();');
+    put({
+      T60: { id: 'T60', repo: 'lax-sixes', status: 'done', agent: 'codex', doneBy: 'codex', approved: 'x', plan: 'In short: tune the clear', summary: 'Changed: clear timing', files: ['Goalie.cpp'], merged: true },
+      T61: { id: 'T61', repo: 'retro-game-platform', status: 'discarded', agent: 'claude', plan: 'In short: a bad plan' },
+      T62: { id: 'T62', repo: 'server-hub', kind: 'look', status: 'answered', agent: 'claude', localTried: true, plan: 'The queue works like this' },
+    });
+    fs.writeFileSync(path.join(home, 'hub', 'phrases.json'), JSON.stringify([{ text: 'whats up with sixes', route: { intent: 'look', project: 'lax-sixes' } }]));
+    let s = tr.collect();
+    assert.equal(s.total, 5);
+    assert.deepEqual(s.byVerdict, { approved: 1, merged: 1, rejected: 1, answered: 1, 'owner taught': 1 });
+    assert.equal(s.withDiff, 1);
+    const file = path.join(home, 'hub', 'training', 'examples.jsonl');
+    const raw = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(raw, /abcdefghijklmnop1234/);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    const ex = raw.trim().split('\n').map(l => JSON.parse(l));
+    const build = ex.find(e => e.meta.key === 'T60:do');
+    assert.match(build.messages[2].content, /Changed: clear timing[\s\S]*```diff[\s\S]*\+clear\(\);/);
+    assert.equal(ex.find(e => e.meta.key === 'T62:look').meta.localTried, true);
+    // The task list loses T61; its example stays. T60's verdict can still change.
+    put({ T60: { id: 'T60', repo: 'lax-sixes', status: 'done', doneBy: 'codex', approved: 'x', plan: 'In short: tune the clear', summary: 'Changed: clear timing', dismissed: true } });
+    s = tr.collect();
+    assert.equal(s.total, 5);
+    assert.equal(s.byVerdict.rejected, 2); // T61 kept, T60's build now dismissed
+  } finally { fs.rmSync(home, { recursive: true, force: true }); delete process.env.TRAINING_DIR; }
+});

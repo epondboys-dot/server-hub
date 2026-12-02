@@ -1,0 +1,106 @@
+'use strict';
+// Training examples for Jarvis's local model (owner, Dec 2: the local model's goal is to become as capable as the paid
+// agents; step 1 is collecting what they do now, with the owner's verdicts, so it can be fine-tuned later).
+// Each example is a chat-format record (system / user / assistant), ready for MLX or Ollama fine-tuning, plus `meta`
+// with the owner's verdict. Kept on this Mac only (~/hub/training, mode 600). Secrets are masked. Nothing is uploaded.
+//   examples.jsonl  one example per task step (plan, look, build) and per phrase the owner taught or corrected
+//   prompts/<id>-<kind>.txt, diffs/<id>.patch   raw material saved by tasks.js when the agent ran
+// The file is merged, not rebuilt: an example whose task is gone keeps its last verdict.
+const fs = require('fs'), path = require('path'), os = require('os');
+
+const HOME = os.homedir();
+const DIR = process.env.TRAINING_DIR || path.join(HOME, 'hub', 'training');
+const FILE = path.join(DIR, 'examples.jsonl');
+const TASKS_FILE = path.join(HOME, 'hub', 'tasks', 'tasks.json');
+const PHRASES_FILE = path.join(HOME, 'hub', 'phrases.json');
+const MAX_PROMPT = 24000, MAX_OUT = 24000, MAX_DIFF = 120000;
+const SYSTEM = {
+  plan: "You are Jarvis's coding agent. Read the project and write a read-only plan for the owner's request.",
+  look: "You are Jarvis's coding agent. Answer the owner's question about the project from its files.",
+  do: "You are Jarvis's coding agent. Carry out the approved plan in the project, then summarise what changed and show the diff.",
+  route: "You are Jarvis's router. Turn the owner's message into a JSON route: intent, action, project.",
+};
+
+const mask = s => String(s || '')
+  .replace(/\b(sk|pk|rk|ghp|gho|github_pat|xox[abp]|AIza)[-_A-Za-z0-9]{16,}/g, '[masked]')
+  .replace(/\b(AK|PK)[A-Z0-9]{16,}\b/g, '[masked]')
+  .replace(/\b[MN][A-Za-z\d]{23,}\.[\w-]{6}\.[\w-]{27,}\b/g, '[masked]')
+  .replace(/\b(eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})\b/g, '[masked]')
+  .replace(/((?:api[_-]?key|token|secret|password)\s*[=:]\s*)\S{8,}/gi, '$1[masked]');
+
+function ensureDirs() { for (const d of [DIR, path.join(DIR, 'prompts'), path.join(DIR, 'diffs')]) fs.mkdirSync(d, { recursive: true, mode: 0o700 }); }
+function writePrivate(file, text) { ensureDirs(); fs.writeFileSync(file + '.tmp', text, { mode: 0o600 }); fs.renameSync(file + '.tmp', file); }
+
+// Called by tasks.js when an agent runs / a build finishes. Never throws: training material must not break a task.
+function savePrompt(id, kind, prompt) { try { writePrivate(path.join(DIR, 'prompts', `${id}-${kind}.txt`), mask(prompt).slice(0, MAX_PROMPT)); } catch {} }
+function saveDiff(id, diff) { try { if (diff && diff.trim()) writePrivate(path.join(DIR, 'diffs', `${id}.patch`), mask(diff).slice(0, MAX_DIFF)); } catch {} }
+const readOr = (f, d = null) => { try { return fs.readFileSync(f, 'utf8'); } catch { return d; } };
+
+function planVerdict(t) {
+  if (t.kind === 'look' || t.status === 'answered') return 'answered';
+  if (t.approved || ['working', 'done'].includes(t.status) || t.doneBy) return 'approved';
+  if (t.status === 'superseded') return 'replaced';
+  if (t.status === 'discarded' || t.dismissed) return 'rejected';
+  if (t.status === 'failed') return 'failed';
+  return 'pending';
+}
+function buildVerdict(t) {
+  if (t.merged || t.mergedOutside) return 'merged';
+  if (t.empty) return 'changed nothing';
+  if (t.status === 'discarded' || t.dismissed) return 'rejected';
+  if (t.status === 'failed') return 'failed';
+  if (t.pushed) return 'pushed';
+  return 'pending';
+}
+
+function fromTask(t) {
+  const out = [], base = { repo: t.repo, machine: t.machine || 'jarvis', tier: t.tier || null, model: t.model || null,
+    ownChoice: !!t.ownChoice, switches: t.switches || [], created: t.created || null };
+  if (t.plan) {
+    const kind = t.kind === 'look' || t.status === 'answered' ? 'look' : 'plan';
+    const user = readOr(path.join(DIR, 'prompts', `${t.id}-plan.txt`)) || `Project: ${t.repo}\nRequest: ${t.request || ''}`;
+    out.push({ key: `${t.id}:${kind}`, kind, user, assistant: t.plan, meta: { ...base, task: t.id, agent: t.agent,
+      verdict: planVerdict(t), localTried: !!t.localTried } });
+  }
+  if (t.summary || t.doneBy) {
+    const diff = readOr(path.join(DIR, 'diffs', `${t.id}.patch`), '');
+    const user = readOr(path.join(DIR, 'prompts', `${t.id}-do.txt`)) || `Project: ${t.repo}\nRequest: ${t.request || ''}\nApproved plan:\n${t.plan || ''}`;
+    out.push({ key: `${t.id}:do`, kind: 'do', user, assistant: `${t.summary || ''}${diff ? `\n\n\`\`\`diff\n${diff}\n\`\`\`` : ''}`,
+      meta: { ...base, task: t.id, agent: t.doneBy || t.agent, verdict: buildVerdict(t), files: t.files || [], hasDiff: !!diff } });
+  }
+  return out;
+}
+
+function collect() {
+  let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
+  const old = new Map();
+  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); old.set(e.meta.key, e); } catch {} }
+  const fresh = [];
+  for (const t of Object.values(state.tasks || {})) fresh.push(...fromTask(t));
+  let phrases = []; try { phrases = JSON.parse(readOr(PHRASES_FILE, '[]')); } catch {}
+  for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route)
+    fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
+      assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
+      meta: { verdict: 'owner taught' } });
+  const now = new Date().toISOString();
+  for (const e of fresh) {
+    if (!String(e.assistant || '').trim()) continue;
+    const prev = old.get(e.key);
+    old.set(e.key, { messages: [{ role: 'system', content: SYSTEM[e.kind] }, { role: 'user', content: mask(e.user).slice(0, MAX_PROMPT) },
+      { role: 'assistant', content: mask(e.assistant).slice(0, MAX_OUT + MAX_DIFF) }],
+      meta: { key: e.key, kind: e.kind, ...e.meta,
+        firstSeen: prev ? prev.meta.firstSeen : now, updated: now } });
+  }
+  writePrivate(FILE, [...old.values()].map(e => JSON.stringify(e)).join('\n') + (old.size ? '\n' : ''));
+  return summary([...old.values()]);
+}
+
+function summary(list) {
+  if (!list) { list = []; for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { list.push(JSON.parse(l)); } catch {} } }
+  const by = (f) => list.reduce((a, e) => { const k = f(e); a[k] = (a[k] || 0) + 1; return a; }, {});
+  return { total: list.length, byKind: by(e => e.meta.kind), byVerdict: by(e => e.meta.verdict), byAgent: by(e => e.meta.agent || 'owner'),
+    good: list.filter(e => /^(approved|merged|answered|owner taught)$/.test(e.meta.verdict)).length,
+    withDiff: list.filter(e => e.meta.hasDiff).length, file: FILE };
+}
+
+module.exports = { collect, summary, savePrompt, saveDiff, mask, DIR };

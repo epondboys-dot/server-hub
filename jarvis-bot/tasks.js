@@ -17,6 +17,7 @@ const { randomBytes } = require('node:crypto');
 const localAgent = require('./local-agent');
 const researchCheck = require('./research-check');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
+let training = null; try { training = require('./training'); } catch {}
 
 const HOME = os.homedir();
 const PROJECTS_DIR = path.join(HOME, 'projects');
@@ -636,6 +637,7 @@ const USAGE = [
   '- `local agent results hub queue`: see its seven-day record. `local agent use hub queue` selects it for routine local questions. `local agent reset hub` restores the general researcher.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
+  '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
@@ -732,6 +734,17 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'local' && /^(on|off)$/i.test(String(rest[0] || ''))) {
     state.localQuestions = /on/i.test(rest[0]); save();
     return reply(state.localQuestions ? 'Questions about projects go to my local agent first (it hands over to Claude Code when unsure).' : 'Questions go straight to Claude Code / Codex; my local agent is off.');
+  }
+  if (v === 'training') {
+    if (!training) return reply('Jarvis could not load its training module.');
+    let sm; try { sm = training.collect(); } catch (e) { return reply(`Couldn't read the training examples: ${plainError(e)}.`); }
+    if (!sm.total) return reply('No training examples yet. Every plan, answer and build the agents do from now on is saved (with what you did with it) for training my local model later.');
+    const fmt = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ');
+    return reply(['**Training examples for my local model**',
+      `- ${sm.total} saved, ${sm.good} of them approved, merged, answered or taught by you`,
+      `- By type: ${fmt(sm.byKind)}`, `- By what you did: ${fmt(sm.byVerdict)}`, `- By agent: ${fmt(sm.byAgent)}`,
+      `- Builds with their code changes: ${sm.withDiff}`,
+      'Kept only on Jarvis (~/hub/training), secrets masked. Step 2 (practice runs against the paid agents) starts once there are a few weeks of these.'].join('\n'));
   }
   if (v === 'playbook') {
     const pb = knowledge && knowledge.playbook ? knowledge.playbook() : null;
@@ -926,10 +939,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
             agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
             return reply(`**${id}** (${proj.repo}, ${profile ? localLabel : "Jarvis's local agent"}, ${r.rounds} step${r.rounds === 1 ? '' : 's'})\n${t.plan}${ratingHint}\n\nNot sure about this answer? Say \`look ${NAME_OF[proj.repo] || proj.repo} --claude ${short(request, 60)}\` for a second opinion.`);
           }
+          t.localTried = true; save(); // a teaching example: where the local model wasn't sure and a paid agent answered
           await reply(`My local agent wasn't sure (${r.rounds} step${r.rounds === 1 ? '' : 's'}); asking ${NAMES[order[0]]}.`);
         }
         if (t.status === 'superseded') return;
       }
+      if (training) training.savePrompt(id, 'plan', prompt);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
@@ -1021,6 +1036,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `Original request: ${t.request}`, `Approved plan:\n${t.plan}`].filter(Boolean).join('\n');
       try {
         const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
+        if (training) training.savePrompt(t.id, 'do', prompt);
         const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, HOME, prompt, true, 45 * 60 * 1000, t.id, reply, machine);
         t.doneBy = res.agent; t.summary = res.out; t.status = 'done'; t.finished = new Date().toISOString(); save();
         return reply([`**${t.id} done** on the ${machine.name} (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, '',
@@ -1051,6 +1067,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `Approved plan:\n${t.plan}`,
       ].filter(Boolean).join('\n');
       const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
+      if (training) training.savePrompt(t.id, 'do', prompt);
       const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, wt, prompt, true, 45 * 60 * 1000, t.id, reply);
       t.doneBy = res.agent; t.summary = res.out;
       if (git(wt, ['status', '--porcelain'])) {
@@ -1060,6 +1077,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
       const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
       t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
+      if (training) { try { training.saveDiff(t.id, git(wt, ['diff', `${t.base}..HEAD`])); } catch {} } // kept for training even if the branch is discarded
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
       // to review and merge. Only refs/heads/jarvis/T<n> is ever pushed, never main (main is the live app).
@@ -1724,4 +1742,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
