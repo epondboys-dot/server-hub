@@ -903,8 +903,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         }
         if (t.status === 'superseded') return;
       }
-      // 20 minutes (Dec 2: a bare "plan retro" read every doc and hit the old 10-minute limit, T48).
-      const res = await runAuto(order, cfg, proj.dir, prompt, false, 20 * 60 * 1000, id, reply, machine);
+      const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
