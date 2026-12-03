@@ -124,7 +124,7 @@ function busyLabel() { return busy() ? `${busy()}${queue.length ? ` (+${queue.le
 async function exclusive(label, reply, fn) {
   if (busy()) {
     queue.push({ label, reply, fn });
-    return reply(`Queued (#${queue.length}) behind ${busy()}. I'll start it by myself when that finishes.`);
+    return reply(`Queued (#${queue.length}) behind ${busy()}. I'll start it by myself when that finishes (\`clear queue\` drops waiting jobs).`);
   }
   active = label;
   try { return await fn(); } finally {
@@ -515,6 +515,10 @@ function pickOrder(preferred) {
   return order.sort((a, b) => (restingUntil(a) > Date.now()) - (restingUntil(b) > Date.now()));
 }
 const NAMES = { claude: 'Claude Code', codex: 'Codex', local: "Jarvis's local agent" };
+// Owner, Dec 3 (T52): `cancel` killed Codex, the exit looked like "model not accepted", Jarvis retried on the default
+// model, then re-planned in another project (T53). A cancelled task gets no retries, no other agent and no re-plan.
+const cancelled = id => !!(state.tasks[id] && state.tasks[id].cancelRequested);
+const CANCELLED = id => Object.assign(new Error(`${id} was cancelled by the owner.`), { cancelled: true });
 async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remote) {
   let lastError;
   for (const agent of order) {
@@ -526,6 +530,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
       if (named) m = { ...m, model: named };
       try { r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier, named) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m); }
       catch (e) {
+        if (cancelled(id)) throw CANCELLED(id);
         if (named && !LIMIT_RE.test(e.message)) {
           // The model the owner named wasn't accepted (or an old worker refused the extra word): once more on the default.
           if (note) await note(`${NAMES[agent]} didn't accept the model "${named}" (${plainError(e).slice(0, 120)}); running it on its default model instead.`);
@@ -547,6 +552,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
       if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer${remote ? ' (details: G:\\AI-Projects\\_jarvis-work\\worker.log on the PA PC)' : ''}`);
       return { agent, out };
     } catch (e) {
+      if (cancelled(id) || e.cancelled) throw CANCELLED(id);
       lastError = e;
       const next = order[order.indexOf(agent) + 1];
       // Kept on the task so Jarvis's local model learns which agent struggles with what (owner, Dec 2).
@@ -671,6 +677,7 @@ function handle(...args) { return (testHooks.handle || handleCommand)(...args); 
 async function handleCommand(text, author, cfg, reply, ctx = {}) {
   const [verb, ...rest] = text.trim().split(/\s+/);
   let v = verb.toLowerCase();
+  if ((v === 'stop' || v === 'abort') && /^T\d+$/i.test(rest[0] || '')) v = 'cancel'; // owner, Dec 3: "stop t53"
 
   if (v === 'work' && (rest[0] || '').toLowerCase() === 'on') {
     const request = rest.slice(1).join(' ').trim();
@@ -1022,7 +1029,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (training) training.savePrompt(id, 'plan', prompt);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
-      if (t.status === 'superseded') { save(); return; } // dropped meanwhile ("no, I meant ...")
+      if (t.status === 'superseded') { save(); return; }
+      if (t.cancelRequested) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${id}** stopped. Nothing else was started.`); } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
       const wrong = /^\s*WRONG PROJECT:\s*([\w-]+)\s*[-–:]?\s*(.*)$/im.exec(res.out || '');
       const other = wrong ? resolveProject(wrong[1].toLowerCase()) : null;
@@ -1038,6 +1046,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTo carry it out say \`go\` (or \`approve ${id}\`). To change it or answer its questions, reply \`${id}: <your answers>\` and I'll bring back a revised plan. Nothing changes until you approve.`);
     } catch (e) {
       if (t.status === 'superseded') return; // stopped because the owner corrected the project
+      if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
       return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
@@ -1053,7 +1062,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.created) lines.push(`Asked ${ago(t.created)} ago${t.approved ? `, approved ${ago(t.approved)} ago` : ''}${t.finished ? `, ended ${ago(t.finished)} ago` : ''}`);
     if (t.error) lines.push(`Stopped because: ${short(t.error, 400)}`);
     const machine = machineFor(t.repo, cfg);
-    if (!machine && ['working', 'failed', 'interrupted', 'done'].includes(t.status)) {
+    if (!machine && ['working', 'failed', 'interrupted', 'cancelled', 'done'].includes(t.status)) {
       const wt = path.join(WORK_DIR, t.id);
       if (fs.existsSync(wt)) {
         try {
@@ -1080,6 +1089,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.status === 'failed' && !t.plan) return reply(`${t.id} failed before it had a plan; ask for it again (for example \`plan ${NAME_OF[t.repo] || t.repo} ${short(t.request, 60)}\`).`);
     // Owner, Dec 2 (T51): a build that finished but changed nothing (blocked writes, a hang) can be run again too.
     const changedNothing = t.status === 'done' && !t.pushed && !t.merged && !t.mergedOutside && (t.empty || /^\s*\**\s*Changed nothing\b/i.test(t.summary || ''));
+    if (t.status === 'cancelled' && t.approved) { t.status = 'failed'; delete t.cancelRequested; save(); } // a stopped build can be run again
     if (changedNothing) { t.status = 'failed'; t.empty = false; t.retriedEmpty = (t.retriedEmpty || 0) + 1; save(); }
     if (!['planned', 'interrupted', 'failed'].includes(t.status)) return reply(`${t.id} is ${t.status}; only a planned, interrupted or failed task, or a finished one that changed nothing, can be run again.`);
     if (t.status === 'interrupted' || t.status === 'failed') { // start the approved work over from a clean copy
@@ -1121,7 +1131,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           t.repo === 'the-crease' ? 'Next: `test crease` to run its tests, `crease status`, or `push crease` once it is committed.'
             : 'Next: `build sixes` to compile it, `commit sixes` to commit it, then `push sixes` (each asks you to confirm).'].join('\n'));
       } catch (e) {
-        t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
+        if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
+      t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
         return reply(`**${t.id}** stopped on the ${machine.name}: ${plainError(e, `the ${machine.name}`)}.\nAny edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.`);
       }
     }
@@ -1185,21 +1196,32 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `Next: \`push ${t.id}\`, then \`merge ${t.id}\` (it shows what changes before you confirm). Or \`discard ${t.id}\` to throw it away.`,
       ].join('\n'));
     } catch (e) {
+      if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
       return reply(`**${t.id}** stopped: ${plainError(e)}.\nThe copy is kept at ~/work/${t.id}; \`discard ${t.id}\` removes it.`);
     }
     });
   }
 
+  // Owner, Dec 3: `clear queue` drops jobs waiting behind the running one ("stop t53" had been queued as a request).
+  if (/^clear\s+(the\s+)?queue$/i.test(text.trim())) {
+    if (!queue.length) return reply('Nothing is waiting.');
+    const gone = queue.splice(0).map(q => q.label);
+    setImmediate(flushIdle);
+    return reply(`Dropped ${gone.length} waiting job${gone.length === 1 ? '' : 's'}: ${gone.join('; ')}.${busy() ? ` ${busy()} keeps running (\`cancel\` it to stop it).` : ''}`);
+  }
   if (v === 'cancel') {
     const id = String(rest[0] || '').toUpperCase();
+    const qi = queue.findIndex(q => q.label === id);
+    if (qi >= 0) { queue.splice(qi, 1); return reply(`Removed ${id} from the queue; it hasn't started.`); }
     if (!running || running.id !== id) {
       const t = state.tasks[id];
-      if (t && ['planned', 'answered', 'done', 'failed', 'interrupted'].includes(t.status)) return reply(`${id} isn't running; it's already ${t.status}. \`discard ${id}\` throws it away${t.status === 'planned' ? ` (nothing was changed; it was only a plan)` : ''}.`);
+      if (t && ['planned', 'answered', 'done', 'failed', 'interrupted', 'cancelled'].includes(t.status)) return reply(`${id} isn't running; it's already ${t.status}. \`discard ${id}\` throws it away${t.status === 'planned' ? ` (nothing was changed; it was only a plan)` : ''}.`);
       return reply(`${id || 'That task'} is not running.`);
     }
+    if (state.tasks[id]) { state.tasks[id].cancelRequested = new Date().toISOString(); save(); }
     running.child.kill('SIGTERM');
-    return reply(`Stopping ${id}.`);
+    return reply(`Stopping ${id}. No retries, no other agent.`);
   }
 
   // `push T26` (owner, Nov 28): send a finished task's branch jarvis/T<n> to GitHub for review. Never main: this code
@@ -1699,7 +1721,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     const where = machineFor(t.repo, cfg);
     if (t.pushed) await reply(`${t.id} is on GitHub as branch \`jarvis/${t.id}\`. If it's not merged yet, close it there and send \`discard ${t.id}\`. If it's merged, say "plan ${NAME_OF[t.repo]}: revert ${t.id}" and I'll plan the revert.`);
     else if (where && t.status === 'done') await reply(`${t.id} changed your ${NAME_OF[t.repo]} working folder on the PA PC. Undoing it restores the folder to its backup from before the task (your other edits made after it would be lost too). To do that, send \`plan ${NAME_OF[t.repo]} restore the working folder to the backup from before ${t.id}\`, or run the undo line from its "done" message at the PA PC.`);
-    else if (['done', 'planned', 'failed', 'interrupted', 'answered'].includes(t.status)) await reply(`Send \`discard ${t.id}\` to throw ${t.id} away (${t.status}; nothing on GitHub or main is affected).`);
+    else if (['done', 'planned', 'failed', 'interrupted', 'cancelled', 'answered'].includes(t.status)) await reply(`Send \`discard ${t.id}\` to throw ${t.id} away (${t.status}; nothing on GitHub or main is affected).`);
     else await reply(`${t.id} is ${t.status}; ${t.status === 'working' || t.status === 'planning' ? `\`cancel ${t.id}\` stops it.` : 'nothing to undo.'}`);
     return;
   }
@@ -1737,7 +1759,7 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   const by = st => finished.filter(t => st.includes(t.status));
   if (by(['done']).length) lines.push(`- Finished: ${by(['done']).map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
   if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
-  if (by(['failed', 'interrupted']).length) lines.push(`- Stopped: ${by(['failed', 'interrupted']).map(name).join(', ')} (\`details T<n>\`)`);
+  if (by(['failed', 'interrupted', 'cancelled']).length) lines.push(`- Stopped: ${by(['failed', 'interrupted', 'cancelled']).map(name).join(', ')} (\`details T<n>\`)`);
   const waiting = all.filter(t => !t.merged && !t.queued && !t.dismissed && !isStale(t) &&
     (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
   if (waiting.length) {
@@ -1774,10 +1796,10 @@ function attention(channel, page) {
   let stale = 0;
   for (const t of Object.values(state.tasks)) {
     if (t.channel !== channel || t.queued || t.merged || t.dismissed) continue;
-    if (isStale(t)) { if (['planned', 'failed', 'interrupted', 'done'].includes(t.status) && !t.empty) stale++; continue; }
+    if (isStale(t)) { if (['planned', 'failed', 'interrupted', 'cancelled', 'done'].includes(t.status) && !t.empty) stale++; continue; }
     let action;
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
-    else if (t.status === 'failed' || t.status === 'interrupted') action = `${t.status} · \`details ${t.id}\``;
+    else if (t.status === 'failed' || t.status === 'interrupted' || t.status === 'cancelled') action = `${t.status} · \`details ${t.id}\``;
     else if (t.status === 'done' && !t.empty) {
       if (t.repo === 'bridges-app') action = `finished · founder review · \`details ${t.id}\``;
       else if (t.pushed) action = `pushed · preview with \`merge ${t.id}\``;
@@ -1882,4 +1904,4 @@ function teachVoice(text,intent,project) {
   training.collect();
 }
 module.exports = { teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
