@@ -25,4 +25,8 @@ test('messages about Jarvis himself route to the hub, even when the router model
   st.focus.c = 'lax-sixes';
   await tasks.converse('for sixes, can jarvis change the goalie clear timing', 'o', cfg, () => Promise.resolve(), { channel: 'c', history: [] }).catch(() => {});
   assert.equal(st.focus.c, 'lax-sixes'); // another project named: left alone
+  await tasks.converse("Jarvis, what's next on the goalie clear?", 'o', cfg, () => Promise.resolve(), { channel: 'c', history: [] }).catch(() => {});
+  assert.equal(st.focus.c, 'lax-sixes'); // addressing him by name is not about Jarvis himself
+  await tasks.converse("Jarvis's health command should show the UPS runtime", 'o', cfg, () => Promise.resolve(), { channel: 'c', history: [] }).catch(() => {});
+  assert.equal(st.focus.c, 'server-hub');
 });

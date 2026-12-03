@@ -156,6 +156,11 @@ async function paPcReadings(cfg, t, workerOp) {
   if ('desktopUser' in j) r.push(j.desktopUser
     ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
     : { key: 'pa.desktop', label: 'Signed in', value: 'NO: sitting at the sign-in screen, so Codex can\'t read files. Send `restart pa pc` (autologin signs back in)', level: WARN });
+  if ('codexVersion' in j) {
+    const v = String(j.codexVersion || ''), ver = (/(\d+\.\d+[\w.-]*)/.exec(v) || [])[1];
+    r.push(ver ? { key: 'pa.codex', label: 'Codex', value: `answering (${ver})`, level: OK }
+      : { key: 'pa.codex', label: 'Codex', value: `${v === 'missing' ? 'NOT FOUND' : v === 'HUNG' ? 'HUNG on startup' : `not starting (${v.slice(0, 80)})`}: Sixes and Crease plans will fail. Fix on the PA PC desktop: \`npm install -g @openai/codex\``, level: BAD });
+  }
   if ('codexRunner' in j) r.push(j.codexRunner
     ? { key: 'pa.codexRunner', label: 'Codex runner', value: 'ready (Codex reads files in the desktop session)', level: OK }
     : { key: 'pa.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });

@@ -643,16 +643,18 @@ const USAGE = [
   '- `local agent results hub queue`: see its seven-day record. `local agent use hub queue` selects it for routine local questions. `local agent reset hub` restores the general researcher.',
   '- `plan <project> <what you want>`: read-only; replies with a plan and a task id. Jarvis picks Claude Code or Codex itself (switches when one hits its limit); add `--claude` or `--codex` to choose',
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
+  '- `T49: <your answers>`: answer or change a waiting plan; I bring back a revised plan to approve',
+  '- `retry <id>`: run a failed, interrupted or stopped task again (also a build that changed nothing)',
   '- `bakeoff fast|agent [tags...]`: compare installed models on held-out examples. Agent plans use the paid Claude judge.',
   '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
-  '- `tasks`: recent tasks · `cancel <id>`: stop a running task · `discard <id>`: delete its copy and branch',
+  '- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
   '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
-  '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `push crease` (asks you to confirm)',
+  '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `commit crease` · `push crease` (asks you to confirm)',
 ].join('\n');
 
 // "work on <plain words>": find the project (a project word in the text first, else the local model picks from the
@@ -1681,11 +1683,13 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const known = loadPhrases().find(p => norm(p.text) === norm(t0));
 
   // Cheap pre-check: is a project word in the message? Then it can set the focus even for chat.
-  const words = t0.toLowerCase().match(/[a-z0-9-]+/g) || [];
+  // Addressing him by name ("Jarvis, what's next on the goalie clear?") is not a project word (Dec 3 sweep).
+  const tAddr = t0.replace(/^\s*(?:(?:hey|ok|okay|yo|hi)\s+)?jarvis\b[\s,:!.\-]*/i, '');
+  const words = tAddr.toLowerCase().match(/[a-z0-9-]+/g) || [];
   // Owner, Dec 3: "For the health command, can we change the temperatures to Fahrenheit" went to Sixes (the last
   // project). Talk about Jarvis himself (his commands, health, kill switch, posts, his own code) is the hub project,
   // unless another project is named.
-  const aboutJarvis = /\b(jarvis|health (command|check|report|readings?|alerts?)|kill switch|morning (post|briefing)|daily digest|(your|jarvis'?s?) (own )?(commands?|code|replies|messages|settings))\b/i.test(t0);
+  const aboutJarvis = /\b(jarvis'?s?\b(?! *[,:!])|health (command|check|report|readings?|alerts?)|kill switch|morning (post|briefing)|daily digest|(your|jarvis'?s?) (own )?(commands?|code|replies|messages|settings))\b/i.test(tAddr);
   const named = words.map(w => PROJECTS[w]).find(Boolean) || (aboutJarvis ? 'server-hub' : undefined);
   const focus = named || state.focus[channel] || null;
   const lastPlan = latestTask(channel, ['planned'], 2 * 3600 * 1000);

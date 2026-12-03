@@ -152,6 +152,13 @@ switch ($action) {
     # Who is signed in at the desktop: Codex jobs run there (codex-runner.ps1). Empty = sitting at the sign-in screen.
     try { $h.desktopUser = "$((Get-CimInstance Win32_ComputerSystem).UserName)" } catch {}
     $h.codexRunner = [bool](Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue)
+    # Dec 3: Codex is the main agent for Sixes and Crease; check it starts at all (Jarvis's own copies hung Dec 1-2).
+    $cx = Join-Path $env:APPDATA 'npm\codex.cmd'
+    if (Test-Path -LiteralPath $cx) {
+      $cj = Start-Job -ScriptBlock { param($p) (& $p --version 2>&1 | Select-Object -First 1) } -ArgumentList $cx
+      if (Wait-Job $cj -Timeout 20) { $h.codexVersion = "$(Receive-Job $cj)".Trim() } else { $h.codexVersion = 'HUNG'; Stop-Job $cj }
+      Remove-Job $cj -Force
+    } else { $h.codexVersion = 'missing' }
     $h.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }
