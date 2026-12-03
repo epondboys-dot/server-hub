@@ -42,7 +42,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|changes|commit) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|poweroff|changes|commit) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -120,6 +120,14 @@ switch ($action) {
     if (Get-Command claude -ErrorAction SilentlyContinue) { $o = & claude update 2>&1; $msgs += "Claude Code: $((($o | Select-Object -Last 1) -as [string]).Trim())" }
     if (Get-Command codex.cmd -ErrorAction SilentlyContinue) { $o = & npm.cmd install -g --silent '@openai/codex@latest' 2>&1; $msgs += "Codex: $((& codex.cmd --version 2>&1 | Select-Object -Last 1))" }
     Write-Output ("PA PC tools: " + ($msgs -join '; ')); exit 0
+  }
+  'poweroff' {
+    # Owner-confirmed kill switch from Jarvis (Dec 3): the whole hub switches off. Someone presses the power button to
+    # bring the PA PC back. 30 seconds' notice; `shutdown /a` at the PC cancels it.
+    Note 'poweroff requested by Jarvis (kill switch)'
+    & shutdown.exe /s /t 30 /c 'Jarvis kill switch: the owner confirmed a full hub shutdown.' 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Windows refused the shutdown (code $LASTEXITCODE)." }
+    Write-Output 'PA PC shutting down in 30 seconds.'; exit 0
   }
   'reboot' {
     # Owner-confirmed restart from Jarvis (Dec 1): gets the PA PC back to a signed-in desktop when it is stuck at the

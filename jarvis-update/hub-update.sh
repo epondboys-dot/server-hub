@@ -62,6 +62,14 @@ modes=""
 if [ -d "$Q" ]; then
   for f in "$Q"/*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; modes="$modes $(head -c 60 "$f" | tr -c 'a-z\n' ' ')"; rm -f "$f"; done
 fi
+# Kill switch (owner confirmed in Discord, Dec 3): the bot has already switched off tradingserver and the PA PC; Jarvis
+# goes last (the bot posts its final message before asking). Nothing else in the queue runs. Someone presses the power button to bring Jarvis back.
+if [[ " $modes " == *" poweroff "* ]]; then
+  # Immediately and in the foreground: launchd ends a job's leftover background processes when it exits.
+  echo "kill switch: shutting Jarvis down now"
+  /sbin/shutdown -h now "Jarvis kill switch: the owner confirmed a full hub shutdown."
+  exit 0
+fi
 if [ -z "${modes// /}" ]; then
   # Nightly fallback: only act if the bot is not running (otherwise the bot schedules updates itself).
   [ -n "$(bot_running)" ] && { echo "bot running; nothing queued"; exit 0; }

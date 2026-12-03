@@ -5,6 +5,8 @@
 #   health   read-only machine readings (temperature, disk, memory, load)
 #   pause    paper entries off          resume   paper entries on
 #   stop     full Stop (keeps running)  start    start the desk service   restart  restart the desk service
+#   poweroff kill switch (Dec 3): stop the desk service cleanly, then switch tradingserver off. Needs the one-time
+#            sudo rule from setup-desk-remote.sh (only `systemctl poweroff`, nothing else).
 # Never: clear hard-off, reset, change limits or keys, real money. Hard-off blocks start/restart.
 # Every request is logged to ~/trading-desk-runtime/jarvis-commands.log.
 set -u
@@ -28,6 +30,11 @@ case "$REQ" in
     if hardoff; then log "refused: hard-off latched"; echo "REFUSED: hard-off is latched. Only the owner clears it, at tradingserver."; exit 3; fi
     systemctl --user "$REQ" trading-desk.service; rc=$?
     sleep 12; desk summary; log "$REQ exit $rc"; exit $rc ;;
+  poweroff)
+    log "kill switch: stopping the desk service, then powering off"
+    systemctl --user stop trading-desk.service 2>/dev/null; sleep 3
+    if sudo -n /usr/bin/systemctl poweroff 2>/dev/null; then echo "tradingserver: desk stopped, powering off now."; exit 0; fi
+    echo "tradingserver: desk stopped, but it can't power itself off yet (the one-time sudo rule is missing: rerun setup-desk-remote.sh)."; exit 5 ;;
   health)  # read-only machine readings (Nov 29): temperatures, disk, memory, load, uptime, desk service state
     t=$(for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do [ -r "$z" ] && cat "$z"; done 2>/dev/null | sort -n | tail -1)
     d=$(df -Pk / | awk 'NR==2{print $4, $2}'); m=$(awk '/MemAvailable/{a=$2}/MemTotal/{t=$2}END{print a, t}' /proc/meminfo)

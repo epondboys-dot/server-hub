@@ -643,6 +643,7 @@ const USAGE = [
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
   '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
+  '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `push crease` (asks you to confirm)',
 ].join('\n');
@@ -684,6 +685,43 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // checkpoint and status run straight away; build and push ask the owner to confirm (Unreal builds are approved
   // one at a time, Nov 23). The worker never force-pushes, so a push refuses if GitHub has newer work.
   // Crease added Nov 27: `test crease` (= build) runs its tests straight away; push still asks to confirm.
+  // Kill switch (owner, Dec 3): switch the whole hub off. `kill switch` explains and waits; `confirm kill switch`
+  // within 2 minutes (same owner) stops agent work, powers off tradingserver (desk stopped cleanly first) and the PA PC,
+  // posts a final message, then asks the root updater to power Jarvis off last. Coming back needs someone at the
+  // machines: power buttons on Jarvis, the PA PC and tradingserver.
+  if (/^kill\s+switch$/i.test(text.trim())) {
+    pendingConfirm.set(author, { action: 'killswitch', at: Date.now() });
+    return reply(['**Kill switch: switch the whole hub OFF?**',
+      '1. Stops any agent work in progress.',
+      '2. tradingserver: stops the desk cleanly, then powers off (paper only; nothing is traded).',
+      '3. PA PC: shuts down in 30 seconds.',
+      '4. Jarvis: shuts down last. Discord control ends here.',
+      'Nothing comes back on by itself: someone has to press the power buttons on Jarvis, the PA PC and tradingserver.',
+      'Type `confirm kill switch` within 2 minutes.'].join('\n'));
+  }
+  if (/^confirm\s+kill\s+switch$/i.test(text.trim())) {
+    const pend = pendingConfirm.get(author);
+    if (!pend || pend.action !== 'killswitch' || Date.now() - pend.at > 2 * 60000) return reply('Nothing to confirm. Type `kill switch` first.');
+    pendingConfirm.delete(author);
+    const done = [];
+    if (running) { try { running.child.kill('SIGTERM'); done.push(`Stopped ${running.id}.`); } catch {} }
+    const deskOff = () => new Promise(resolve => require('child_process').execFile('/usr/bin/ssh',
+      ['-i', path.join(HOME, '.ssh', 'jarvis_desk_ed25519'), '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10',
+        `epondboys@${cfg.DESK_SSH_HOST || '100.111.197.47'}`, 'poweroff'], { timeout: 60000 },
+      (e, out, err) => resolve(String(out || '').trim() || (e ? `tradingserver: couldn't reach it (${String(err || e.message).trim().slice(0, 120)}).` : 'tradingserver: powering off.'))));
+    const paOff = async () => {
+      try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machineFor('lax-sixes', cfg), 'poweroff T0 lax-sixes -'), 60000, 'pa-poweroff', 'the PA PC worker', ''); }
+      catch (e) { return `PA PC: ${plainError(e, 'the PA PC')}`; }
+    };
+    const [d, pa] = await Promise.all([deskOff(), paOff()]);
+    done.push(d, pa);
+    await reply(['**Kill switch confirmed.**', ...done.map(x => `- ${String(x).split('\n')[0]}`), '- Jarvis: shutting down now. Bring the hub back with the power buttons.'].join('\n'));
+    try {
+      const q = path.join(HOME, 'hub', 'update', 'queue'); fs.mkdirSync(q, { recursive: true });
+      fs.writeFileSync(path.join(q, `poweroff-${Date.now()}`), 'poweroff\n');
+    } catch (e) { return reply(`Jarvis couldn't ask for its own shutdown (${e.message}). From Termius: \`sudo shutdown -h now\`.`); }
+    return;
+  }
   // `restart pa pc` (Dec 1): when the PA PC is stuck at the sign-in screen, a restart lets autologin sign back in.
   // Confirmed like build/push, and queued so it never interrupts an agent job or build on the PA PC.
   if (/^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(text.trim())) {
@@ -1785,4 +1823,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
