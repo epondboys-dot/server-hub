@@ -193,6 +193,7 @@ function requestUpdate(modes) {
   queueUpdate(UPD_DIR, modes);
 }
 function updateWhenIdle(modes, target, why) {
+  tasks.stopBakeoff();
   const label = tasks.busyLabel();
   if (label && target) send(target, `${why} I'll start it when ${label} finishes, so nothing gets cut off.`).catch(() => {});
   tasks.whenIdle(() => {
@@ -428,7 +429,7 @@ async function onText(msg, text) {
     // Replies from agent work are also remembered as conversation, so follow-ups ("change step 2", "go") make sense.
     const h = history.get(msg.channelId) || []; history.set(msg.channelId, h);
     const remember = (role, content) => { h.push({ role, content: String(content).slice(0, 1500) }); while (h.length > 20) h.shift(); saveHistory(); };
-    const ctx = { channel: msg.channelId, history: h.slice(), actions: actionsFor(msg),
+    const ctx = { ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: h.slice(), actions: actionsFor(msg),
       // agents on the trading project get a live desk snapshot, so they answer from the desk, not old documents
       liveFor: async repo => repo === 'ai-daytrading-bot' ? (await desk.liveReport(cfg)).text : null };
     const reply = t => { remember('assistant', t); return send(msg.channel, t); };
@@ -475,6 +476,7 @@ setInterval(async () => {
     lastBackup = day;
     tasks.nightlySixesCheckpoint(cfg).then(r => { console.log(`${new Date().toISOString()} sixes nightly: ${r}`); if (r && /skipped/i.test(r) && client.isReady()) homeChannel().then(ch => send(ch, r)).catch(() => {}); });
   }
+  if (client.isReady()) tasks.practiceWhenIdle(cfg).catch(() => console.error('Local practice unavailable.'));
   announceResult().catch(e => console.error('announce:', e.message));
   if (hm === (cfg.UPDATE_TIME || '03:15') && lastUpdateDay !== day && cfg.AUTO_UPDATE !== 'off') { // nightly self-update, only when idle
     lastUpdateDay = day;
@@ -491,6 +493,8 @@ setInterval(async () => {
     try { lastHealth = await health.collect(cfg, tasks.workerOp); } catch (e) { console.error('morning health:', e.message); }
     await tasks.reconcileMerged(cfg, true).catch(() => 0);
     const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
+    const practice = require('./model-bakeoff').practiceSummary();
+    if (practice) parts.push(practice);
     const n = needsYou();
     if (n) parts.push('**Needs you**\n' + n);
     // Once a day: logs that only grow keep the last 60 days.

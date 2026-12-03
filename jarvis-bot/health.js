@@ -69,7 +69,12 @@ async function jarvisReadings(cfg, t) {
   }
   r.push(await backupReading(t));
   r.push(...await agentReadings(cfg));
-  try { const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/tags', { signal: AbortSignal.timeout(5000) }); r.push({ key: 'jarvis.ollama', label: 'Local AI', value: res.ok ? 'answering' : `HTTP ${res.status}`, level: res.ok ? OK : BAD }); }
+  const disk = await run('/usr/bin/du', ['-sk', '/Users/Shared/ollama/models']);
+  if (disk.ok) {
+    const size = Number.parseInt(disk.out,10) * 1024 / 1e9;
+    r.push({key:'jarvis.modelDisk',label:'Model storage',value:size.toFixed(1) + ' GB',level:size > (+cfg.MODEL_DISK_WARN_GB || 100) ? WARN : OK});
+  }
+  try { r.push(...await require('./model-bakeoff').health(cfg)); }
   catch { r.push({ key: 'jarvis.ollama', label: 'Local AI', value: 'not answering', level: BAD }); }
   const h = os.uptime() / 3600;
   r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });

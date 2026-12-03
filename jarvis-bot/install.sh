@@ -33,7 +33,7 @@ dscl . -read /Groups/admin GroupMembership 2>/dev/null | grep -qw "$AGENT_USER" 
 
 say "1. Code -> $APP (root-owned)"
 mkdir -p "$APP"
-install -m 644 "$SRC/discord-bot.js" "$SRC/discord-work.js" "$SRC/tasks.js" "$SRC/desk.js" "$SRC/knowledge.js" "$SRC/local-agent.js" "$SRC/research-check.js" "$SRC/reviewer.js" "$SRC/health.js" "$SRC/package.json" "$APP/"
+install -m 644 "$SRC/discord-bot.js" "$SRC/discord-work.js" "$SRC/tasks.js" "$SRC/desk.js" "$SRC/knowledge.js" "$SRC/local-agent.js" "$SRC/research-check.js" "$SRC/reviewer.js" "$SRC/health.js" "$SRC/model-bakeoff.js" "$SRC/training.js" "$SRC/package.json" "$APP/"
 install -m 644 "$SRC/jarvis-bot.env.example" "$APP/"
 ( cd "$APP" && PATH="$(dirname "$NODE"):$PATH" "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error )
 # Version stamp (the updater compares it with GitHub) and the PA PC worker script the bot hands out.

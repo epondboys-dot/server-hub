@@ -299,7 +299,10 @@ const PLAYBOOK = 'agents-playbook';
 async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress) {
   const recent = taskDocs.slice(-40).map(t => `--- ${t.project} · ${t.source} ---\n${t.text.replace(/(Plan|Agent answer|Agent-reported outcome):\n[\s\S]*/, m => m.slice(0, 700))}`).join('\n\n').slice(0, 45000);
   const reviews = feedback.sort((a, b) => a.ratedAt - b.ratedAt).slice(-10).map(r => `--- ${r.source} ---\n${r.ownerNote}`).join('\n\n');
-  const material = [recent, usage.map(u => u.text).join('\n'), talk.map(t => t.text).join('\n'), reviews && `Owner reviews:\n${reviews}`].filter(Boolean).join('\n\n');
+  const reportsDir = path.join(HOME, 'hub', 'bakeoff');
+  const reports = fs.existsSync(reportsDir) ? fs.readdirSync(reportsDir).filter(f => /^\d{4}-\d\d-\d\d-(fast|agent)\.md$/.test(f)).sort().slice(-4)
+    .map(f => fs.readFileSync(path.join(reportsDir, f),'utf8').slice(-2000)).join('\n') : '';
+  const material = [recent, reports, usage.map(u => u.text).join('\n'), talk.map(t => t.text).join('\n'), reviews && `Owner reviews:\n${reviews}`].filter(Boolean).join('\n\n');
   if (!material.trim()) return;
   const fp = sha(material), metaKey = `card:${PLAYBOOK}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
   const target = path.join(KB_DIR, 'skills', `${PLAYBOOK}.md`);
