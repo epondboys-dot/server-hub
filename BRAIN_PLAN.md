@@ -117,6 +117,8 @@ The path, in order:
 
 1. **Collect training examples (built December 2).** Every plan, answer and build the paid agents do is saved with its prompt, its output (builds include the code diff) and what the owner did with it: approved, merged, rejected, replaced. Phrases the owner taught or corrected are saved as routing examples, and questions the local model wasn't sure about are flagged. Chat format, ready for fine-tuning; on Jarvis only (`~/hub/training`, mode 600), secrets masked. `training` in Discord shows the count. Gap: PA PC builds save the summary and file list, not the diff yet.
 2. **Practice runs (manual bake-off on the review branch).** Use `bakeoff fast` for held-out router examples and `bakeoff agent` for cited answers, research practice and plan comparisons. The owner authorized idle shadow judging after the first manual agent comparison. Morning reports group scores by project and model. The local model writes its own plan next to the paid agent's; Jarvis scores the two. Kinds of work where it keeps up move to the local model.
+Owner-approved voice examples use the same collection path and held-out phrase split. A voice note can be transcribed and used as a normal request. The owner can also explicitly label a short transcript with its intended route. MLX Whisper runs on demand on Jarvis.
+
 3. **Planned, awaiting benchmark and owner approval.** Reserve bake-off task families permanently. Fine-tune on the examples, and move to stronger open models as they come out** (Jarvis's 48 GB of memory is the limit on model size).
 
 ## How Jarvis picks an agent (decided December 2, 2026)

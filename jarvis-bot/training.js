@@ -81,7 +81,7 @@ function collect() {
   for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route)
     fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
       assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
-      meta: { verdict: 'owner taught', ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
+      meta: { verdict: 'owner taught', ...(p.source === 'voice' && {source:'voice'}), ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;

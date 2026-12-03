@@ -237,6 +237,7 @@ async function send(target, text) {
 
 const HELP = [
   '**Jarvis commands** (only the owner accounts can use these)',
+  '- Send a voice note in the owner channel or DM. Review the transcript, then use it or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
@@ -290,6 +291,33 @@ client.on(Events.MessageCreate, async msg => {
     if (!channelId && !msg.mentions.has(client.user)) return;
   }
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
+  const audio = [...msg.attachments.values()].find(a => /^audio\//i.test(a.contentType || '') || /\.(ogg|opus|m4a|mp3|wav|webm)$/i.test(a.name || ''));
+  const voiceCommand = /^(use|teach) voice (\d+)(?: as (look|work) (hub|crease|sixes|retro|trading))?$/i.exec(text);
+  if (audio || voiceCommand) {
+    if (!isDM && msg.channelId !== channelId) return;
+    const voice = require('./voice-notes');
+    const key = msg.channelId + '/' + msg.author.id;
+    if (voiceCommand) {
+      const [,verb,id,intent,project] = voiceCommand;
+      if ((verb.toLowerCase() === 'teach') !== Boolean(intent)) return send(msg.channel,'Use the command shown with the transcript.');
+      const transcript = voice.take(key,id,!intent);
+      if (!transcript) return send(msg.channel,'That preview expired or was replaced. Resend the note.');
+      if (intent) {
+        if (transcript.length > 200) return send(msg.channel,'Routing phrases can contain up to 200 characters. Send a shorter note.');
+        tasks.teachVoice(transcript,intent.toLowerCase(),project.toLowerCase());
+        return send(msg.channel,'Saved your spoken phrase and its verified route for learning.');
+      }
+      return onText(msg,transcript);
+    }
+    if (tasks.busyLabel()) return send(msg.channel,'Jarvis is running a task. Resend the note when it finishes.');
+    return tasks.exclusive('voice transcription', t => send(msg.channel,t), async () => {
+      try {
+        const transcript = await voice.transcribe(audio);
+        voice.remember(key,msg.id,transcript);
+        return await send(msg.channel,'Heard “' + transcript + '”\nSend `use voice ' + msg.id + '` to use this text, or `teach voice ' + msg.id + ' as look hub` to save a routing example. The preview lasts ten minutes.');
+      } catch { return send(msg.channel,'Could not transcribe this note. Check the local voice installation, privacy exclusions and five-minute limit.'); }
+    });
+  }
   // Screenshots: saved to ~/hub/inbox so the agents can open them (Claude gets that folder read-only). The paths go
   // into the message, so "fix what's in this screenshot" or "think: what's wrong here?" works like in a normal chat.
   const images = [...msg.attachments.values()].filter(a => /^image\//.test(a.contentType || '') && a.size < 15e6).slice(0, 6);

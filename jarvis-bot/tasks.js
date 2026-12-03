@@ -1430,9 +1430,9 @@ const PHRASES_FILE = path.join(HOME, 'hub', 'phrases.json');
 function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')); } catch { return []; } }
 function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list.slice(-200), null, 1)); }
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-function learnPhrase(text, route) {
+function learnPhrase(text, route, meta = {}) {
   const list = loadPhrases().filter(p => norm(p.text) !== norm(text));
-  list.push({ text: String(text).slice(0, 200), route: { intent: route.intent, action: route.action || null, project: route.project || null }, at: new Date().toISOString() });
+  list.push({ ...meta, text: String(text).slice(0, 200), route: { intent: route.intent, action: route.action || null, project: route.project || null }, at: new Date().toISOString() });
   savePhrases(list);
 }
 function describeRoute(r, actions) {
@@ -1869,5 +1869,11 @@ function stopBakeoff() {
   require('./model-bakeoff').stop();
   if (running?.id === 'bakeoff') running.child.kill('SIGTERM');
 }
-module.exports = { practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+function teachVoice(text,intent,project) {
+  require('./voice-notes').safeTranscript(text);
+  if (text.length > 200 || !['look','work'].includes(intent) || !['hub','crease','sixes','retro','trading'].includes(project)) throw Error('Unsupported voice routing label');
+  learnPhrase(text,{intent,project},{profile:'owner',source:'voice'});
+  training.collect();
+}
+module.exports = { teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
