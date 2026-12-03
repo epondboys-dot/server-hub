@@ -116,4 +116,15 @@ The owner selected Qwen3.6 35B MoE for the first comparison. Run `bakeoff fast q
 
 One fifth of normalized owner phrases and task families are permanently assigned by hash to evaluation. Future training exporters must exclude every family for which `heldOut` returns true. `training accept T<n>` records explicit acceptance of a completed look answer, and `training withdraw T<n>` revokes it. Only accepted answers containing file:line references enter historical citation scoring. The independent research practice checks reading a real fixture, a changed value and an unsupported question. Look replay compares cited lines against the accepted reference. The judge compares a plan to an approved reference or assesses whether it avoids the defects of a rejected one.
 
-Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama generation timings. First token measures time until streamed answer content arrives. The memory column samples per-model VRAM reported by Ollama, not total Mac memory. Research practice uses the existing non-streaming agent and contributes only to quality and memory. Compare scores on the same run. A tie, an incomplete comparison or a practice-only result leaves the selection open. The owner chooses production models after testing on Jarvis. MLX training awaits an owner-confirmed dataset and model selection. The voice milestone will turn private voice notes into transcripts. Only explicitly approved examples will enter training.
+Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama generation timings. First token measures time until streamed answer content arrives. The memory column samples per-model VRAM reported by Ollama, not total Mac memory. Research practice uses the existing non-streaming agent and contributes only to quality and memory. Compare scores on the same run. A tie, an incomplete comparison or a practice-only result leaves the selection open. The owner chooses production models after testing on Jarvis. MLX training awaits an owner-confirmed dataset and model selection. Owner voice notes can supply approved router examples (below).
+
+## Voice notes on Jarvis
+
+From the admin account install ffmpeg with `brew install ffmpeg`. Then run the following in Terminal as the standard `jarvis` user from the updated project checkout.
+
+```sh
+cd ~/projects/server-hub
+bash jarvis-mlx/setup-voice.sh
+```
+
+The setup downloads mlx-community/whisper-small-mlx at revision 45f3915923c7a79a5a5b5a7d909d39aeb0e5630e into ~/hub/mlx/models/whisper-small. MLX runs on demand and offline. The bot accepts up to 12 MiB and five minutes per note in the owner channel or a direct message. It decodes audio from memory. The transcript preview stays available for ten minutes. To use the words as a normal request, reply `use voice <id>`. To label the spoken phrase for future router fine-tuning, reply `teach voice <id> as look hub`. Supported intents are look and work. Supported projects are hub, trading, retro, crease and sixes. This saves the phrase, verified route and voice provenance through the existing training collector. The held-out split applies to spoken and typed phrases alike.
