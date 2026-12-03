@@ -1003,7 +1003,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!t) return reply('Usage: `approve <id>` (see `tasks`)');
     // A failed task can be run again from its plan (`approve T11` or `retry T11`, owner Nov 27).
     if (t.status === 'failed' && !t.plan) return reply(`${t.id} failed before it had a plan; ask for it again (for example \`plan ${NAME_OF[t.repo] || t.repo} ${short(t.request, 60)}\`).`);
-    if (!['planned', 'interrupted', 'failed'].includes(t.status)) return reply(`${t.id} is ${t.status}; only a planned, interrupted or failed task can be approved.`);
+    // Owner, Dec 2 (T51): a build that finished but changed nothing (blocked writes, a hang) can be run again too.
+    const changedNothing = t.status === 'done' && !t.pushed && !t.merged && !t.mergedOutside && (t.empty || /^\s*\**\s*Changed nothing\b/i.test(t.summary || ''));
+    if (changedNothing) { t.status = 'failed'; t.empty = false; t.retriedEmpty = (t.retriedEmpty || 0) + 1; save(); }
+    if (!['planned', 'interrupted', 'failed'].includes(t.status)) return reply(`${t.id} is ${t.status}; only a planned, interrupted or failed task, or a finished one that changed nothing, can be run again.`);
     if (t.status === 'interrupted' || t.status === 'failed') { // start the approved work over from a clean copy
       const src0 = path.join(PROJECTS_DIR, t.repo);
       try { git(src0, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
