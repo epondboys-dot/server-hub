@@ -261,13 +261,17 @@ function RunAgent($write) {
       $script:AgentStart = Get-Date
       $effortArgs = if ($CodexEffort) { @('-c', "model_reasoning_effort=`"$CodexEffort`"") } else { @() }
       if ($NamedModel) { $effortArgs = @('-m', $NamedModel) + $effortArgs }
-      # Over SSH the 'elevated' Windows sandbox times out (T40, Nov 29: every file read failed). 'unelevated' works there.
-      $effortArgs = @('-c', 'windows.sandbox="unelevated"') + $effortArgs
       $argList = @('exec', '--skip-git-repo-check', '-s', $(if ($write) { 'workspace-write' } else { 'read-only' })) + $effortArgs + @('-o', $outFile, '-')
       # Codex's sandbox can't start in this SSH session; run it in the owner's desktop session when that's possible.
+      # The desktop session uses the owner's own sandbox setting ('elevated'): project folders grant write access to its
+      # CodexSandboxUsers group. Forcing 'unelevated' there let Codex read but not save (T51, Dec 2).
       $viaDesk = CodexInDesktopSession $argList
       if ($viaDesk) { $res = $viaDesk.log; $code = $viaDesk.code; Note "codex $id ran in the desktop session" }
-      else { $res = $prompt | & $agentCmd.Source @argList 2>&1; $code = $LASTEXITCODE; Note "codex $id ran in the SSH session (desktop runner unavailable)" }
+      else {
+        # Over SSH the 'elevated' sandbox times out (T40, Nov 29); 'unelevated' at least reads there.
+        $sshArgs = @($argList[0..3]) + @('-c', 'windows.sandbox="unelevated"') + @($argList[4..($argList.Count - 1)])
+        $res = $prompt | & $agentCmd.Source @sshArgs 2>&1; $code = $LASTEXITCODE; Note "codex $id ran in the SSH session (desktop runner unavailable)"
+      }
       $script:UsageLine = '@@usage ' + (@{ ms = [int]((Get-Date) - $script:AgentStart).TotalMilliseconds } | ConvertTo-Json -Compress)
       Note "codex $id exit $code, output file $(Test-Path $outFile)"
       $last = if (Test-Path $outFile) { Get-Content $outFile -Raw -Encoding UTF8; Remove-Item $outFile -Force } else { '' }
