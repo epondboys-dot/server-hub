@@ -60,7 +60,9 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.match(await bench.inventory(cfg),/baseline:1 .*fast, agent/);
   const health=await bench.health(cfg);
   assert.equal(health.find(r=>r.key==='jarvis.modelMemory').level,'warn');
-  assert.equal(health.find(r=>r.key.endsWith('agent/fast')).level,'ok');
+  // Dec 3: each job names its model; installed models are listed (not only what's loaded in memory).
+  for (const role of ['agent','fast']) { const r=health.find(x=>x.key==='jarvis.role.'+role); assert.equal(r.level,'ok'); assert.match(r.value,/: answering$/); assert.ok(r.value.length>': answering'.length); }
+  assert.ok(health.find(r=>r.key==='jarvis.modelsInstalled').value.includes('GB'));
   assert.match(await bench.run(cfg,'fast',['missing'],null,{file,dir}),/missing/);
   await assert.rejects(bench.inventory({OLLAMA_URL:'http://example.invalid'}),/Loopback/);
   const task={id:'T12',profile:'owner',created:new Date().toISOString(),approved:true,agent:'claude',repo:'server-hub',request:'Plan this',plan:'Review this'};

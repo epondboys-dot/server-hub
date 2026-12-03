@@ -113,26 +113,46 @@ function markUse(model) {
   fs.renameSync(tmp,file);
 }
 
+// Owner, Dec 3: health listed only the model loaded in memory (qwen3:30b) next to 42 GB on disk, and "agent probe" /
+// "fast probe" without saying which model does which job. Now: what each job uses, what's installed, what's loaded.
 async function health(cfg) {
-  const [v,p] = await Promise.all(['version','ps'].map(async route => (await request(cfg,route)).json()));
-  const result = [{key:'jarvis.ollama', label:'Ollama ' + v.version, level:'ok',
-    value:p.models.map(m => m.name + ' ' + gb(m.size_vram)).join(', ') || 'no models loaded'}];
+  const [v,p,tags] = await Promise.all(['version','ps','tags'].map(async route => (await request(cfg,route)).json()));
+  const installed = new Map((tags.models || []).map(m => [m.name, m]));
+  const have = name => installed.has(name) || installed.has(tag(name));
+  const chosen = roles(cfg);
+  const result = [{key:'jarvis.ollama', label:'Ollama ' + v.version + ', loaded now', level:'ok',
+    value:p.models.map(m => m.name + ' ' + gb(m.size_vram)).join(', ') || 'nothing loaded (loads on first use)'}];
   const bytes = p.models.reduce((sum,m)=>sum + (Number(m.size_vram) || 0),0);
   result.push({key:'jarvis.modelMemory',label:'Loaded model memory',value:gb(bytes),
     level:bytes > (+cfg.MODEL_MEMORY_WARN_GB || 38)*1e9 ? 'warn' : 'ok'});
-  const chosen = roles(cfg);
-  for (const model of new Set([chosen.agent,chosen.fast])) {
-    const jobs = ['agent','fast'].filter(r => chosen[r] === model).join('/');
-    let ok = false;
-    try {
-      if (/cloud/i.test(model)) throw Error();
-      const reply = await (await request(cfg,'chat',{model:await localTag(cfg,model),stream:false,think:false,
-        messages:[{role:'user',content:'Reply OK.'}],options:{num_predict:8}},30000)).json();
-      ok = Boolean(reply.message?.content?.trim());
-      if (ok) markUse(model);
-    } catch {}
-    result.push({key:'jarvis.ollama.' + jobs,label:jobs + ' probe',level:ok?'ok':'bad',value:ok?'answered':'no answer within 30 s'});
+  const jobs = [['agent','Main brain (answers, local agent)'],['fast','Fast helper (routing, quick chat)'],['reviewer','Reviewer'],
+    ['vision','Eyes (screenshots)'],['embeddings','Memory search']];
+  const probed = new Map();
+  for (const [role,label] of jobs) {
+    const model = chosen[role];
+    if (!model) { result.push({key:'jarvis.role.' + role,label,value:'not set up',level:'info'}); continue; }
+    if (!have(model)) { result.push({key:'jarvis.role.' + role,label,value:model + ': NOT INSTALLED',level:'bad'}); continue; }
+    if (role === 'vision' || role === 'embeddings') { result.push({key:'jarvis.role.' + role,label,value:model + ' (installed, loads when needed)',level:'ok'}); continue; }
+    if (!probed.has(model)) {
+      let ok = false;
+      try {
+        if (/cloud/i.test(model)) throw Error();
+        const reply = await (await request(cfg,'chat',{model:await localTag(cfg,model),stream:false,think:false,
+          messages:[{role:'user',content:'Reply OK.'}],options:{num_predict:8}},30000)).json();
+        ok = Boolean(reply.message?.content?.trim());
+        if (ok) markUse(model);
+      } catch {}
+      probed.set(model, ok);
+    }
+    const ok = probed.get(model);
+    result.push({key:'jarvis.role.' + role,label,value:model + (ok ? ': answering' : ': NO ANSWER within 30 s'),level:ok?'ok':'bad'});
   }
+  const inUse = new Set(Object.values(chosen).filter(Boolean).flatMap(m => [m, tag(m)]));
+  const spare = [...installed.values()].filter(m => !inUse.has(m.name));
+  result.push({key:'jarvis.modelsInstalled',label:'Installed models',level:'info',
+    value:[...installed.values()].map(m => m.name + ' ' + gb(m.size)).join(', ') || 'none'});
+  if (spare.length) result.push({key:'jarvis.modelsSpare',label:'Installed but no job',level:'info',
+    value:spare.map(m => m.name + ' ' + gb(m.size)).join(', ') + ' (bake-off candidates, or remove to free space)'});
   return result;
 }
 
