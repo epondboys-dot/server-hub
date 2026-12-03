@@ -1,0 +1,269 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { createHash, randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
+const { mask, DIR } = require('./training');
+const research = require('./research-check');
+
+let controller;
+function stop() { controller?.abort(); }
+const hub = () => path.join(os.homedir(), 'hub', 'bakeoff');
+const gb = bytes => (bytes / 1e9).toFixed(1) + ' GB';
+const tag = name => name.includes(':') ? name : name + ':latest';
+function roles(cfg) {
+  const base = cfg.OLLAMA_MODEL || 'qwen3:30b';
+  return { fast: cfg.OLLAMA_FAST_MODEL || base, agent: cfg.OLLAMA_AGENT_MODEL || base,
+    reviewer: cfg.OLLAMA_REVIEW_MODEL || cfg.OLLAMA_AGENT_MODEL || base,
+    embeddings: cfg.KB_EMBED_MODEL || 'nomic-embed-text', vision: cfg.OLLAMA_VISION_MODEL };
+}
+
+async function request(cfg, route, body, timeout = 5000) {
+  const url = cfg.OLLAMA_URL || 'http://127.0.0.1:11434';
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url)) throw Error('Loopback Ollama required');
+  const res = await fetch(url + '/api/' + route, { redirect: 'error', signal: cfg.benchmarkSignal ? AbortSignal.any([cfg.benchmarkSignal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  if (!res.ok) throw Error('Local Ollama HTTP ' + res.status);
+  return res;
+}
+
+async function localTag(cfg,name) {
+  const info = await (await request(cfg,'show',{model:name})).json();
+  if (info.remote_model || info.remote_host || !info.details?.family || /cloud/i.test(name)) throw Error('Installed local weights required');
+  return name;
+}
+
+function eligible(e) {
+  const meta = e?.meta;
+  if (!meta?.key || !Array.isArray(e.messages) || e.messages.length !== 3 ||
+      !['system','user','assistant'].every((role,i) => e.messages[i]?.role === role && typeof e.messages[i].content === 'string')) return false;
+  if (meta.training === 'off' || meta.training === false || (meta.profile && meta.profile !== 'owner')) return false;
+  return !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask(JSON.stringify(e)));
+}
+
+// Hash the task family or normalized phrase, independent of verdict, answer and collection date.
+function heldOut(e) {
+  const group = e.meta.task || e.meta.key.replace(/:(?:plan|do|look)$/, '');
+  return createHash('sha256').update(group.trim().toLowerCase().replace(/\s+/g,' ')).digest().readUInt32BE() % 5 === 0;
+}
+
+function casesFor(role, file = path.join(DIR, 'examples.jsonl')) {
+  if (!fs.existsSync(file)) return [];
+  const rows = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+  // The legacy plan template lists every project on its WRONG PROJECT instruction line.
+  // Drop only this template instruction before checking for excluded project content.
+  for (const e of rows) {
+    if (e?.meta?.kind === 'plan' && typeof e.messages?.[1]?.content === 'string')
+      e.messages[1].content = e.messages[1].content.replace(/^If what the owner asks for clearly lives in a different project than this one \([^\n]*\), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else\.$/gm,'');
+  }
+  return rows.filter(e => eligible(e) && heldOut(e) && (role === 'fast'
+    ? e.meta.kind === 'route' && e.meta.verdict === 'owner taught'
+    : (e.meta.kind === 'plan' && ['claude','codex'].includes(e.meta.agent) && ['approved','rejected'].includes(e.meta.verdict)) ||
+      (e.meta.kind === 'look' && ['accepted','approved'].includes(e.meta.verdict) && citations(e.messages[2].content).length)));
+}
+
+function citations(s) {
+  return [...new Set(s.match(/[\w./-]+\.\w+:\d+\b/g) || [])].sort();
+}
+
+async function generate(cfg, model, e) {
+  const started = performance.now();
+  const res = await request(cfg, 'chat', { model, messages: e.messages.slice(0,2), stream: true, think: false,
+    ...(e.meta.kind === 'route' && { format: 'json' }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
+  let pending = '', answer = '', first, end;
+  function line(s) {
+    if (!s.trim()) return;
+    const j = JSON.parse(s);
+    if (j.error) throw Error('Local generation failed');
+    if (j.message?.content) { first ??= performance.now() - started; answer += j.message.content; }
+    if (j.done) end = j;
+  }
+  for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (pending + chunk).split('\n');
+    pending = lines.pop();
+    lines.forEach(line);
+  }
+  line(pending);
+  if (!end || !answer.trim()) throw Error('Incomplete generation');
+  return { answer, first, tokens: end.eval_count || 0, ns: end.eval_duration || 0 };
+}
+
+async function inventory(cfg) {
+  const { models } = await (await request(cfg,'tags')).json();
+  const assigned = Object.entries(roles(cfg));
+  const uses = lastUses();
+  return models.map(m => {
+    const jobs = assigned.filter(([,name]) => name && tag(name) === tag(m.name)).map(([role]) => role);
+    const used = uses.get(tag(m.name)) || 'unknown';
+    return m.name + ' · ' + gb(m.size) + ' · ' + (jobs.join(', ') || 'unassigned') + ' · last observed ' + used;
+  }).join('\n');
+}
+
+function lastUses() {
+  const log = path.join(hub(), 'last-use.json');
+  return new Map(fs.existsSync(log) ? Object.entries(JSON.parse(fs.readFileSync(log,'utf8'))) : []);
+}
+function markUse(model) {
+  fs.mkdirSync(hub(), {recursive:true,mode:0o700});
+  const uses = lastUses();
+  uses.set(tag(model), new Date().toISOString());
+  const file = path.join(hub(),'last-use.json'), tmp = file + '.' + randomUUID();
+  fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(uses)), {mode:0o600});
+  fs.renameSync(tmp,file);
+}
+
+async function health(cfg) {
+  const [v,p] = await Promise.all(['version','ps'].map(async route => (await request(cfg,route)).json()));
+  const result = [{key:'jarvis.ollama', label:'Ollama ' + v.version, level:'ok',
+    value:p.models.map(m => m.name + ' ' + gb(m.size_vram)).join(', ') || 'no models loaded'}];
+  const bytes = p.models.reduce((sum,m)=>sum + (Number(m.size_vram) || 0),0);
+  result.push({key:'jarvis.modelMemory',label:'Loaded model memory',value:gb(bytes),
+    level:bytes > (+cfg.MODEL_MEMORY_WARN_GB || 38)*1e9 ? 'warn' : 'ok'});
+  const chosen = roles(cfg);
+  for (const model of new Set([chosen.agent,chosen.fast])) {
+    const jobs = ['agent','fast'].filter(r => chosen[r] === model).join('/');
+    let ok = false;
+    try {
+      if (/cloud/i.test(model)) throw Error();
+      const reply = await (await request(cfg,'chat',{model:await localTag(cfg,model),stream:false,think:false,
+        messages:[{role:'user',content:'Reply OK.'}],options:{num_predict:8}},30000)).json();
+      ok = Boolean(reply.message?.content?.trim());
+      if (ok) markUse(model);
+    } catch {}
+    result.push({key:'jarvis.ollama.' + jobs,label:jobs + ' probe',level:ok?'ok':'bad',value:ok?'answered':'no answer within 30 s'});
+  }
+  return result;
+}
+
+async function run(cfg,role,explicit,judge,options) {
+  if (controller) return 'A bake-off is already running.';
+  controller = new AbortController();
+  try { return await compare({...cfg,benchmarkSignal:controller.signal},role,explicit,judge,options); }
+  finally { controller = undefined; }
+}
+
+async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
+  if (!['fast','agent'].includes(role)) return 'Use bakeoff fast or bakeoff agent, optionally followed by installed model names.';
+  const incumbent = roles(cfg)[role];
+  const configured = (cfg['BAKEOFF_' + role.toUpperCase() + '_MODELS'] || '').split(',').map(s=>s.trim()).filter(Boolean);
+  const candidates = [...new Set([incumbent,...(explicit.length ? explicit : configured)].map(tag))];
+  if (candidates.some(n=>!/^[a-z0-9][\w./:-]*$/i.test(n) || /cloud/i.test(n))) return 'Choose installed local model tags.';
+  const tags = (await (await request(cfg,'tags')).json()).models;
+  if (!candidates.every(n=>tags.some(m=>tag(m.name)===n))) return 'A requested candidate is missing. Run models to see installed tags.';
+  const cases = casesFor(role,file);
+  if (!cases.length && role === 'fast') return 'No held-out owner-taught routes yet. Collect examples with training.';
+  const results = [];
+  for (const name of candidates) {
+    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null };
+    const model = await localTag(cfg,name);
+    async function sample() {
+      try {
+        const ps = await (await request(cfg,'ps')).json();
+        const m = ps.models.find(m=>tag(m.name)===name);
+        if (Number.isFinite(m?.size_vram)) row.peak = Math.max(row.peak || 0,m.size_vram);
+      } catch {}
+    }
+    let pending;
+    const timer = setInterval(()=>{ pending ??= sample().finally(()=>{pending=null;}); },1000);
+    try {
+      for (const e of cases) {
+        cfg.benchmarkSignal.throwIfAborted();
+        try {
+          const gen = await generate(cfg,model,e);
+          row.first.push(gen.first); row.tokens += gen.tokens; row.ns += gen.ns;
+          const reference = e.messages[2].content;
+          let pass;
+          if (e.meta.kind === 'route') pass = isDeepStrictEqual(JSON.parse(gen.answer),JSON.parse(reference));
+          else if (e.meta.kind === 'look') pass = isDeepStrictEqual(citations(gen.answer),citations(reference));
+          else pass = await judge(e,gen.answer);
+          if (pass) row.passed++;
+        } catch { row.errors++; }
+      }
+      if (role === 'agent') {
+        row.total += 3;
+        try {
+          const check = await research.run({...cfg,OLLAMA_AGENT_MODEL:model},async()=>{});
+          row.passed += check.results.filter(r=>r.passed).length;
+          row.researchPassed = check.results.every(r=>r.passed);
+        } catch { row.errors++; }
+      }
+      cfg.benchmarkSignal.throwIfAborted();
+      await sample();
+      if (row.first.length || row.researchPassed) markUse(name);
+    } finally { clearInterval(timer); await pending; }
+    results.push(row);
+  }
+  const best = Math.max(...results.map(r=>r.passed));
+  const leaders = results.filter(r=>r.passed===best && !r.errors && (role!=='agent' || r.researchPassed));
+  const pick = results.length>1 && leaders.length===1 && best>0 && cases.length && !results.some(r=>r.errors) ? leaders[0].name : null;
+  const report = ['Bake-off ' + role + ' · ' + cases.length + ' owner examples',
+    '| Model | Pass | Errors | tok/s | First token ms (mean) | Peak sampled model VRAM |','|---|---:|---:|---:|---:|---:|',
+    ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
+      r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
+    pick?'Recommendation: '+pick:'No decisive recommendation.'].join('\n');
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const dest=path.join(dir,new Date().toISOString().slice(0,10)+'-'+role+'.md');
+  fs.appendFileSync(dest,report+'\n\n',{mode:0o600});
+  if (role === 'agent' && candidates.length > 1 && results.every(r=>!r.errors) && cfg.BAKEOFF_BACKGROUND !== 'off') {
+    try { fs.writeFileSync(path.join(dir,'practice-start'),new Date().toISOString(),{flag:'wx',mode:0o600}); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  return report;
+}
+
+function practiceSummary(dir = hub(), since = Date.now()-86400000) {
+  const file = path.join(dir,'practice.jsonl');
+  if (!fs.existsSync(file)) return '';
+  const groups = new Map();
+  for (const line of fs.readFileSync(file,'utf8').split('\n').filter(Boolean)) {
+    const entry = JSON.parse(line);
+    if (Date.parse(entry.at) < since) continue;
+    const key = entry.repo + ' (' + entry.model + ')';
+    const counts = groups.get(key) || {passed:0, total:0, errors:0};
+    counts.total++;
+    if (entry.passed === true) counts.passed++;
+    if (entry.passed == null) counts.errors++;
+    groups.set(key, counts);
+  }
+  if (!groups.size) return '';
+  return 'Local practice, last 24 hours\n' + [...groups].map(([key,c]) => key + ': '+c.passed+'/'+c.total+' matched the approved plan; '+c.errors+' incomplete').join('\n');
+}
+
+async function practice(cfg,tasks,judge,dir=hub()) {
+  const start = path.join(dir,'practice-start');
+  if (controller || cfg.BAKEOFF_BACKGROUND === 'off' || !fs.existsSync(start)) return;
+  const since = Date.parse(fs.readFileSync(start,'utf8'));
+  const claimDir = path.join(dir,'practice');
+  for (const task of tasks) {
+    if (Date.parse(task.created) <= since || !Number.isFinite(Date.parse(task.created)) ||
+        !task.approved || !/^T\d+$/.test(task.id) || !['claude','codex'].includes(task.agent) ||
+        task.profile !== 'owner' || task.kind === 'look' || !task.plan || !task.request) continue;
+    const e = {meta:{key:task.id,repo:task.repo,profile:task.profile,training:task.training,kind:'plan',verdict:'approved'},
+      messages:[{role:'system',content:'Write a read-only plan with files, steps, checks and risks.'},
+        {role:'user',content:task.request},{role:'assistant',content:task.plan}]};
+    if (!eligible(e)) continue;
+    fs.mkdirSync(claimDir,{recursive:true,mode:0o700});
+    const file = path.join(claimDir,task.id+'.json');
+    try { fs.writeFileSync(file,'{"status":"started"}',{flag:'wx',mode:0o600}); }
+    catch (error) { if (error.code === 'EEXIST') continue; throw error; }
+    controller = new AbortController();
+    const model = roles(cfg).agent;
+    let passed = null, answer;
+    try {
+      if (/cloud/i.test(model)) throw Error();
+      const gen = await generate({...cfg,benchmarkSignal:controller.signal},await localTag(cfg,tag(model)),e);
+      controller.signal.throwIfAborted();
+      if (mask(gen.answer) !== gen.answer || /\[masked\]|bridges|\bx3\b/i.test(gen.answer)) throw Error();
+      answer = gen.answer;
+      passed = await judge(e,answer);
+    } catch {} finally { controller=undefined; }
+    const entry = {task:task.id,repo:task.repo,model,passed,at:new Date().toISOString()};
+    fs.writeFileSync(file+'.tmp',JSON.stringify({...entry,localPlan:answer}),{mode:0o600});
+    fs.renameSync(file+'.tmp',file);
+    fs.appendFileSync(path.join(dir,'practice.jsonl'),JSON.stringify(entry)+'\n',{mode:0o600});
+    return; // At most one new task per idle check.
+  }
+}
+
+module.exports = { practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor };

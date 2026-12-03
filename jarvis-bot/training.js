@@ -54,13 +54,13 @@ function buildVerdict(t) {
 }
 
 function fromTask(t) {
-  const out = [], base = { repo: t.repo, machine: t.machine || 'jarvis', tier: t.tier || null, model: t.model || null,
+  const out = [], base = { ...(t.training !== undefined && {training:t.training}), ...(t.profile && {profile:t.profile}), repo: t.repo, machine: t.machine || 'jarvis', tier: t.tier || null, model: t.model || null,
     ownChoice: !!t.ownChoice, switches: t.switches || [], created: t.created || null };
   if (t.plan) {
     const kind = t.kind === 'look' || t.status === 'answered' ? 'look' : 'plan';
     const user = readOr(path.join(DIR, 'prompts', `${t.id}-plan.txt`)) || `Project: ${t.repo}\nRequest: ${t.request || ''}`;
     out.push({ key: `${t.id}:${kind}`, kind, user, assistant: t.plan, meta: { ...base, task: t.id, agent: t.agent,
-      verdict: planVerdict(t), localTried: !!t.localTried } });
+      verdict: kind === 'look' && t.acceptedLook === require('node:crypto').createHash('sha256').update(t.plan).digest('hex') ? 'accepted' : planVerdict(t), localTried: !!t.localTried } });
   }
   if (t.summary || t.doneBy) {
     const diff = readOr(path.join(DIR, 'diffs', `${t.id}.patch`), '');
@@ -81,7 +81,7 @@ function collect() {
   for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route)
     fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
       assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
-      meta: { verdict: 'owner taught' } });
+      meta: { verdict: 'owner taught', ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;

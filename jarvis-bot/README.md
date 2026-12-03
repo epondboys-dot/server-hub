@@ -99,3 +99,21 @@ resource owner epondboys-dot, repositories: ai-daytrading-bot, retro-game-platfo
 server-hub; permission Contents: Read and write. Then on Jarvis: `sudo nano /Users/jarvis/.jarvis-bot.env`, paste it
 after `JARVIS_PUSH_TOKEN=`, save, and `sudo launchctl kickstart -k system/com.pondboys.jarvis-bot`.
 Bridges uses its own deploy key and pushes automatically; Sixes and Crease push from the PA PC (`push sixes`).
+
+## Local model bake-off
+
+In the owner channel, send `training` to refresh the local history, then `models` to see installed sizes, configured roles and last observed use. Last use is unknown until a probe or comparison observes the model. `health` checks the Ollama version, loaded VRAM, model directory size and a one-line reply from the agent and fast models within 30 seconds.
+
+On the Mac, the owner can pull a small helper and one main-brain candidate. These commands target the existing loopback daemon. Keep qwen3:30b for the baseline.
+
+```sh
+export OLLAMA_HOST=127.0.0.1:11434
+ollama pull qwen3.5:4b
+ollama pull qwen3.6:35b
+```
+
+The owner selected Qwen3.6 35B MoE for the first comparison. Run `bakeoff fast qwen3.5:4b` and `bakeoff agent qwen3.6:35b` in Discord. Each compares the candidate with the current model. Repeat monthly and after a model change. The agent comparison uses a paid, tools-disabled Claude top-tier judge for each eligible historical plan per model. After the first completed multi-model agent comparison, idle practice compares new owner-approved paid plans. The morning post groups matches by project and model. Private local drafts and one-attempt records live in ~/hub/bakeoff/practice. Set BAKEOFF_BACKGROUND=off to disable future runs. Loaded-memory and on-disk warnings default to 38 GB and 100 GB respectively.
+
+One fifth of normalized owner phrases and task families are permanently assigned by hash to evaluation. Future training exporters must exclude every family for which `heldOut` returns true. `training accept T<n>` records explicit acceptance of a completed look answer, and `training withdraw T<n>` revokes it. Only accepted answers containing file:line references enter historical citation scoring. The independent research practice checks reading a real fixture, a changed value and an unsupported question. Look replay compares cited lines against the accepted reference. The judge compares a plan to an approved reference or assesses whether it avoids the defects of a rejected one.
+
+Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama generation timings. First token measures time until streamed answer content arrives. The memory column samples per-model VRAM reported by Ollama, not total Mac memory. Research practice uses the existing non-streaming agent and contributes only to quality and memory. Compare scores on the same run. A tie, an incomplete comparison or a practice-only result leaves the selection open. The owner chooses production models after testing on Jarvis. MLX training awaits an owner-confirmed dataset and model selection. The voice milestone will turn private voice notes into transcripts. Only explicitly approved examples will enter training.
