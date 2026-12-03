@@ -317,6 +317,28 @@ if ($action -eq 'plan') { Write-Output (RunAgent $false); if ($script:UsageLine)
 
 # do
 $before = Checkpoint "before $id"
+# Codex's sandbox can only write files that inherit the folder's permissions. Files saved by an admin-level program
+# can have locked permissions (Dec 2, T51: three Sixes files, owner Administrators), and every write to them is
+# refused. Replace each locked file with an identical copy (which inherits normally), verified by hash.
+if ($agent -eq 'codex') {
+  $skip = '\\(\.git|Intermediate|Binaries|DerivedDataCache|Saved|node_modules)\\'
+  $locked = @(Get-ChildItem -LiteralPath $repo -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch $skip } |
+    Where-Object { try { (Get-Acl -LiteralPath $_.FullName).AreAccessRulesProtected } catch { $false } })
+  $fixed = @(); $stuck = @()
+  foreach ($f in $locked) {
+    $p = $f.FullName; $rel = $p.Substring($repo.Length).TrimStart('\')
+    try {
+      $h = (Get-FileHash -LiteralPath $p).Hash; $tmp = "$p.jarvis-acl-tmp"
+      Copy-Item -LiteralPath $p -Destination $tmp -Force -ErrorAction Stop
+      if ((Get-FileHash -LiteralPath $tmp).Hash -ne $h) { Remove-Item -LiteralPath $tmp -Force; throw 'copy differed' }
+      Remove-Item -LiteralPath $p -Force -ErrorAction Stop; Rename-Item -LiteralPath $tmp -NewName $f.Name -ErrorAction Stop
+      if ((Get-FileHash -LiteralPath $p).Hash -ne $h) { throw 'content changed' }
+      $fixed += $rel
+    } catch { $stuck += "$rel ($($_.Exception.Message))"; if (Test-Path -LiteralPath "$p.jarvis-acl-tmp") { if (-not (Test-Path -LiteralPath $p)) { Rename-Item -LiteralPath "$p.jarvis-acl-tmp" -NewName $f.Name } else { Remove-Item -LiteralPath "$p.jarvis-acl-tmp" -Force } } }
+  }
+  if ($fixed.Count) { Note "unlocked $($fixed.Count) file(s) for codex $id"; Write-Output "Unlocked $($fixed.Count) file(s) whose permissions blocked Codex (same content, normal permissions now): $(($fixed | Select-Object -First 8) -join ', ')$(if ($fixed.Count -gt 8) { ' and more' })" }
+  if ($stuck.Count) { Write-Output "Couldn't unlock $($stuck.Count) file(s); Codex can't edit these: $(($stuck | Select-Object -First 5) -join '; ')" }
+}
 $summary = RunAgent $true
 $after = Checkpoint "after $id"
 Write-Output $summary
@@ -338,7 +360,10 @@ if ($before.Tree -ne $after.Tree) {
     if ($apOk) { $tree = (G write-tree | Select-Object -Last 1).Trim() }
   } finally { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue; Remove-Item $tmpIndex, $patch -Force -ErrorAction SilentlyContinue }
   if (-not $apOk) {
-    Write-Output "Couldn't make a review branch: this task's changes overlap with uncommitted edits in the working folder ($(($ap | Out-String).Trim().Substring(0, [Math]::Min(200, ($ap | Out-String).Trim().Length)))). The changes are in the folder and in the backups above."
+    # Native stderr in Windows PowerShell comes back as error records; keep only git's own words (Dec 2: the message
+    # showed "At C:\ProgramData\...:337 char:11" noise).
+    $apText = (($ap | ForEach-Object { "$_" }) -join ' ').Trim(); if ($apText.Length -gt 200) { $apText = $apText.Substring(0, 200) }
+    Write-Output "No review branch this time: files this task changed already had your own uncommitted edits, so its changes can't be split onto their own GitHub branch ($apText). The changes are in the folder and in the backups above; commit them in the project when you're happy, then ``push sixes``."
   } else {
     $head = (G rev-parse HEAD | Select-Object -Last 1).Trim()
     $branchName = (G rev-parse --abbrev-ref HEAD | Select-Object -Last 1).Trim()
