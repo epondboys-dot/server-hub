@@ -643,7 +643,7 @@ const USAGE = [
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
   '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
-  '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `push sixes` (both ask you to confirm)',
+  '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `push crease` (asks you to confirm)',
 ].join('\n');
 
@@ -700,7 +700,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
     });
   }
-  const paOp = /^(?:(build|test|push|checkpoint)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push))$/i.exec(text.trim());
+  const paOp = /^(?:(build|test|push|checkpoint|commit)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push|commit))$/i.exec(text.trim());
   if (paOp) {
     const m = machineFor('lax-sixes', cfg);
     const [, ask0, w1, w2, stat, conf] = paOp.map(x => x && x.toLowerCase());
@@ -720,6 +720,16 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (stat) return run('status', 60000);
     if (ask === 'checkpoint') return run('checkpoint', 10 * 60000, `Backing up the ${label} working folder on the PA PC to GitHub (the folder is not changed).`);
     if (ask === 'build' && word === 'crease') return run('build', 30 * 60000, 'Running The Crease tests on the PA PC. I\'ll post the result here.');
+    // Owner, Dec 2: commit from Discord. Show exactly what would be committed, then wait for `confirm commit`.
+    if (ask === 'commit') {
+      let list;
+      try { list = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `changes T0 ${repo} -`), 60000, `${word}-changes`, `the ${m.name} worker`, ''); }
+      catch (e) { return reply(`${label} changes on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
+      if (/^Nothing to commit/i.test(String(list).trim())) return reply(list);
+      const lastPa = Object.values(state.tasks).filter(t => t.repo === repo && t.doneBy && !t.dismissed).sort((a, b) => b.n - a.n)[0];
+      pendingConfirm.set(author, { action: 'commit', word, at: Date.now(), task: lastPa ? lastPa.id : 'T0' });
+      return reply(`${list}\n\nCommit these on the PA PC (not pushed)? Type \`confirm commit\` within 5 minutes.`);
+    }
     if (ask) {
       pendingConfirm.set(author, { action: ask, word, at: Date.now() });
       return reply(ask === 'build' ? 'Build Sixes on the PA PC now (SixesGameEditor, Win64 Development, about 5 to 30 minutes)? Type `confirm build` within 5 minutes.'
@@ -728,6 +738,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!pend || pend.action !== conf || Date.now() - pend.at > 5 * 60000) return reply(`Nothing to confirm. Type \`${conf} sixes\` or \`${conf} crease\` first.`);
     pendingConfirm.delete(author);
     if (conf === 'build') return run('build', 120 * 60000, 'Building Sixes on the PA PC. I\'ll post the result here.');
+    if (conf === 'commit') return exclusive(`commit ${word}`, reply, async () => {
+      try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `commit ${/^T\d+$/.test(pend.task || '') ? pend.task : 'T0'} ${repo} -`), 5 * 60000, `${word}-commit`, `the ${m.name} worker`, '')); }
+      catch (e) { return reply(`${label} commit on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
+    });
     return run('push', 10 * 60000);
   }
 
@@ -1044,7 +1058,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         t.doneBy = res.agent; t.summary = res.out; t.status = 'done'; t.finished = new Date().toISOString(); save();
         return reply([`**${t.id} done** on the ${machine.name} (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, '',
           t.repo === 'the-crease' ? 'Next: `test crease` to run its tests, `crease status`, or `push crease` once it is committed.'
-            : 'Next: `build sixes` to compile it (you confirm), `sixes status`, or `push sixes` once it is committed and the rigs are in sync.'].join('\n'));
+            : 'Next: `build sixes` to compile it, `commit sixes` to commit it, then `push sixes` (each asks you to confirm).'].join('\n'));
       } catch (e) {
         t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
         return reply(`**${t.id}** stopped on the ${machine.name}: ${plainError(e, `the ${machine.name}`)}.\nAny edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.`);
@@ -1771,4 +1785,4 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
 module.exports = { revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|usage|playbook|training)\b|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(t.trim()) };

@@ -42,7 +42,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|changes|commit) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -157,6 +157,35 @@ switch ($action) {
     exit 0
   }
   'checkpoint' { $c = Checkpoint 'requested'; Write-Output "Backed up to GitHub branch $($c.Ref) ($($c.Commit.Substring(0,7))). The working folder was not changed."; exit 0 }
+  # Owner commit from Discord (Dec 2). `changes` lists what a commit would include; `commit` (after the owner types
+  # `confirm commit`) stages everything except .vsconfig/.slnx (owner rule: never commit them) and commits on the
+  # current branch. Never pushes; `push sixes` is its own confirmed step.
+  'changes' {
+    $b = (G rev-parse --abbrev-ref HEAD | Select-Object -Last 1).Trim()
+    $all = @(& git.exe @GitAuth -C $repo -c core.quotepath=off status --porcelain --untracked-files=all)
+    $keep = @($all | Where-Object { $_ -notmatch '\.(vsconfig|slnx)"?$' }); $left = $all.Count - $keep.Count
+    if (-not $keep.Count) { Write-Output "Nothing to commit on $b$(if ($left) { " ($left .vsconfig/.slnx file(s) left out, as always)" })."; exit 0 }
+    Write-Output "Would commit $($keep.Count) file(s) on branch ${b}:"
+    $keep | Select-Object -First 25 | ForEach-Object { $code = $_.Substring(0, 2).Trim(); $word = @{ M = 'changed'; A = 'added'; D = 'deleted'; R = 'renamed'; '??' = 'new' }[$code]; if (-not $word) { $word = $code }; Write-Output "- $word $($_.Substring(3).Trim('"'))" }
+    if ($keep.Count -gt 25) { Write-Output "- and $($keep.Count - 25) more" }
+    if ($left) { Write-Output "Left out: $left .vsconfig/.slnx file(s) (never committed)." }
+    exit 0
+  }
+  'commit' {
+    $b = (G rev-parse --abbrev-ref HEAD | Select-Object -Last 1).Trim()
+    if ($b -notmatch '^[A-Za-z0-9._/-]+$' -or $b -eq 'HEAD') { Fail "Not on a named branch ($b); nothing committed." }
+    G add -A -- . ':(glob,exclude)**/*.vsconfig' ':(glob,exclude)**/*.slnx' | Out-Null
+    & git.exe @GitAuth -C $repo reset -q -- ':(glob)**/*.vsconfig' ':(glob)**/*.slnx' 2>&1 | Out-Null   # in case they were staged earlier
+    & git.exe @GitAuth -C $repo diff --cached --quiet; if ($LASTEXITCODE -eq 0) { Write-Output "Nothing to commit on $b."; exit 0 }
+    $msg = if ($id -ne 'T0') { "Owner commit from Discord (includes Jarvis $id)" } else { 'Owner commit from Discord' }
+    $who = @(); if (-not "$(& git.exe -C $repo config user.email)".Trim()) { $who = @('-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost') }  # the owner's own identity when set
+    G @who commit -q -m $msg | Out-Null
+    $c = (G log -1 --format='%h' | Select-Object -Last 1).Trim()
+    $stat = (G show --stat --format='' HEAD | Select-Object -Last 1).Trim()
+    Note "commit $c on $b ($stat)"
+    Write-Output "Committed $c on ${b}: $stat. Not pushed yet; send ``push $(@{ 'lax-sixes' = 'sixes'; 'the-crease' = 'crease' }[$repoName])`` to send it to GitHub."
+    exit 0
+  }
   'push' {
     $b = (G rev-parse --abbrev-ref HEAD | Select-Object -Last 1).Trim()
     if ($b -notmatch '^[A-Za-z0-9._/-]+$' -or $b -eq 'HEAD') { Fail "Not on a named branch ($b); nothing pushed." }
