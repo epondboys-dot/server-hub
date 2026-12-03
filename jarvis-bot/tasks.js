@@ -1258,6 +1258,57 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
   }
 
+  // `merge pr 19 [project]` (owner, Dec 3): merge a pull request someone else opened (Codex's branches), after a preview
+  // and `confirm merge pr 19`. Same rules as `merge T`: never Bridges, only into main, only the commit you previewed.
+  const prm = /^(confirm\s+)?merge\s+pr\s+#?(\d+)(?:\s+([a-z0-9-]+))?$/i.exec(text.trim());
+  if (prm) {
+    const confirming = !!prm[1], num = Number(prm[2]);
+    const repo = prm[3] ? PROJECTS[prm[3].toLowerCase()] : 'server-hub';
+    if (!repo) return reply(`I don't know the project "${prm[3]}". Try: ${PROJECT_LIST}.`);
+    if (repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app).');
+    const slug = repoSlug(repo, cfg), key = `${slug}#${num}`;
+    try {
+      const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
+      if (pr.merged) return reply(`PR #${num} on ${slug} is already merged.`);
+      if (pr.state !== 'open') return reply(`PR #${num} on ${slug} is ${pr.state}, not open.`);
+      if (pr.base?.ref !== 'main') return reply(`PR #${num} goes into ${pr.base?.ref}, not main. I only merge into main.`);
+      if (pr.head?.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(`PR #${num} comes from another repository (${pr.head?.repo?.full_name || 'unknown'}). Merge that one on GitHub after a look.`);
+      const sha = pr.head.sha;
+      if (!confirming) {
+        pendingMerge.delete(key);
+        const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
+        const names = (files || []).map(f => f.filename);
+        const state = pr.mergeable === false ? 'GitHub says it **conflicts** with main; it can\'t be merged as is.' :
+          pr.mergeable === null ? 'GitHub is still checking whether it merges cleanly.' : 'It merges cleanly.';
+        pendingMerge.set(key, { at: Date.now(), slug, sha, draft: !!pr.draft });
+        return reply([`**PR #${num}** on ${slug}: ${short(pr.title, 120)}`,
+          `By ${pr.user?.login || '?'} · branch \`${pr.head.ref}\` at \`${sha.slice(0, 8)}\` · ${pr.commits} commit(s), ${names.length} file(s)${names.length ? `: ${short(names.slice(0, 10).join(', '), 400)}` : ''}`,
+          `${state}${pr.draft ? ' It is marked as a **draft**; confirming merges it anyway (GitHub then shows it as merged).' : ''}`,
+          `Send \`confirm merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` within 10 minutes to merge it.${repo === 'server-hub' ? ' Then `update` installs it on Jarvis (it runs the tests first).' : ''}`].join('\n'));
+      }
+      const p = pendingMerge.get(key);
+      if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` first so you can see what it changes.`);
+      pendingMerge.delete(key);
+      if (sha !== p.sha) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
+      let m, how;
+      try {
+        if (pr.draft) throw Object.assign(new Error('draft'), { draft: true });
+        m = await gh(cfg, 'PUT', `${slug}/pulls/${num}/merge`, { sha, merge_method: 'merge', commit_title: `Merge pull request #${num}: ${short(pr.title, 70)}` });
+        if (m.merged !== true) throw new Error('GitHub did not confirm the merge');
+        how = `PR #${num}`;
+      } catch (e) {
+        if (/GitHub 409/.test(e.message)) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
+        // Drafts can't go through the pull-request merge; merging the previewed commit into main closes the PR as merged.
+        if (!e.draft && !/GitHub 40[35]/.test(e.message)) throw e;
+        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: sha, commit_message: `Merge pull request #${num}: ${short(pr.title, 70)}` });
+        how = `PR #${num} (merged its commit into main directly${pr.draft ? ', it was a draft' : ''})`;
+      }
+      return reply(`Merged ${how} into main of ${slug} (${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[repo] || ''}`.trim());
+    } catch (e) {
+      if (/GitHub 404/.test(e.message)) return reply(`No pull request #${num} on ${slug} (or the GitHub token can't see it).`);
+      return reply(`Couldn't merge PR #${num}: ${plainError(e)}.`);
+    }
+  }
   // `merge T35` (owner, Nov 28): merge a pushed Jarvis branch into main through a GitHub pull request, after a
   // second `confirm merge T35`. Never Bridges: its main is the live app and founders merge it themselves.
   if ((v === 'merge' && /^T\d+$/i.test(rest[0] || '')) || (v === 'confirm' && (rest[0] || '').toLowerCase() === 'merge' && /^T\d+$/i.test(rest[1] || ''))) {
@@ -1904,4 +1955,4 @@ function teachVoice(text,intent,project) {
   training.collect();
 }
 module.exports = { teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s+#?\d+(\s+[a-z0-9-]+)?$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

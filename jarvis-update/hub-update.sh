@@ -5,6 +5,7 @@
 # Requests (one word each): hub    newest server-hub main -> Jarvis bot, knowledge, learn job, X3 bot
 #                           tools  upgrade Claude Code, Codex, Ollama and Node 24 (Homebrew, as the admin account)
 #                           desk   newest ai-daytrading-bot main -> tradingserver (owner confirms in Discord first)
+#                           repairclaude / repaircodex   reinstall a broken Claude Code / Codex (owner confirms first)
 # Code only ever comes from GitHub main through Jarvis's read-only clones. Every step checks itself and rolls back:
 # if the bot does not stay up on new code, the previous copy goes back. Results: /usr/local/var/pondboys/update-result.txt
 stage() {
@@ -94,6 +95,20 @@ update_hub() {
     g clone -q --no-hardlinks "file://$SRC" "$ST/sh" && g -C "$ST/sh" checkout -q "$NEW" || { bad "can't stage ${NEW:0:7}"; rm -rf "$ST"; return; }
     for f in "$ST"/sh/jarvis-bot/*.js; do "$NODE" --check "$f" || { bad "syntax error in $(basename "$f") at ${NEW:0:7}; nothing installed"; rm -rf "$ST"; return; }; done
     bash -n "$ST/sh/jarvis-bot/install.sh" && bash -n "$ST/sh/jarvis-update/hub-update.sh" || { bad "installer syntax error at ${NEW:0:7}; nothing installed"; rm -rf "$ST"; return; }
+    # Owner, Dec 3: run Jarvis's tests on the new code before installing it, as jarvis with a throwaway home, 10 min max.
+    # A failing test stops the update (nothing installed). Not marked bad, so a flaky test can simply be retried.
+    if [ -d "$ST/sh/jarvis-bot/test" ]; then
+      stage tests
+      local TH; TH=$(mktemp -d /tmp/hubtest-home.XXXXXX); chown -R "$J":staff "$ST" "$TH"
+      local tout; tout=$(cd "$ST/sh/jarvis-bot" && sudo -u "$J" env HOME="$TH" PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin" perl -e 'alarm 600; exec @ARGV' "$NODE" --test 2>&1)
+      local trc=$?; rm -rf "$TH"
+      if [ $trc -ne 0 ]; then
+        local failed; failed=$(printf '%s\n' "$tout" | grep -E '^not ok' | sed -E 's/^not ok [0-9]+ - //' | head -5 | tr '\n' ';' | cut -c1-300)
+        bad "tests fail at ${NEW:0:7} (${failed:-exit $trc}); nothing installed, Jarvis stays on ${OLD:0:7}"; rm -rf "$ST"; return
+      fi
+      note "Tests passed on ${NEW:0:7} ($(printf '%s\n' "$tout" | awk '/^# pass/{print $3}') tests)."
+      stage hub
+    fi
     rm -rf "$APP.prev"; [ -d "$APP" ] && cp -Rp "$APP" "$APP.prev"
     if HUB_UPDATER=1 HUB_VERSION="$NEW" bash "$ST/sh/jarvis-bot/install.sh"; then
       sleep 20; local p1; p1=$(bot_running); sleep 25; local p2; p2=$(bot_running)
@@ -189,6 +204,25 @@ EOS
   if [ $rc -eq 0 ]; then note "$out"; else bad "$out"; fi
 }
 
+# Owner, Dec 3: `repair claude` / `repair codex` from Discord (confirmed there). The Dec 1-2 hangs were fixed by a
+# reinstall from the admin account; this does the same, picking the install type from where the program links to,
+# then checks it answers for the jarvis user within 20 s.
+repair_agent() {
+  local name=$1 bin=/opt/homebrew/bin/$1
+  [ -n "$ADMIN_USER" ] || { bad "repair $name: no admin account recorded (rerun jarvis-bot/install.sh once with sudo)"; return; }
+  local real; real=$(perl -MCwd -e 'print Cwd::abs_path(shift)' "$bin" 2>/dev/null)
+  local B=/opt/homebrew/bin/brew cmd=()
+  if [[ "$real" =~ /Caskroom/([^/]+)/ ]]; then cmd=("$B" reinstall --cask "${BASH_REMATCH[1]}")
+  elif [[ "$real" =~ /Cellar/([^/]+)/ ]]; then cmd=("$B" reinstall "${BASH_REMATCH[1]}")
+  elif [[ "$real" =~ node_modules/(@[^/]+/[^/]+|[^@/][^/]*)/ ]]; then cmd=(/opt/homebrew/bin/npm install -g "${BASH_REMATCH[1]}")
+  elif [ "$name" = claude ]; then cmd=("$B" install --cask claude-code)
+  else cmd=("$B" install --cask codex); fi
+  echo "repair $name: ${cmd[*]}"
+  if ! sudo -u "$ADMIN_USER" -H perl -e 'alarm 900; exec @ARGV' "${cmd[@]}" >/dev/null 2>&1; then bad "repair $name: '${cmd[*]}' failed (see /Library/Logs/hub-update.log)"; return; fi
+  local v; v=$(sudo -u "$J" -H perl -e 'alarm 20; exec @ARGV' "$bin" --version 2>/dev/null | head -1)
+  if [ -n "$v" ]; then note "Repaired $name: reinstalled and answering ($v)."; else bad "repair $name: reinstalled, but it still doesn't answer within 20 s"; fi
+}
+
 # Hub first (Dec 2): it installs fixes to this updater and to Jarvis, so a slow or stuck tools/desk step can't hold them back.
 phase=setup
 trap interrupted TERM
@@ -197,6 +231,8 @@ for m in $(echo "$modes" | tr ' ' '\n' | awk 'NF && !seen[$0]++' | awk '$0=="hub
     hub) stage hub; update_hub ;;
     tools) stage tools; update_tools ;;
     desk) stage desk; update_desk ;;
+    repairclaude) stage repair; repair_agent claude ;;
+    repaircodex) stage repair; repair_agent codex ;;
     *) echo "ignored request '$m'" ;;
   esac
 done

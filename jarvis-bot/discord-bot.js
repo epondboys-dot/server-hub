@@ -255,6 +255,7 @@ const HELP = [
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
+  '- `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers',
   '- `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
@@ -416,6 +417,20 @@ async function onText(msg, text) {
         return await withTyping(msg.channel, async () => send(msg.channel, await knowledge.answer(text.replace(/^ask\s+/i, ''))));
       } finally { busy = false; }
     }
+    // Owner, Dec 3: `repair claude` / `repair codex` reinstalls a broken agent through the root updater (it runs the
+    // reinstall from the admin account, then checks the program answers). Asks first; the same owner confirms.
+    const rep = /^repair\s+(claude|claude code|codex)$/i.exec(cmd);
+    if (rep) {
+      const agent = /codex/i.test(rep[1]) ? 'codex' : 'claude';
+      pendingRepair = { agent, by: msg.author.id, at: Date.now() };
+      return send(msg.channel, `Reinstall **${agent === 'claude' ? 'Claude Code' : 'Codex'}** on Jarvis? The updater reinstalls it from your admin account (your sign-in is kept), then checks it answers. Any ${agent === 'claude' ? 'Claude' : 'Codex'} work running on Jarvis gets cut off. Type \`confirm repair\` within 5 minutes.`);
+    }
+    if (cmd === 'confirm repair') {
+      if (!pendingRepair || pendingRepair.by !== msg.author.id || Date.now() - pendingRepair.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `repair claude` or `repair codex` first.');
+      const agent = pendingRepair.agent; pendingRepair = null;
+      updateWhenIdle([`repair${agent}`], msg.channel, 'Agent work is running.');
+      return;
+    }
     if (cmd === 'update status') return send(msg.channel, `Installed Jarvis: ${installedVersion().slice(0, 7)}\n${updateStatus(UPD_DIR, RESULT_FILE)}`);
     if (/^(update|updates|update (jarvis|hub|everything|all|tools|desk)|confirm update desk)$/i.test(cmd)) {
       const what = cmd.replace(/^update\s*/, '');
@@ -496,6 +511,7 @@ setInterval(async () => {
 // Daily morning post
 let lastPosted = '', lastBackup = '', lastUpdateDay = '';
 let pendingDeskUpdate = null;
+let pendingRepair = null; // { agent, by, at }
 setInterval(async () => {
   const now = new Date();
   const hm = now.toTimeString().slice(0, 5);

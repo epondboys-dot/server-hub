@@ -27,7 +27,7 @@ function updateStatus(dir, resultFile, now = Date.now()) {
     const progress = read(path.join(path.dirname(resultFile), 'update-progress.txt'));
     const result = read(resultFile);
     const id = text => /^id (\d+)\r?$/m.exec(text)?.[1];
-    const step = /^step (hub|tools|desk|recovery)\r?$/m.exec(progress)?.[1];
+    const step = /^step (hub|tests|tools|desk|repair|recovery)\r?$/m.exec(progress)?.[1];
     const start = /^started (\d+)\r?$/m.exec(progress)?.[1];
     if (id(progress) && id(progress) !== id(result) && step && start) {
       const minutes = Math.max(0, Math.floor((now / 1000 - Number(start)) / 60));

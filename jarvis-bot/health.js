@@ -92,7 +92,7 @@ function agentFix(bin, agent) {
   const npmPkg = /node_modules\/(@[^/]+\/[^/]+|[^@/][^/]*)\//.exec(real);
   const cmd = cask ? `brew reinstall --cask ${cask[1]}` : cellar ? `brew reinstall ${cellar[1]}` : npmPkg ? `npm install -g ${npmPkg[1]}`
     : agent === 'claude' ? 'brew reinstall --cask claude-code' : 'brew reinstall --cask codex';
-  return `from your admin account: \`${cmd}\``;
+  return `send \`repair ${agent}\` (or from your admin account: \`${cmd}\`)`;
 }
 async function agentReadings(cfg) {
   const out = [];
