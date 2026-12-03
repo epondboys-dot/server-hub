@@ -1609,13 +1609,19 @@ async function converse(text, author, cfg, reply, ctx = {}) {
 
   // Cheap pre-check: is a project word in the message? Then it can set the focus even for chat.
   const words = t0.toLowerCase().match(/[a-z0-9-]+/g) || [];
-  const named = words.map(w => PROJECTS[w]).find(Boolean);
+  // Owner, Dec 3: "For the health command, can we change the temperatures to Fahrenheit" went to Sixes (the last
+  // project). Talk about Jarvis himself (his commands, health, kill switch, posts, his own code) is the hub project,
+  // unless another project is named.
+  const aboutJarvis = /\b(jarvis|health (command|check|report|readings?|alerts?)|kill switch|morning (post|briefing)|daily digest|(your|jarvis'?s?) (own )?(commands?|code|replies|messages|settings))\b/i.test(t0);
+  const named = words.map(w => PROJECTS[w]).find(Boolean) || (aboutJarvis ? 'server-hub' : undefined);
   const focus = named || state.focus[channel] || null;
   const lastPlan = latestTask(channel, ['planned'], 2 * 3600 * 1000);
   let c;
   const prev = lastRoute.get(channel) || null;
   if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
   else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev); } catch (e) { console.error('classify failed:', e.message); return false; } }
+  const otherNamed = words.some(w => PROJECTS[w] && PROJECTS[w] !== 'server-hub');
+  if (aboutJarvis && !otherNamed && c.project && PROJECTS[c.project] && PROJECTS[c.project] !== 'server-hub') c.project = 'hub';
   const repo = PROJECTS[c.project] || (c.intent === 'action' ? null : focus);
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.

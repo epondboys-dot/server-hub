@@ -28,6 +28,8 @@ const T = cfg => ({
   memFreeWarnPct: +cfg.HEALTH_MEM_FREE_WARN_PCT || 8,
   backupWarnDays: +cfg.HEALTH_BACKUP_WARN_DAYS || 2, backupBadDays: +cfg.HEALTH_BACKUP_BAD_DAYS || 7,
 });
+// Owner, Dec 3: show temperatures in Fahrenheit. Readings and alert limits stay in Celsius inside; only the text changes.
+const degF = c => `${Math.round(c * 9 / 5 + 32)}°F`;
 const tempLevel = (v, warn, bad) => (v == null ? INFO : v >= bad ? BAD : v >= warn ? WARN : OK);
 const diskLevel = (freePct, t) => (freePct == null ? INFO : freePct < t.diskFreeBadPct ? BAD : freePct < t.diskFreeWarnPct ? WARN : OK);
 
@@ -51,8 +53,8 @@ async function jarvisReadings(cfg, t) {
     try {
       const j = JSON.parse(m.out.trim().split('\n').pop());
       const cpu = j.temp && (j.temp.cpu_temp_avg ?? j.temp.cpu), gpu = j.temp && (j.temp.gpu_temp_avg ?? j.temp.gpu);
-      if (cpu != null) r.push({ key: 'jarvis.cpuTemp', label: 'CPU temp', value: `${Math.round(cpu)}°C`, level: tempLevel(cpu, t.cpuWarn, t.cpuBad), num: cpu });
-      if (gpu != null) r.push({ key: 'jarvis.gpuTemp', label: 'GPU temp', value: `${Math.round(gpu)}°C`, level: tempLevel(gpu, t.gpuWarn, t.gpuBad), num: gpu });
+      if (cpu != null) r.push({ key: 'jarvis.cpuTemp', label: 'CPU temp', value: `${degF(cpu)}`, level: tempLevel(cpu, t.cpuWarn, t.cpuBad), num: cpu });
+      if (gpu != null) r.push({ key: 'jarvis.gpuTemp', label: 'GPU temp', value: `${degF(gpu)}`, level: tempLevel(gpu, t.gpuWarn, t.gpuBad), num: gpu });
     } catch {}
   }
   const th = await run('/usr/bin/pmset', ['-g', 'therm']);
@@ -141,16 +143,16 @@ async function paPcReadings(cfg, t, workerOp) {
   const j = parseHealth(out);
   if (!j) return { name: 'PA PC', online: false, readings: [], note: /skipped|refused|not set up|Not an allowed/i.test(out) ? (/Not an allowed/i.test(out) ? 'worker not updated yet (it updates itself after the next `update`)' : 'not reachable (asleep, off or offline?)') : 'no reading' };
   const r = [];
-  if (j.gpu) r.push({ key: 'pa.gpuTemp', label: `GPU temp (${j.gpu.name.replace(/^NVIDIA GeForce /, '')})`, value: `${Math.round(j.gpu.temp)}°C, ${j.gpu.util}% busy, ${Math.round(j.gpu.memUsed / 1024 * 10) / 10}/${Math.round(j.gpu.memTotal / 1024)} GB VRAM`, level: tempLevel(j.gpu.temp, t.gpuWarn, t.gpuBad), num: j.gpu.temp });
+  if (j.gpu) r.push({ key: 'pa.gpuTemp', label: `GPU temp (${j.gpu.name.replace(/^NVIDIA GeForce /, '')})`, value: `${degF(j.gpu.temp)}, ${j.gpu.util}% busy, ${Math.round(j.gpu.memUsed / 1024 * 10) / 10}/${Math.round(j.gpu.memTotal / 1024)} GB VRAM`, level: tempLevel(j.gpu.temp, t.gpuWarn, t.gpuBad), num: j.gpu.temp });
   if (j.cpuLoad != null) r.push({ key: 'pa.load', label: 'CPU load', value: `${j.cpuLoad}%`, level: OK });
   if (j.memFreeGB != null) { const fp = pct(j.memFreeGB, j.memTotalGB); r.push({ key: 'pa.mem', label: 'Memory free', value: `${j.memFreeGB} of ${j.memTotalGB} GB`, level: fp != null && fp < t.memFreeWarnPct ? WARN : OK }); }
   for (const v of j.volumes || []) { const fp = pct(v.freeGB, v.sizeGB); r.push({ key: `pa.vol.${v.drive}`, label: `Drive ${v.drive.replace(/:$/, '')}`, value: `${v.freeGB} GB free of ${v.sizeGB} (${fp}%)`, level: diskLevel(fp, t) }); }
   for (const d of j.disks || []) {
     const bad = d.health && d.health !== 'Healthy';
     const hot = d.temp != null && d.temp >= t.diskTempWarn;
-    r.push({ key: `pa.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${d.temp}°C` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
+    r.push({ key: `pa.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${degF(d.temp)}` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
   }
-  if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(Math.round).join('/')}°C (motherboard, not the CPU)`, level: INFO });
+  if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(degF).join('/')} (motherboard, not the CPU)`, level: INFO });
   if ('desktopUser' in j) r.push(j.desktopUser
     ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
     : { key: 'pa.desktop', label: 'Signed in', value: 'NO: sitting at the sign-in screen, so Codex can\'t read files. Send `restart pa pc` (autologin signs back in)', level: WARN });
@@ -170,7 +172,7 @@ async function tradingReadings(cfg, t) {
   const j = parseHealth(res.out);
   if (!j) return { name: 'tradingserver', online: res.ok || /REFUSED/.test(res.out), readings: [], note: /REFUSED/.test(res.out) ? 'online, but its desk script is older and has no health reading yet (one-time install: see `health help`)' : 'not reachable over Tailscale' };
   const r = [];
-  if (j.cpuTemp != null) r.push({ key: 'ts.cpuTemp', label: 'CPU temp', value: `${Math.round(j.cpuTemp)}°C`, level: tempLevel(j.cpuTemp, t.cpuWarn, t.cpuBad), num: j.cpuTemp });
+  if (j.cpuTemp != null) r.push({ key: 'ts.cpuTemp', label: 'CPU temp', value: `${degF(j.cpuTemp)}`, level: tempLevel(j.cpuTemp, t.cpuWarn, t.cpuBad), num: j.cpuTemp });
   if (j.load != null) r.push({ key: 'ts.load', label: 'CPU load', value: `${j.load} (${j.cores} cores)`, level: j.cores && j.load > j.cores * 2 ? WARN : OK });
   if (j.memTotalKB) { const fp = pct(j.memFreeKB, j.memTotalKB); r.push({ key: 'ts.mem', label: 'Memory free', value: `${(j.memFreeKB / 2 ** 20).toFixed(1)} of ${(j.memTotalKB / 2 ** 20).toFixed(1)} GB (${fp}%)`, level: fp < t.memFreeWarnPct ? WARN : OK }); }
   if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
@@ -252,4 +254,4 @@ const HELP = [
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { collect, format, oneLine, alerts, HELP, _test: { parseHealth, tempLevel, diskLevel, T } };
+module.exports = { collect, format, oneLine, alerts, HELP, _test: { parseHealth, tempLevel, degF, diskLevel, T } };
