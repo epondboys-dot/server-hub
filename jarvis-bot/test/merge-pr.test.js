@@ -31,7 +31,7 @@ test('merge pr previews, then merges exactly the previewed commit', async t => {
   assert.match(await send('confirm merge pr 19'), /first so you can see/);
   const preview = await send('merge pr 19');
   assert.match(preview, /PR #19.*Voice notes/s); assert.match(preview, /voice-notes\.js/); assert.match(preview, /merges cleanly/);
-  assert.match(await send('confirm merge pr 19'), /Merged PR #19 into main of org\/server-hub.*update/s);
+  assert.match(await send('confirm merge pr19'), /Merged PR #19 into main of org\/server-hub.*update/s); // no space works too
   assert.equal(calls.at(-1).payload.sha, A);
 });
 
