@@ -54,7 +54,11 @@ if (!token || /paste|your|xxx/i.test(token) || !owners.length || !owners.every(i
   console.log('Jarvis is not configured yet: set DISCORD_BOT_TOKEN and OWNER_DISCORD_ID in ' + ENV_FILE);
   process.exit(0); // clean exit, so launchd does not keep restarting it
 }
-const channelId = /^\d{17,20}$/.test(cfg.JARVIS_CHANNEL_ID || '') ? cfg.JARVIS_CHANNEL_ID : null;
+const configuredHome = /^\d{17,20}$/.test(cfg.JARVIS_CHANNEL_ID || '') ? cfg.JARVIS_CHANNEL_ID : null;
+const rules = require('./channel-rules');
+const registry = rules.load(path.join(os.homedir(),'.jarvis-channels.json'),configuredHome);
+const channelId = configuredHome || (registry && [...registry].find(([,r]) => r.profile==='owner')?.[0]) || null;
+const restrictedWork = require('./channel-work').createWork({allocate:tasks.allocateChannelId,context:knowledge.channelContext});
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(cfg.OLLAMA_URL)) {
   console.error('OLLAMA_URL must point at this machine (127.0.0.1). Refusing to start.');
   process.exit(0);
@@ -286,13 +290,20 @@ client.once(Events.ClientReady, async c => {
 });
 
 client.on(Events.MessageCreate, async msg => {
-  if (msg.author.bot || !owners.includes(msg.author.id)) return; // only the listed owners, never other people or bots
   const isDM = !msg.guild;
-  if (!isDM) {
-    if (channelId && msg.channelId !== channelId) return;
-    if (!channelId && !msg.mentions.has(client.user)) return;
-  }
+  const meta = {channel:msg.channelId,author:msg.author.id,owner:owners.includes(msg.author.id),bot:msg.author.bot,
+    dm:isDM,mentioned:msg.mentions.has(client.user),attachments:msg.attachments.size};
+  const policy = rules.gate(registry,owners,channelId,meta);
+  if (!policy) return;
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
+  if (policy.profile !== 'owner') {
+    const reply = t => send(msg.channel,t);
+    const action = rules.parse(policy,text);
+    const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
+    if (!action || meta.attachments || ['cancel','help','status','tasks'].includes(action.cmd)) return run();
+    if (tasks.busyLabel()) return reply('Project work is busy. Try again shortly.');
+    return tasks.exclusive('project channel task',reply,run);
+  }
   const audio = [...msg.attachments.values()].find(a => /^audio\//i.test(a.contentType || '') || /\.(ogg|opus|m4a|mp3|wav|webm)$/i.test(a.name || ''));
   const voiceCommand = /^(use|teach) voice (\d+)(?: as (look|work) (hub|crease|sixes|retro|trading))?$/i.exec(text);
   if (audio || voiceCommand) {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Bridges to Brilliance app code on Jarvis (owner request, Nov 26). Run on Jarvis as the admin account:
-#   sudo bash setup-bridges.sh key                      -> makes Jarvis's read-only key for the Bridges repo and prints it
-#   sudo bash setup-bridges.sh clone <org>/<repo>       -> after the key is added to that repo as a READ-ONLY deploy key
+#   sudo bash setup-bridges.sh key                      -> makes Jarvis's project deploy key for the Bridges repo and prints it
+#   sudo bash setup-bridges.sh clone <org>/<repo>       -> after the key is added to that repo as a project-scoped deploy key (write access for task-branch publishing)
 # What Jarvis gets: the app's CODE only (Base44 never exports client data or secrets), at /Users/jarvis/projects/bridges-app.
 # Agents work on copies; Jarvis pushes finished work only to jarvis/T<n> branches (enforced twice). Because Base44 syncs GitHub main straight into
 # the live app, nothing reaches main except by an owner's own push/merge. Never run the app here against live Base44 data.
@@ -10,7 +10,7 @@ J=jarvis; JH=/Users/$J; KEY=$JH/.ssh/bridges_deploy_ed25519; DEST=$JH/projects/b
 as_j() { sudo -u "$J" -H bash -lc "$1"; }
 case "${1:-}" in
   key)
-    as_j "mkdir -p ~/.ssh && chmod 700 ~/.ssh && { [ -f '$KEY' ] || ssh-keygen -q -t ed25519 -N '' -C 'jarvis-read-only (Bridges)' -f '$KEY'; }"
+    as_j "mkdir -p ~/.ssh && chmod 700 ~/.ssh && { [ -f '$KEY' ] || ssh-keygen -q -t ed25519 -N '' -C 'jarvis task branches (Bridges)' -f '$KEY'; }"
     echo; echo "Add this as a deploy key on the Bridges repo (Settings > Deploy keys > Add deploy key)."
     echo "Title: Jarvis. Tick 'Allow write access' (Jarvis pushes only jarvis/T<n> branches; founders merge)."; echo
     cat "$KEY.pub"; echo ;;
@@ -27,7 +27,11 @@ case "${1:-}" in
 #!/bin/sh
 # Bridges: Jarvis may only push his own task branches (jarvis/T<n>). main is the live app; founders merge.
 while read local_ref local_sha remote_ref remote_sha; do
-  case "$remote_ref" in refs/heads/jarvis/T[0-9]*) ;; *) echo "Refused: Jarvis only pushes jarvis/T<n> branches (tried $remote_ref)." >&2; exit 1 ;; esac
+  case "$remote_ref" in
+    refs/heads/jarvis/T*) number=${remote_ref#refs/heads/jarvis/T} ;;
+    *) exit 1 ;;
+  esac
+  case "$number" in ''|*[!0-9]*) echo "Refused: expected a numeric task branch." >&2; exit 1 ;; esac
   [ "$local_sha" = 0000000000000000000000000000000000000000 ] && { echo "Refused: Jarvis never deletes remote branches." >&2; exit 1; }
 done
 exit 0

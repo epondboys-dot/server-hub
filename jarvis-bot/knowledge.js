@@ -113,8 +113,9 @@ function readTaskState() {
   try { return JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
 }
+const {mayLearn} = require('./training');
 function taskMaterial(st) {
-  return Object.values(st.tasks || {}).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
+  return Object.values(st.tasks || {}).filter(mayLearn).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
     const sections = [
       `Request: ${String(t.request || '').slice(0, 1500)}`,
       `Agent: ${t.doneBy || t.agent || ''}`,
@@ -146,7 +147,7 @@ function howItWent(t) {
 function phraseMaterial() {
   let list; try { list = JSON.parse(fs.readFileSync(path.join(HOME, 'hub', 'phrases.json'), 'utf8')); } catch { return []; }
   if (!Array.isArray(list) || !list.length) return [];
-  const lines = list.map(p => `- "${String(p.text || '').slice(0, 200)}" means ${p.route && p.route.intent}${p.route && p.route.action ? ` / ${p.route.action}` : ''}${p.route && p.route.project ? ` on ${p.route.project}` : ''}`);
+  const lines = list.filter(mayLearn).map(p => `- "${String(p.text || '').slice(0, 200)}" means ${p.route && p.route.intent}${p.route && p.route.action ? ` / ${p.route.action}` : ''}${p.route && p.route.project ? ` on ${p.route.project}` : ''}`);
   return [{ project: 'server-hub', source: 'owner phrases and corrections (phrases.json)', text: mask(`How the owner phrases requests to Jarvis (taught or corrected by him):\n${lines.join('\n')}`).slice(0, 12000) }];
 }
 
@@ -342,6 +343,11 @@ async function contextFor(question, k = 5, floor = 0.55, project = null) {
     return hits.length ? hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n') : '';
   } catch { return ''; }
 }
+async function channelContext(question, project) {
+  if (!['bridges-app','x3-discord-admin-ai'].includes(project)) return '';
+  const hits = await search(question,8,project).catch(()=>[]);
+  return hits.filter(h => h.score>=0.55 && /^[\w./-]+\.(?:md|txt)$/i.test(h.source)).map(h=>h.source+'\n'+h.text).join('\n').slice(0,6000);
+}
 async function answer(question) {
   const hits = await search(question, 8);
   if (!hits.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
@@ -372,7 +378,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
+module.exports = { channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
