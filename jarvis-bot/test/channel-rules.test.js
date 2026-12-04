@@ -7,7 +7,7 @@ const {gate,load,parse}=require('../channel-rules');
 const {createWork}=require('../channel-work');
 const example=require('../jarvis-channels.example.json').channels;
 const home='100000000000000001', bridges='100000000000000002', x3='100000000000000003';
-const b=example['<bridges channel id>'],x=example['<x3 channel id>'];
+const b=example['1578452626884796651'],x=example['<x3 channel id>'];
 const owners=b.people.slice(0,2), founder=b.people[2];
 const policies=new Map([[home,{profile:'owner'}],[bridges,b],[x3,x]]);
 function fixture(t) {
