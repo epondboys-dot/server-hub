@@ -21,7 +21,16 @@ test('training examples record agent work with the owner verdict, mask secrets a
       T62: { id: 'T62', repo: 'server-hub', kind: 'look', status: 'answered', agent: 'claude', localTried: true, plan: 'The queue works like this' },
     });
     fs.writeFileSync(path.join(home, 'hub', 'phrases.json'), JSON.stringify([{ text: 'whats up with sixes', route: { intent: 'look', project: 'lax-sixes' } }]));
+    const taskPath=path.join(home,'hub/tasks/tasks.json');
+    const scoped=JSON.parse(fs.readFileSync(taskPath));
+    scoped.tasks.T99={id:'T99',profile:'bridges-founders',training:'off',plan:'restricted plan',status:'done'};
+    fs.writeFileSync(taskPath,JSON.stringify(scoped));
+    const phraseFile=path.join(home,'hub/phrases.json');
+    const list=JSON.parse(fs.readFileSync(phraseFile));
+    list.push({profile:'x3-owner',training:'off',text:'restricted phrase',route:{intent:'look'}});
+    fs.writeFileSync(phraseFile,JSON.stringify(list));
     let s = tr.collect();
+    assert.doesNotMatch(fs.readFileSync(path.join(tr.DIR,'examples.jsonl'),'utf8'),/restricted/);
     assert.equal(s.total, 5);
     assert.deepEqual(s.byVerdict, { approved: 1, merged: 1, rejected: 1, answered: 1, 'owner taught': 1 });
     assert.equal(s.withDiff, 1);

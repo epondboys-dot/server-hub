@@ -100,6 +100,10 @@ server-hub; permission Contents: Read and write. Then on Jarvis: `sudo nano /Use
 after `JARVIS_PUSH_TOKEN=`, save, and `sudo launchctl kickstart -k system/com.pondboys.jarvis-bot`.
 Bridges uses its own deploy key and pushes automatically; Sixes and Crease push from the PA PC (`push sixes`).
 
+## Project channels
+
+The owner channel and owner DMs handle hub administration. A private registry can enable project-only conversations for Bridges founders and designated X3 owners. See the [channel permissions and Mac setup](../jarvis-bridges/README.md#discord-channel-setup).
+
 ## Local model bake-off
 
 In the owner channel, send `training` to refresh the local history, then `models` to see installed sizes, configured roles and last observed use. Last use is unknown until a probe or comparison observes the model. `health` checks the Ollama version, loaded VRAM, model directory size and a one-line reply from the agent and fast models within 30 seconds.

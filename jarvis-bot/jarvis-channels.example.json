@@ -1,0 +1,67 @@
+{
+  "channels": {
+    "1573433447760928810": {
+      "profile": "owner"
+    },
+    "1578452626884796651": {
+      "profile": "bridges-founders",
+      "people": [
+        "635179172918067200",
+        "1130517818367037470",
+        "557739467037736984",
+        "706255335274577927",
+        "565361779102711814",
+        "635970203632795659"
+      ],
+      "projects": [
+        "bridges-app"
+      ],
+      "commands": [
+        "chat",
+        "look",
+        "plan",
+        "revise",
+        "go",
+        "retry",
+        "cancel",
+        "tasks",
+        "status",
+        "push",
+        "help"
+      ],
+      "approve": "people",
+      "knowledge": [
+        "bridges-app"
+      ],
+      "training": "off"
+    },
+    "1578453267330113736": {
+      "profile": "x3-owner",
+      "people": [
+        "635179172918067200",
+        "1130517818367037470"
+      ],
+      "projects": [
+        "x3-discord-admin-ai"
+      ],
+      "commands": [
+        "chat",
+        "look",
+        "plan",
+        "revise",
+        "go",
+        "retry",
+        "cancel",
+        "tasks",
+        "status",
+        "push",
+        "help"
+      ],
+      "approve": "owner",
+      "knowledge": [
+        "x3-discord-admin-ai"
+      ],
+      "training": "off"
+    }
+  }
+}

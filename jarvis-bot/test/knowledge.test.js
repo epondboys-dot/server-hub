@@ -25,7 +25,15 @@ test('learning keeps actual task outcomes and project questions search only the 
     const { input } = JSON.parse(options.body);
     return { ok: true, json: async () => ({ embeddings: input.map(() => [1, 0]) }) };
   });
+  for (const name of ['bridges-app','x3-discord-admin-ai']) {
+    const project=path.join(process.env.KB_PROJECTS,name);
+    fs.mkdirSync(path.join(project,'.git'),{recursive:true});
+    fs.writeFileSync(path.join(project,'README.md'),name+' isolated project document');
+  }
   await kb.learn({ cards: false, log() {} });
+  const scoped=await kb.channelContext('project document','bridges-app');
+  assert.match(scoped,/bridges-app isolated/);
+  assert.doesNotMatch(scoped,/x3-discord|Legacy video/);
   const hub = await kb.contextFor('what happened?', 50, 0, 'server-hub');
   assert.match(hub, /Agent-reported outcome:\nVerified queue behavior/);
   assert.match(hub, /Recorded error:\nWorker was offline/);

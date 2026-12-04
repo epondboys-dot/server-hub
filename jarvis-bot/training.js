@@ -71,17 +71,25 @@ function fromTask(t) {
   return out;
 }
 
+function mayLearn(row) {
+  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner');
+}
 function collect() {
   let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
   const old = new Map();
-  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); old.set(e.meta.key, e); } catch {} }
+  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
   const fresh = [];
-  for (const t of Object.values(state.tasks || {})) fresh.push(...fromTask(t));
+  for (const t of Object.values(state.tasks || {})) {
+    if (mayLearn(t)) fresh.push(...fromTask(t));
+    else for (const kind of ['look','do','plan']) old.delete(t.id+':'+kind);
+  }
   let phrases = []; try { phrases = JSON.parse(readOr(PHRASES_FILE, '[]')); } catch {}
-  for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route)
+  for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route) {
+    if (!mayLearn(p)) {old.delete('phrase:'+String(p.text).toLowerCase().trim()); continue;}
     fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
       assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
       meta: { verdict: 'owner taught', ...(p.source === 'voice' && {source:'voice'}), ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
+  }
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;
@@ -103,4 +111,4 @@ function summary(list) {
     withDiff: list.filter(e => e.meta.hasDiff).length, file: FILE };
 }
 
-module.exports = { collect, summary, savePrompt, saveDiff, mask, DIR };
+module.exports = { mayLearn, collect, summary, savePrompt, saveDiff, mask, DIR };
