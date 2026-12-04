@@ -6,10 +6,10 @@ const {execFileSync}=require('node:child_process');
 const {gate,load,parse}=require('../channel-rules');
 const {createWork}=require('../channel-work');
 const example=require('../jarvis-channels.example.json').channels;
-const home='100000000000000001', bridges='100000000000000002', x3='100000000000000003';
-const b=example['1578452626884796651'],x=example['1578453267330113736'];
+const home='1573433447760928810', bridges='1578452626884796651', x3='1578453267330113736';
+const b=example[bridges],x=example[x3];
 const owners=b.people.slice(0,2), founder=b.people[2];
-const policies=new Map([[home,{profile:'owner'}],[bridges,b],[x3,x]]);
+const policies=new Map(Object.entries(example));
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'channel-rules-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
