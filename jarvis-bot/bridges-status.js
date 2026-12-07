@@ -68,4 +68,31 @@ function rowsFrom(ownerTasks = [], file = CHANNEL_TASKS) {
   return [...fromChannels, ...fromOwner].sort((a, b) => +a.id.slice(1) - +b.id.slice(1));
 }
 
-module.exports = { queue, format, rowsFrom };
+// Weekly founder digest (owner, Dec 7): posted in the founders' channel. What changed in the app on main this week,
+// what waits for a founder, plans waiting for go, and anything stuck. Facts only, from git and the task list.
+let mask = s => s; try { mask = require('./training').mask; } catch {}
+async function digest({ rows, repo = REPO, git = gitRun, now = Date.now(), days = 7 }) {
+  const q = await queue({ rows, repo, git, now });
+  const since = new Date(now - days * 864e5).toISOString();
+  let commits = [];
+  try {
+    commits = (await git(repo, ['log', 'refs/remotes/origin/main', `--since=${since}`, '--no-merges', '--format=%h%x09%an%x09%s', '-n', '25']))
+      .trim().split('\n').filter(Boolean).map(l => { const [h, who, ...s] = l.split('\t'); return { h, who, s: s.join(' ').slice(0, 100) }; });
+  } catch {}
+  const recent = x => x.age != null && x.age <= 2 * days * 864e5; // age = when the task started, so a wider window
+  const out = [`**Bridges weekly update** (${new Date(now - days * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })} to ${new Date(now).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })})`];
+  if (q.fetchError) out.push(`(Couldn't reach GitHub, so this may be out of date.)`);
+  out.push(commits.length ? `**Changed in the app this week** (${commits.length} change${commits.length === 1 ? '' : 's'} on main):` : '**Changed in the app this week:** nothing new on main.');
+  out.push(...commits.slice(0, 12).map(c => `- ${c.s} (${c.who}, \`${c.h}\`)`));
+  if (commits.length > 12) out.push(`- and ${commits.length - 12} more`);
+  out.push(q.waiting.length ? `**Waiting for a founder to review** (${q.waiting.length}):` : '**Waiting for review:** nothing.');
+  out.push(...q.waiting.map(x => `- **${x.id}** ${x.request}${x.age != null ? ` (${Math.round(x.age / 864e5)} d)` : ''} · branch \`jarvis/${x.id}\``));
+  const merged = q.merged.filter(recent);
+  if (merged.length) out.push(`**Recently merged Jarvis work:** ${merged.map(x => x.id).join(', ')}`);
+  if (q.planned.length) out.push(`**Plans waiting for \`go\`** (${q.planned.length}):`, ...q.planned.map(x => `- **${x.id}** ${x.request}`));
+  if (q.stuck.length) out.push(`**Stuck** (\`retry\` or \`cancel\`):`, ...q.stuck.map(x => `- **${x.id}** ${x.request}`));
+  out.push('`status` here shows the live queue any time.');
+  return mask(out.join('\n'));
+}
+
+module.exports = { queue, format, rowsFrom, digest };
