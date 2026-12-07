@@ -1557,6 +1557,24 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const t0 = text.trim();
   state.focus = state.focus || {};
 
+  const clarifyKey = JSON.stringify([channel, ctx.userId || author]);
+  const pc = pendingClarify.get(clarifyKey);
+  if (pc && Date.now() - pc.at >= 15 * 60000) pendingClarify.delete(clarifyKey);
+  else if (pc) {
+    if (/^(never mind|nevermind|cancel that|forget it)[.! ]*$/i.test(t0)) {
+      pendingClarify.delete(clarifyKey);
+      await reply('Dropped that question.');
+      return true;
+    }
+    // An answer to a question is not approval of an unrelated waiting plan.
+    if (APPROVE_RE.test(t0)) {
+      await reply('Please answer the clarification with the specific thing you mean. To approve a plan, send its exact approve T<number> command.');
+      return true;
+    }
+    pendingClarify.delete(clarifyKey);
+    return converse(pc.text + ' (to the question "' + pc.question + '" the owner answered: ' + t0 + ')', author, cfg, reply, { ...ctx, noClarify: true });
+  }
+
   // Several plans waiting: a bare "go" is ambiguous, so ask instead of picking the newest (owner, Nov 29).
   // Every plan still waiting counts, however old it is (an 8-hour-old plan is still waiting for a go).
   const plansWaiting = () => Object.values(state.tasks).filter(x => x.channel === channel && !x.dismissed && !x.queued && x.status === 'planned').sort((a, b) => a.n - b.n);
@@ -1629,12 +1647,6 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     return true;
   }
 
-  // Answer to a clarifying question Jarvis asked: read the original message together with the answer.
-  const pc = pendingClarify.get(channel);
-  if (pc && Date.now() - pc.at < 15 * 60000 && !APPROVE_RE.test(t0)) {
-    pendingClarify.delete(channel);
-    return converse(`${pc.text} (to the question "${pc.question}" the owner answered: ${t0})`, author, cfg, reply, { ...ctx, noClarify: true });
-  }
   // Answer to "which project?"
   const waiting = pendingAsk.get(channel);
   if (waiting && PROJECTS[t0.toLowerCase()]) {
@@ -1671,19 +1683,30 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const prev = lastRoute.get(channel) || null;
   if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
   else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev); } catch (e) { console.error('classify failed:', e.message); return false; } }
+  // After the owner answered one question, only give up if the answer still left nothing to do; a clear route goes ahead
+  // even when the model would like to ask again.
+  if (c.clarify && !known && !(ctx.noClarify && (c.intent !== 'chat' || (c.then || []).length))) {
+    if (ctx.noClarify) {
+      await reply('I still cannot tell which action you mean. Please send a new request naming the device, project, or report.');
+    } else {
+      pendingClarify.set(clarifyKey, { text: t0, question: c.clarify, at: Date.now() });
+      await reply(c.clarify);
+    }
+    return true;
+  }
   const otherNamed = words.some(w => PROJECTS[w] && PROJECTS[w] !== 'server-hub');
   if (aboutJarvis && !otherNamed && c.project && PROJECTS[c.project] && PROJECTS[c.project] !== 'server-hub') c.project = 'hub';
   const repo = PROJECTS[c.project] || (c.intent === 'action' ? null : focus);
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.
-  if (c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
+  if (!ctx.noClarify && c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
     learnPhrase(prev.text, { intent: c.intent, action: c.action, project: c.project });
     await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
   // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
   // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
   // planned, skipping it if it is still waiting in line). If that task can't be pinned down, drop nothing and ask.
-  if (c.corrects && prev && prev.request && Date.now() - prev.at < 10 * 60000 && ['work', 'look'].includes(c.intent) && ['work', 'look'].includes(prev.route.intent)
+  if (!ctx.noClarify && c.corrects && prev && prev.request && Date.now() - prev.at < 10 * 60000 && ['work', 'look'].includes(c.intent) && ['work', 'look'].includes(prev.route.intent)
     && PROJECTS[c.project] && PROJECTS[c.project] !== prev.repo) {
     c = { ...c, request: prev.request, pickFrom: prev.pickFrom, revise: false };
     const made = (prev.tasks || []).map(id => state.tasks[id]).filter(Boolean);
@@ -1711,11 +1734,6 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   const origin = { at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, tasks: [], route: { intent: c.intent, action: c.action || null, project: c.project || null } };
   lastRoute.set(channel, origin);
-  if (c.clarify && !ctx.noClarify && !known && !['chat', 'discuss'].includes(c.intent) && !c.task) {
-    pendingClarify.set(channel, { text: t0, question: c.clarify, at: Date.now() });
-    await reply(c.clarify);
-    return true;
-  }
   if (c.intent === 'chat' && !(c.then || []).length) return false;
   let steps = [...(c.intent !== 'chat' ? [{ ...c, repo, first: true }] : []), ...(c.then || []).map(st => ({ ...st, repo: PROJECTS[st.project] || null }))];
   if (steps.length > 1) {
