@@ -313,5 +313,8 @@ test('live routing honors the fast role and preserves legacy fallback', async ()
     await tasks.converse('hello there', 'owner', cfg, async()=>{}, {channel,history:[]});
     assert.equal(requests.length,1);
     assert.equal(requests[0].model,expected);
+    assert.ok(requests[0].format.properties.intent.enum.includes('action'));
+    assert.ok(!requests[0].format.properties.intent.enum.includes('daily_summary'));
+    assert.deepEqual(requests[0].format.properties.action.enum,['none',null]);
   }
 });

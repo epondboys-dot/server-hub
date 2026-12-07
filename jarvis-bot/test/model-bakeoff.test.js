@@ -58,6 +58,7 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.ok(prompts.every(p => p.messages[0].content.includes('machine_health:')));
   assert.ok(prompts.every(p => p.messages[0].content.includes('daily_summary:')));
   assert.ok(prompts.every(p => !p.messages[1].content.includes('Phrases the owner has taught')));
+  assert.ok(prompts.every(p => JSON.stringify(p.format) === JSON.stringify(require('../router-prompt').schema())));
   assert.match(report,/8\.0 .*20\.0 GB/);
   assert.match(report,/peak total loaded model VRAM 40\.0 GB/);
   assert.match(report,/same model as main brain/);
@@ -116,4 +117,41 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   await bench.practice(cfg,[task],judge,dir);
   assert.equal(judges,1);
   assert.match(bench.practiceSummary(dir),/1\/1 matched/);
+});
+
+
+test('memory checks alternate installed models, preserve settings and disclose missing observations',async t=>{
+  const probes=[];
+  let mode='both';
+  const server=http.createServer(async(req,res)=>{
+    res.setHeader('content-type','application/json');
+    if(req.url==='/api/tags') return res.end(JSON.stringify({models:[{name:'main:1'},{name:'small:1'}]}));
+    if(req.url==='/api/show') return res.end('{"details":{"family":"qwen"}}');
+    if(req.url==='/api/ps') {
+      if(mode==='unknown') {res.statusCode=503; return res.end('{}');}
+      return res.end(JSON.stringify({models:mode==='both'?[{name:'main:1',size_vram:23e9},{name:'small:1',size_vram:5e9}]:[{name:probes.at(-1).model,size_vram:5e9}]}));
+    }
+    let body='';for await(const chunk of req) body+=chunk;
+    probes.push(JSON.parse(body));
+    if(mode==='failed') {res.statusCode=500;return res.end('{}');}
+    res.end('{"message":{"content":"OK"},"load_duration":123000000}');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
+  const cfg={OLLAMA_URL:'http://127.0.0.1:'+server.address().port,OLLAMA_AGENT_MODEL:'main:1',OLLAMA_FAST_MODEL:'old:1'};
+  const before=JSON.stringify(cfg),dir=path.join(home,'memory');
+  assert.match(await bench.run(cfg,'memory',[],null,{dir}),/Use bakeoff memory/);
+  assert.match(await bench.run(cfg,'memory',['missing'],null,{dir}),/missing/);
+  assert.match(await bench.run(cfg,'memory',['main:1'],null,{dir}),/different/);
+  assert.match(await bench.run(cfg,'memory',['bad-cloud:1'],null,{dir}),/local model/);
+  assert.equal(probes.length,0);
+  const report=await bench.run(cfg,'memory',['small:1'],null,{dir});
+  assert.deepEqual(probes.map(p=>p.model),['main:1','small:1','main:1','small:1']);
+  assert.ok(probes.every(p=>p.keep_alive==='5m' && p.options.num_ctx===8192 && p.options.num_predict===8));
+  assert.match(report,/28.0 GB/);assert.match(report,/4\/4 available snapshots/);assert.match(report,/123 ms/);
+  assert.equal(JSON.stringify(cfg),before);
+  mode='alone';assert.match(await bench.run(cfg,'memory',['small:1'],null,{dir}),/0\/4 available snapshots/);
+  mode='unknown';const unknown=await bench.run(cfg,'memory',['small:1'],null,{dir});
+  assert.match(unknown,/loaded memory unknown/);assert.match(unknown,/0\/0 available snapshots/);
+  mode='failed';assert.match(await bench.run(cfg,'memory',['small:1'],null,{dir}),/Completed 0\/4 probes/);
+  assert.match(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8'),/comparison incomplete/);
 });

@@ -48,4 +48,18 @@ function systemPrompt(actions = ACTIONS) {
   ].join('\n');
 }
 
-module.exports = { ACTIONS, systemPrompt };
+// Constrain names at generation time instead of accepting arbitrary JSON strings.
+function schema(actions = ACTIONS) {
+  const properties = {
+    intent: {type:'string', enum:['action','work','look','task','undo','merge','discuss','chat']},
+    action: {enum:[...Object.keys(actions),'none',null]},
+    project: {enum:['trading','retro','crease','x3','sixes','bridges','hub','none',null]},
+    task: {type:'string'}, same_as: {type:'string'}, request: {type:'string'}, urgent: {type:'boolean'},
+  };
+  return {type:'object', additionalProperties:false, required:['intent','action','project'], properties:{
+    ...properties, revise:{type:'boolean'}, corrects_previous:{type:'boolean'}, order_matters:{type:'boolean'},
+    clarify:{type:'string'}, then:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,
+      required:['intent','action','project'],properties}},
+  }};
+}
+module.exports = { ACTIONS, systemPrompt, schema };
