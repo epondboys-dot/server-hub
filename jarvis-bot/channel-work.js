@@ -88,7 +88,7 @@ function buildCommit(repo,task,edits,visible) {
 }
 
 function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=path.join(os.homedir(),'projects'),
-  allocate,context,generate=local}) {
+  allocate,context,generate=local,ownerTasks=()=>[]}) {
   const file=path.join(dir,'tasks.json');
   const rows=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
   const running=new Map(), history=new Map();
@@ -112,7 +112,17 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
     const mine=channelRows.filter(t=>t.authorId===meta.author);
     const line=t=>t.id+' · '+t.status+' · '+t.request.slice(0,160);
     if (cmd==='help') return reply(spec.name+' commands: '+rule.commands.join(', ')+'. Use a task ID when several are waiting.');
-    if (cmd==='tasks' || cmd==='status') return reply(channelRows.slice(-15).map(line).join('\n') || 'No tasks in this channel.');
+    const taskList=()=>channelRows.slice(-15).map(line).join('\n') || 'No tasks in this channel.';
+    // Dec 7: `status` in the founders' channel is the review queue; in the X3 channel, the X3 bot's health and the tasks.
+    if (cmd==='status' && spec.alias==='bridges') {
+      try { const b=require('./bridges-status'); return reply(b.format(await b.queue({rows:b.rowsFrom(ownerTasks())}))); }
+      catch { return reply(taskList()); }
+    }
+    if (cmd==='status' && spec.alias==='x3') {
+      let head=''; try { const x=require('./x3-status'); head=x.format(x.collect())+'\n\n'; } catch {}
+      return reply(head+taskList());
+    }
+    if (cmd==='tasks' || cmd==='status') return reply(taskList());
     const mutable=['go','retry','cancel','revise','push'].includes(cmd);
     const states={go:['planned'],retry:['failed','interrupted'],cancel:['planning','planned','building','failed','interrupted'],
       revise:['planned','failed','interrupted'],push:['done','pushed']};
@@ -143,7 +153,7 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
       if (cmd==='plan' || cmd==='look') {
         const taskId=allocate();
         task=rows[taskId]={id:taskId,repo:spec.repo,profile:rule.profile,training:'off',channel:meta.channel,authorId:meta.author,
-          base,request:arg,kind:cmd,status:'planning'};
+          base,request:arg,kind:cmd,status:'planning',created:new Date().toISOString()};
       }
       const building=cmd==='go' || (cmd==='retry' && task.phase==='build');
       if (task) {
