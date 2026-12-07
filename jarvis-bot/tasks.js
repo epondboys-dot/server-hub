@@ -665,7 +665,7 @@ async function routeProject(text, cfg) {
   if (named) return Object.keys(PROJECTS).find(k => PROJECTS[k] === named);
   try {
     const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
+      body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
         messages: [{ role: 'system', content: 'Pick which project a request is about. Projects: trading (AI trading desk, paper trading, market map, Alpaca), retro (Rewind Arcade browser game store), crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine). Answer JSON {"project": "<one of trading|retro|crease|x3|sixes|none>"}.' },
           { role: 'user', content: text }] }) });
     const p = JSON.parse((await res.json()).message.content).project;
@@ -1524,33 +1524,7 @@ function recentTasksText(limit = 8) {
 }
 async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null) {
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
-  const sys = [
-    'You route messages for Jarvis, the owner\'s hub assistant. Do not answer the message; only classify it.',
-    'Projects: trading (AI trading desk: paper trading, market map, Alpaca, the desk web page and its labels/feeds, the phone desk page), retro (Rewind Arcade, the retro/indie browser game platform and store),',
-    'crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine),',
-    'bridges (Bridges to Brilliance, the nonprofit\'s Base44 app: assessments, client/staff/doctor profiles),',
-    'hub (the hub\'s own code: Jarvis himself, his commands, the self-updater, machine setup scripts, the PA PC worker).',
-    'intent "action": Jarvis can answer or do this himself right now, without an agent, using one of these (pick its name as "action"):',
-    ...Object.entries(actions).map(([k, a]) => `  ${k}: ${a.desc}`),
-    'Prefer "action" whenever the owner wants live, current information (what is running, open trades, positions, P&L, status, a link) or a report/summary that an action gives. Never use "work" for a report or a question.',
-    'intent "work": the owner wants something done or decided in a project: build, add, fix, change, test, review, clean up, continue, "what\'s next", "keep going", "take a look and see what to do".',
-    'intent "look": a question that needs reading a project\'s files or history to answer (how does X work, where is Y, what changed, what is the status of this project), with no request to change anything.',
-    'intent "chat": anything else: general questions, greetings, opinions, questions about the hub machines, or announcing a topic with no request yet (e.g. "I want to work on retro" alone is chat, but it still names the project).',
-    'project: the project it is about, using the conversation and the current focus for words like "it", "the project", "this"; "none" if unclear.',
-    'revise: true only if the owner is changing or adding to the plan Jarvis just proposed instead of asking for something new.',
-    'request: the owner\'s request restated as one self-contained sentence (resolve "it"/"that" from the conversation). Keep any agent, model or effort words exactly ("using Codex", "medium effort", "best model").',
-    'corrects_previous: true if the owner is saying Jarvis misunderstood the previous message (e.g. "no", "I don\'t want a task, I want a report", "I meant ...", "not that"); then classify what they actually want.',
-    'intent "task": the owner asks about an EARLIER agent task (how did T28 go, what did that task change, why did it fail, show me the plan, is it done). Put its id in "task" (use the recent tasks list and the conversation for "it"/"that one"/"the last one").',
-    'intent "discuss": the owner wants advice, a decision or to think something through that is bigger than one project\'s files (what to focus on, priorities across projects, should we do X or Y, help me think about ...). Not small talk. Put the full question in "request".',
-    'intent "merge": the owner wants a pushed task merged into main ("merge T35", "merge it"). Put its id in "task".',
-    'intent "undo": the owner wants an earlier task undone or thrown away ("undo that", "scrap T30", "revert the crease change"). Put its id in "task".',
-    'same_as: when the owner says "do the same for/on <project>" or "that again for <project>", the id of the task being repeated; its request is reused on the new project.',
-    'then: further steps in the SAME message, in order, each {"intent","action","project","request","task"} (e.g. "check the desk, then plan what\'s next on retro" = action desk_report, then work retro). Empty list if one step.',
-    'order_matters: true only if the owner made the order explicit ("then", "after that", "first ... then", "once that\'s done") or a later step depends on an earlier one; false for a plain list of separate things.',
-    'urgent: true on a step the owner flags as most important / first / asap / urgent.',
-    'clarify: ONLY if the message could reasonably mean clearly different things that lead to different actions (not just a missing project, which is asked separately), one short question to ask the owner; otherwise "".',
-    'Answer JSON only: {"intent":"action|work|look|task|undo|merge|discuss|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","urgent":false,"then":[],"order_matters":false,"clarify":""}',
-  ].join('\n');
+  const sys = require('./router-prompt').systemPrompt(actions);
   const learned = loadPhrases().slice(-40).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
@@ -1559,7 +1533,7 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     lastPlan ? `Plan Jarvis proposed most recently (${lastPlan.id}, ${NAME_OF[lastPlan.repo]}): ${short(lastPlan.plan, 500)}` : '',
     recent ? `Recent conversation:\n${recent}` : '', `New message: ${text}`].filter(Boolean).join('\n\n');
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0, num_ctx: 8192 },
+    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0, num_ctx: 8192 },
       messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }) });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   const j = JSON.parse((await res.json()).message.content);
