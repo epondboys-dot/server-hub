@@ -87,7 +87,7 @@ async function generate(cfg, model, e) {
   const res = await request(cfg, 'chat', { model, messages: e.meta.kind === 'route'
       ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: none\nNew message: ' + e.messages[1].content}]
       : e.messages.slice(0,2), stream: true, think: false,
-    ...(e.meta.kind === 'route' && { format: 'json' }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
+    ...(e.meta.kind === 'route' && { format: router.schema() }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
   let pending = '', answer = '', first, end;
   function line(s) {
     if (!s.trim()) return;
@@ -176,8 +176,56 @@ async function health(cfg) {
 async function run(cfg,role,explicit,judge,options) {
   if (controller) return 'A bake-off is already running.';
   controller = new AbortController();
-  try { return await compare({...cfg,benchmarkSignal:controller.signal},role,explicit,judge,options); }
+  try {
+    const context = {...cfg,benchmarkSignal:controller.signal};
+    return role === 'memory' ? await memoryCheck(context,explicit,options) : await compare(context,role,explicit,judge,options);
+  }
   finally { controller = undefined; }
+}
+
+async function memoryCheck(cfg,explicit,{dir=hub()}={}) {
+  if (explicit.length !== 1) return 'Use bakeoff memory <installed-helper-tag>. This briefly loads the main brain and helper; it does not change their assigned jobs.';
+  const main = tag(roles(cfg).agent), helper = tag(explicit[0]);
+  const pair = [main,helper];
+  if (pair.some(n=>!/^[a-z0-9][\w./:-]*$/i.test(n) || /cloud/i.test(n))) return 'Choose installed local model tags.';
+  if (main === helper) return 'Choose a helper different from the main brain for a two-model memory check.';
+  const installed = (await (await request(cfg,'tags')).json()).models;
+  if (!pair.every(n=>installed.some(m=>tag(m.name)===n))) return 'A requested candidate is missing. Run models to see installed tags.';
+  for (const name of pair) await localTag(cfg,name);
+  const lines = ['Memory check: ' + main + ' + ' + helper,
+    'Four short probes at 8192 context, alternating main/helper. Keep-alive requested for 5 minutes. Existing loaded models are not forcibly unloaded.'];
+  let together = 0, observed = 0, completed = 0;
+  for (const name of [main,helper,main,helper]) {
+    cfg.benchmarkSignal.throwIfAborted();
+    try {
+      const reply = await (await request(cfg,'chat',{model:name,stream:false,think:false,keep_alive:'5m',
+        messages:[{role:'user',content:'Reply OK.'}],options:{temperature:0,num_predict:8,num_ctx:8192}},180000)).json();
+      if (!reply.message?.content?.trim()) throw Error('No answer');
+      completed++; markUse(name);
+      let snapshot = 'loaded memory unknown';
+      try {
+        const loaded = (await (await request(cfg,'ps')).json()).models;
+        if (!Array.isArray(loaded)) throw Error('Missing snapshot');
+        observed++;
+        const both = pair.every(n=>loaded.some(m=>tag(m.name)===n));
+        if (both) together++;
+        const total = loaded.every(m=>Number.isFinite(m.size_vram) && m.size_vram>=0)
+          ? gb(loaded.reduce((sum,m)=>sum+m.size_vram,0)) : 'unknown';
+        snapshot = 'both loaded: ' + (both?'yes':'no') + '; total model VRAM: ' + total;
+      } catch {}
+      lines.push(name + ': answering; load time ' + (Number.isFinite(reply.load_duration) ? Math.round(reply.load_duration/1e6)+' ms' : 'unknown') + '; ' + snapshot);
+    } catch {
+      cfg.benchmarkSignal.throwIfAborted();
+      lines.push(name + ': probe failed; comparison incomplete.');
+      break;
+    }
+  }
+  lines.push('Completed ' + completed + '/4 probes; both models observed in ' + together + '/' + observed + ' available snapshots.',
+    'This is a short residency check, not a sustained-load guarantee or routing quality test. Model assignments are unchanged.');
+  const report = lines.join('\n');
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  fs.appendFileSync(path.join(dir,new Date().toISOString().slice(0,10)+'-memory.md'),report+'\n\n',{mode:0o600});
+  return report;
 }
 
 async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {

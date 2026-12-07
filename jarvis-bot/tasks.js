@@ -645,7 +645,7 @@ const USAGE = [
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `T49: <your answers>`: answer or change a waiting plan; I bring back a revised plan to approve',
   '- `retry <id>`: run a failed, interrupted or stopped task again (also a build that changed nothing)',
-  '- `bakeoff fast|agent [tags...]`: compare installed models on held-out examples. Agent plans use the paid Claude judge.',
+  '- `bakeoff fast|agent [tags...] · bakeoff memory <helper-tag>`: compare installed models on held-out examples. Agent plans use the paid Claude judge.',
   '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch',
@@ -1533,7 +1533,7 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     lastPlan ? `Plan Jarvis proposed most recently (${lastPlan.id}, ${NAME_OF[lastPlan.repo]}): ${short(lastPlan.plan, 500)}` : '',
     recent ? `Recent conversation:\n${recent}` : '', `New message: ${text}`].filter(Boolean).join('\n\n');
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0, num_ctx: 8192 },
+    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: require('./router-prompt').schema(actions), options: { temperature: 0, num_ctx: 8192 },
       messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }) });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   const j = JSON.parse((await res.json()).message.content);
