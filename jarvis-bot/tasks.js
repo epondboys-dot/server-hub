@@ -1503,6 +1503,24 @@ function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
 // to the router as examples; an exact repeat of a learned phrase skips the model entirely.
 const PHRASES_FILE = path.join(HOME, 'hub', 'phrases.json');
 function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')); } catch { return []; } }
+// Owner, Dec 7: phrases, projects and commands will all be mixed, and the list keeps growing. The router used to see
+// only the 40 newest; now it sees the ones most like the new message (shared words, project names in the route count)
+// plus the newest few, in the order they were taught.
+const PHRASE_STOP = new Set('a an the i me my we our you your it its is are was be to of on in for and or what whats how hows do does did can could would should please jarvis hey ok okay'.split(' '));
+function phraseWords(s) { return new Set(String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 1 && !PHRASE_STOP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, '') || w)); }
+function phrasesFor(text, list, max = 40, newest = 10) {
+  if (list.length <= max) return list;
+  const want = phraseWords(text);
+  const scored = list.map((p, i) => {
+    const have = phraseWords(`${p.text} ${(p.route && p.route.project) || ''} ${(p.route && p.route.action) || ''}`);
+    let s = 0; for (const w of want) if (have.has(w)) s++;
+    return { i, s };
+  });
+  const keep = new Set(scored.slice(-newest).map(x => x.i));
+  for (const x of scored.filter(x => x.s > 0).sort((a, b) => b.s - a.s || b.i - a.i)) { if (keep.size >= max) break; keep.add(x.i); }
+  for (let i = list.length - 1; i >= 0 && keep.size < max; i--) keep.add(i);
+  return [...keep].sort((a, b) => a - b).map(i => list[i]);
+}
 function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list.slice(-200), null, 1)); }
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 function learnPhrase(text, route, meta = {}) {
@@ -1525,7 +1543,7 @@ function recentTasksText(limit = 8) {
 async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null) {
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = require('./router-prompt').systemPrompt(actions);
-  const learned = loadPhrases().slice(-40).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
+  const learned = phrasesFor(text, loadPhrases()).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
     `Current focus project: ${focus ? NAME_OF[focus] : 'none'}`,
@@ -1955,5 +1973,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { phrasesFor, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
