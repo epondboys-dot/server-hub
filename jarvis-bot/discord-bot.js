@@ -368,6 +368,7 @@ function actionsFor(msg) {
     briefing: { label: 'the briefing', desc: require('./router-prompt').ACTIONS.briefing.desc, run: cmd('briefing') },
     crease_status: { label: 'The Crease status on the PA PC', desc: require('./router-prompt').ACTIONS.crease_status.desc, run: cmd('crease status') },
     sixes_status: { label: 'the Sixes status on the PA PC', desc: require('./router-prompt').ACTIONS.sixes_status.desc, run: cmd('sixes status') },
+    x3_schedule: { label: 'the X3 schedule (sessions and PT bookings)', desc: require('./router-prompt').ACTIONS.x3_schedule.desc, run: cmd('x3 schedule') },
     x3_status: { label: 'the X3 bot status', desc: require('./router-prompt').ACTIONS.x3_status.desc, run: cmd('x3 status') },
     bridges_status: { label: 'the Bridges review queue', desc: require('./router-prompt').ACTIONS.bridges_status.desc, run: cmd('bridges status') },
     usage: { label: 'the agent usage report', desc: require('./router-prompt').ACTIONS.usage.desc, run: cmd('usage') },
@@ -413,6 +414,7 @@ async function onText(msg, text) {
       return send(msg.channel, health.format(lastHealth));
     }
     // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
+    if (cmd === 'x3 schedule' || cmd === 'x3 schedule check') { await msg.channel.sendTyping(); return send(msg.channel, await require('./x3-schedule').report(client, cfg)); }
     if (cmd === 'x3 status' || cmd === 'x3 bot status') { const x = require('./x3-status'); return send(msg.channel, x.format(x.collect())); }
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
@@ -533,6 +535,7 @@ setInterval(async () => {
 let lastPosted = '', lastBackup = '', lastUpdateDay = '';
 let pendingDeskUpdate = null;
 let pendingRepair = null; // { agent, by, at }
+let lastX3Check = null;
 setInterval(async () => {
   const now = new Date();
   const hm = now.toTimeString().slice(0, 5);
@@ -540,6 +543,12 @@ setInterval(async () => {
   if (hm === '02:00' && lastBackup !== day) { // nightly Sixes working-folder backup on the PA PC; only problems are posted
     lastBackup = day;
     tasks.nightlySixesCheckpoint(cfg).then(r => { console.log(`${new Date().toISOString()} sixes nightly: ${r}`); if (r && /skipped/i.test(r) && client.isReady()) homeChannel().then(ch => send(ch, r)).catch(() => {}); });
+  }
+  // X3 (owner, Dec 7): at 20:00 every night, say so if tomorrow's Apollo sessions (weekdays) or PT post aren't up.
+  if (hm === (cfg.X3_ALERT_TIME || '20:00') && lastX3Check !== day && client.isReady() && cfg.X3_SCHEDULE_ALERT !== 'off') {
+    lastX3Check = day;
+    require('./x3-schedule').nightly(client, cfg).then(async m => { if (m) await send(await homeChannel(), m); })
+      .catch(e => console.error('x3 schedule check:', e.message));
   }
   if (client.isReady()) tasks.practiceWhenIdle(cfg).catch(() => console.error('Local practice unavailable.'));
   announceResult().catch(e => console.error('announce:', e.message));
