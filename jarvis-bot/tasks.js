@@ -1129,6 +1129,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         if (training) training.savePrompt(t.id, 'do', prompt);
         const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, HOME, prompt, true, 45 * 60 * 1000, t.id, reply, machine);
         t.doneBy = res.agent; t.summary = res.out; t.status = 'done'; t.finished = new Date().toISOString(); save();
+        // Training (owner, Dec 7): fetch the diff the worker saved, so PA PC builds teach the local model too.
+        // Done right here, not in the background: runProc tracks one process at a time (cancel uses it), and nothing
+        // else runs until this task's turn ends. A failed fetch only means this build isn't kept for training.
+        if (training) { try { await fetchRemoteDiff(t, machine, cfg); } catch (e) { console.error(`diff fetch for ${t.id}:`, e.message); } }
         return reply([`**${t.id} done** on the ${machine.name} (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, '',
           t.repo === 'the-crease' ? 'Next: `test crease` to run its tests, `crease status`, or `push crease` once it is committed.'
             : 'Next: `build sixes` to compile it, `commit sixes` to commit it, then `push sixes` (each asks you to confirm).'].join('\n'));
@@ -1929,6 +1933,17 @@ function workStatus() {
   return '**Agent work**\n' + lines.join('\n');
 }
 
+// Files named in a git diff (the "a/" side; new files show their own name there too).
+function filesFromDiff(d) { return [...new Set([...String(d || '').matchAll(/^diff --git "?a\/(.+?)"? "?b\//gm)].map(m => m[1]))].slice(0, 60); }
+// A PA PC build's diff, saved by the worker after `do`, kept for training like builds on Jarvis (training.saveDiff masks secrets).
+async function fetchRemoteDiff(t, machine, cfg) {
+  if (!training || !fs.existsSync(machine.key)) return false;
+  const d = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `diff ${t.id} ${t.repo} -`), 60000, `diff-${t.id}`, `the ${machine.name} worker`, '');
+  if (!/^diff --git /m.test(d || '')) return false;
+  if (!(t.files || []).length) { t.files = filesFromDiff(d); save(); }
+  training.saveDiff(t.id, d);
+  return true;
+}
 // The PA PC worker: one-word maintenance operations (selfupdate, tools, status). Quietly reports if the PC is off.
 async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
   const m = machineFor('lax-sixes', cfg);
@@ -1973,5 +1988,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { phrasesFor, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
