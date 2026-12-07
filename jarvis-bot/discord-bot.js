@@ -484,7 +484,7 @@ async function onText(msg, text) {
     // Replies from agent work are also remembered as conversation, so follow-ups ("change step 2", "go") make sense.
     const h = history.get(msg.channelId) || []; history.set(msg.channelId, h);
     const remember = (role, content) => { h.push({ role, content: String(content).slice(0, 1500) }); while (h.length > 20) h.shift(); saveHistory(); };
-    const ctx = { ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: h.slice(), actions: actionsFor(msg),
+    const ctx = { userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: h.slice(), actions: actionsFor(msg),
       // agents on the trading project get a live desk snapshot, so they answer from the desk, not old documents
       liveFor: async repo => repo === 'ai-daytrading-bot' ? (await desk.liveReport(cfg)).text : null };
     const reply = t => { remember('assistant', t); return send(msg.channel, t); };
