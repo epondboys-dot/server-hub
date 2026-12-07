@@ -42,7 +42,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|poweroff|changes|commit) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -172,6 +172,12 @@ switch ($action) {
     exit 0
   }
   'checkpoint' { $c = Checkpoint 'requested'; Write-Output "Backed up to GitHub branch $($c.Ref) ($($c.Commit.Substring(0,7))). The working folder was not changed."; exit 0 }
+  # Training (owner, Dec 7): the text diff a `do` task saved (below), for Jarvis's local-model examples. Read-only.
+  'diff' {
+    $f = Join-Path $WorkRoot "diffs\$id.patch"
+    if ($id -eq 'T0' -or -not (Test-Path -LiteralPath $f)) { Write-Output "No saved diff for $id."; exit 0 }
+    [Console]::Out.Write([IO.File]::ReadAllText($f, [Text.UTF8Encoding]::new($false))); exit 0
+  }
   # Owner commit from Discord (Dec 2). `changes` lists what a commit would include; `commit` (after the owner types
   # `confirm commit`) stages everything except .vsconfig/.slnx (owner rule: never commit them) and commits on the
   # current branch. Never pushes; `push sixes` is its own confirmed step.
@@ -390,6 +396,19 @@ Write-Output '```'
 & git.exe @GitAuth -C $repo diff --stat $before.Tree $after.Tree | Select-Object -Last 15
 Write-Output '```'
 if ($before.Tree -eq $after.Tree) { Write-Output 'No files changed.' }
+else {
+  # Keep this task's text diff (binary files show as one line) for Jarvis to fetch with `diff <id>`; newest 50 kept.
+  try {
+    $dd = Join-Path $WorkRoot 'diffs'; New-Item -ItemType Directory -Force $dd | Out-Null
+    $tmpD = Join-Path $dd "$id.tmp"
+    & cmd /c "git -C `"$repo`" -c core.quotepath=off diff --no-color --no-ext-diff $($before.Tree) $($after.Tree) > `"$tmpD`""
+    if ((Get-Item -LiteralPath $tmpD).Length -gt 400KB) {
+      $fs = [IO.File]::Open($tmpD, 'Open'); $fs.SetLength(400KB); $fs.Close(); Add-Content -LiteralPath $tmpD -Value "`n[diff cut at 400 KB]"
+    }
+    Move-Item -LiteralPath $tmpD -Destination (Join-Path $dd "$id.patch") -Force
+    Get-ChildItem -LiteralPath $dd -Filter *.patch | Sort-Object LastWriteTime -Descending | Select-Object -Skip 50 | Remove-Item -Force -ErrorAction SilentlyContinue
+  } catch { Note "diff save failed for ${id}: $($_.Exception.Message)" }
+}
 Write-Output "Backups on GitHub: before = $($before.Ref), after = $($after.Ref). To undo this task: git restore --source $($before.Commit.Substring(0,10)) --worktree -- ."
 # Review branch (owner, Nov 28): ONLY this task's changes, applied on top of the current branch's last commit, pushed as
 # jarvis/<id>. The working folder, its index and its branch are not touched; the owner's own uncommitted edits stay out.
