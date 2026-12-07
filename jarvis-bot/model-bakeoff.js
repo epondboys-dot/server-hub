@@ -6,6 +6,18 @@ const { createHash, randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { mask, DIR } = require('./training');
 const research = require('./research-check');
+const router = require('./router-prompt');
+
+// Score stored fields, allowing the extra metadata returned by the production router.
+function routeResult(answer) {
+  const value = JSON.parse(answer);
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      !['intent','action','project'].every(k => Object.hasOwn(value,k))) throw Error('Missing route fields');
+  return Object.fromEntries(['intent','action','project'].map(k => [k,value[k] === 'none' ? null : value[k]]));
+}
+function diagnostic(value) {
+  return mask(JSON.stringify(value)).replace(/@/g, '@\u200b').slice(0,1200);
+}
 
 let controller;
 function stop() { controller?.abort(); }
@@ -69,7 +81,9 @@ function citations(s) {
 
 async function generate(cfg, model, e) {
   const started = performance.now();
-  const res = await request(cfg, 'chat', { model, messages: e.messages.slice(0,2), stream: true, think: false,
+  const res = await request(cfg, 'chat', { model, messages: e.meta.kind === 'route'
+      ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: none\nNew message: ' + e.messages[1].content}]
+      : e.messages.slice(0,2), stream: true, think: false,
     ...(e.meta.kind === 'route' && { format: 'json' }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
   let pending = '', answer = '', first, end;
   function line(s) {
@@ -175,7 +189,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   if (!cases.length && role === 'fast') return 'No held-out owner-taught routes yet. Collect examples with training.';
   const results = [];
   for (const name of candidates) {
-    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null };
+    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, failures:[] };
     const model = await localTag(cfg,name);
     async function sample() {
       try {
@@ -194,11 +208,19 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           row.first.push(gen.first); row.tokens += gen.tokens; row.ns += gen.ns;
           const reference = e.messages[2].content;
           let pass;
-          if (e.meta.kind === 'route') pass = isDeepStrictEqual(JSON.parse(gen.answer),JSON.parse(reference));
+          if (e.meta.kind === 'route') {
+            let actual;
+            try { actual = routeResult(gen.answer); } catch { actual = {invalidRoute: gen.answer}; row.errors++; }
+            pass = isDeepStrictEqual(actual,routeResult(reference));
+            if (!pass) row.failures.push({phrase:e.messages[1].content,expected:routeResult(reference),actual});
+          }
           else if (e.meta.kind === 'look') pass = isDeepStrictEqual(citations(gen.answer),citations(reference));
           else pass = await judge(e,gen.answer);
           if (pass) row.passed++;
-        } catch { row.errors++; }
+        } catch {
+          row.errors++;
+          if (e.meta.kind === 'route') row.failures.push({phrase:e.messages[1].content,expected:e.messages[2].content,error:'Generation or scoring failed'});
+        }
       }
       if (role === 'agent') {
         row.total += 3;
@@ -221,7 +243,10 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
     '| Model | Pass | Errors | tok/s | First token ms (mean) | Peak sampled model VRAM |','|---|---:|---:|---:|---:|---:|',
     ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
       r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
-    pick?'Recommendation: '+pick:'No decisive recommendation.'].join('\n');
+    pick?'Recommendation: '+pick:'No decisive recommendation.',
+    ...(role === 'fast' ? ['Evaluation uses shared routing instructions, without learned phrases or conversation history.',
+      'Routing failures (expected versus actual):',
+      ...results.flatMap(r => r.failures.map(f => r.name + ': ' + diagnostic(f)))] : [])].join('\n');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const dest=path.join(dir,new Date().toISOString().slice(0,10)+'-'+role+'.md');
   fs.appendFileSync(dest,report+'\n\n',{mode:0o600});

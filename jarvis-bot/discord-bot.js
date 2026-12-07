@@ -356,21 +356,21 @@ function actionsFor(msg) {
   const say = t => send(msg.channel, t);
   const cmd = c => async () => onText(msg, c);
   return {
-    desk_report: { label: 'the live desk report (open trades with P&L)', desc: 'live trading desk report: every open trade/position with cost, value and P&L, equity, today\'s P&L, pending orders, recent fills, whether entries are on. Use for any question about current trades, positions, profit or what the desk is doing.', run: cmd('desk report') },
-    desk_link: { label: 'the phone desk page link', desc: 'the link to the phone desk page / desk gateway / trading page on the phone', run: cmd('desk link') },
-    desk_control: { label: 'the exact desk command to send', desc: 'the owner wants to pause, resume, stop, start or restart the trading desk', run: async () => say('That changes the desk, so send the exact command: `pause desk` / `resume desk` (entries off/on), or `stop desk`, `restart desk`, `start desk` (each asks you to confirm).') },
-    daily_summary: { label: 'the daily summary', desc: 'what happened in the last day: tasks finished, merged or stopped, what is waiting on the owner, agent runs and tokens', run: cmd('summary') },
-    machine_health: { label: 'machine health readings', desc: 'temperatures, heat, disk space, drive health, memory, GPU, UPS, Time Machine backups (is one running, when the last finished) and which machines are online, for Jarvis, the PA PC, tradingserver and the other Tailscale devices. Use for any question about temps, overheating, fans, disks filling up or whether a machine is on.', run: cmd('health') },
-    hub_status: { label: 'the hub status', desc: 'how Jarvis, the machines and the agent work are doing right now; what is running or queued', run: cmd('status') },
-    agent_tasks: { label: 'the agent task list', desc: 'the list of agent tasks (T numbers) with their states and branches', run: cmd('tasks') },
-    updates: { label: 'the version and update check', desc: 'Jarvis\'s version, what is new on GitHub, the last update result', run: cmd('updates') },
-    knowledge: { label: 'the knowledge base summary', desc: 'what the local knowledge base holds and when it last learned', run: cmd('knowledge') },
-    briefing: { label: 'the briefing', desc: 'the daily briefing: what needs the owner\'s attention across projects', run: cmd('briefing') },
-    crease_status: { label: 'The Crease status on the PA PC', desc: 'The Crease working folder on the PA PC: branch, changes, last backup', run: cmd('crease status') },
-    sixes_status: { label: 'the Sixes status on the PA PC', desc: 'the Sixes lacrosse game working folder on the PA PC: branch, changes, last backup', run: cmd('sixes status') },
-    usage: { label: 'the agent usage report', desc: 'how much the agents (Claude Code, Codex) have been used: runs, time, tokens by project and model; whether either is at its limit', run: cmd('usage') },
-    models: { label: 'the model tiers', desc: 'which AI model tier each project uses (top, mid, light)', run: cmd('models') },
-    phrases: { label: 'the learned phrases', desc: 'what phrases Jarvis has learned from the owner', run: cmd('phrases') },
+    desk_report: { label: 'the live desk report (open trades with P&L)', desc: require('./router-prompt').ACTIONS.desk_report.desc, run: cmd('desk report') },
+    desk_link: { label: 'the phone desk page link', desc: require('./router-prompt').ACTIONS.desk_link.desc, run: cmd('desk link') },
+    desk_control: { label: 'the exact desk command to send', desc: require('./router-prompt').ACTIONS.desk_control.desc, run: async () => say('That changes the desk, so send the exact command: `pause desk` / `resume desk` (entries off/on), or `stop desk`, `restart desk`, `start desk` (each asks you to confirm).') },
+    daily_summary: { label: 'the daily summary', desc: require('./router-prompt').ACTIONS.daily_summary.desc, run: cmd('summary') },
+    machine_health: { label: 'machine health readings', desc: require('./router-prompt').ACTIONS.machine_health.desc, run: cmd('health') },
+    hub_status: { label: 'the hub status', desc: require('./router-prompt').ACTIONS.hub_status.desc, run: cmd('status') },
+    agent_tasks: { label: 'the agent task list', desc: require('./router-prompt').ACTIONS.agent_tasks.desc, run: cmd('tasks') },
+    updates: { label: 'the version and update check', desc: require('./router-prompt').ACTIONS.updates.desc, run: cmd('updates') },
+    knowledge: { label: 'the knowledge base summary', desc: require('./router-prompt').ACTIONS.knowledge.desc, run: cmd('knowledge') },
+    briefing: { label: 'the briefing', desc: require('./router-prompt').ACTIONS.briefing.desc, run: cmd('briefing') },
+    crease_status: { label: 'The Crease status on the PA PC', desc: require('./router-prompt').ACTIONS.crease_status.desc, run: cmd('crease status') },
+    sixes_status: { label: 'the Sixes status on the PA PC', desc: require('./router-prompt').ACTIONS.sixes_status.desc, run: cmd('sixes status') },
+    usage: { label: 'the agent usage report', desc: require('./router-prompt').ACTIONS.usage.desc, run: cmd('usage') },
+    models: { label: 'the model tiers', desc: require('./router-prompt').ACTIONS.models.desc, run: cmd('models') },
+    phrases: { label: 'the learned phrases', desc: require('./router-prompt').ACTIONS.phrases.desc, run: cmd('phrases') },
   };
 }
 

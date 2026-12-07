@@ -27,6 +27,7 @@ test('private data, masked examples and disabled profiles stay out of comparison
 test('installed candidates run on identical held-out prompts, stream metrics and leave roles alone',async t=>{
   const names=['baseline:1','candidate:2'];
   const prompts=[];
+  let candidateAnswer='{"project":"hub","action":"none","intent":"look","request":"case","then":[]}';
   const server=http.createServer(async(req,res)=>{
     res.setHeader('content-type','application/json');
     if(req.url==='/api/show') return res.end('{"details":{"family":"qwen"}}');
@@ -38,7 +39,7 @@ test('installed candidates run on identical held-out prompts, stream metrics and
     const j=JSON.parse(data);
     if(!j.stream) return res.end('{"message":{"content":"OK"}}');
     prompts.push(j);
-    const answer=j.model==='candidate:2'?'{"project":"hub","action":null,"intent":"look"}':'{}';
+    const answer=j.model==='candidate:2'?candidateAnswer:'{"intent":"chat","project":null,"action":null}';
     res.write(JSON.stringify({message:{content:answer}})+'\n');
     res.end('{"done":true,"eval_count":8,"eval_duration":1000000000}\n');
   });
@@ -51,6 +52,11 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   const dir=path.join(home,'reports');
   const report=await bench.run(cfg,'fast',[names[1]],null,{dir,file});
   assert.match(report,/Recommendation: candidate:2/);
+  assert.match(report,/expected.*intent.*look.*actual.*chat/);
+  assert.ok(prompts.every(p => p.messages[0].content === require('../router-prompt').systemPrompt()));
+  assert.ok(prompts.every(p => p.messages[0].content.includes('machine_health:')));
+  assert.ok(prompts.every(p => p.messages[0].content.includes('daily_summary:')));
+  assert.ok(prompts.every(p => !p.messages[1].content.includes('Phrases the owner has taught')));
   assert.match(report,/8\.0 .*20\.0 GB/);
   const expected=rows.filter(bench.heldOut).length;
   assert.equal(prompts.length,2*expected);
@@ -65,6 +71,17 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.ok(health.find(r=>r.key==='jarvis.modelsInstalled').value.includes('GB'));
   assert.match(await bench.run(cfg,'fast',['missing'],null,{file,dir}),/missing/);
   await assert.rejects(bench.inventory({OLLAMA_URL:'http://example.invalid'}),/Loopback/);
+  candidateAnswer='{"intent":"look","project":"trading","action":null}';
+  const wrong = await bench.run(cfg,'fast',[names[1]],null,{dir,file});
+  assert.match(wrong,/No decisive recommendation/);
+  assert.match(wrong,/actual.*trading/);
+  candidateAnswer='token=abcdefghijklmnopqrstuvwxyz @everyone';
+  const malformed = await bench.run(cfg,'fast',[names[1]],null,{dir,file});
+  assert.match(malformed,/invalidRoute/);
+  assert.match(malformed,/No decisive recommendation/);
+  assert.match(malformed,/masked/);
+  assert.doesNotMatch(malformed,/abcdefghijklmnopqrstuvwxyz|@everyone/);
+  candidateAnswer='{"project":"hub","action":null,"intent":"look"}';
   const task={id:'T12',profile:'owner',created:new Date().toISOString(),approved:true,agent:'claude',repo:'server-hub',request:'Plan this',plan:'Review this'};
   let judges=0;
   const judge=async()=>{judges++;return true;};
