@@ -58,7 +58,7 @@ const configuredHome = /^\d{17,20}$/.test(cfg.JARVIS_CHANNEL_ID || '') ? cfg.JAR
 const rules = require('./channel-rules');
 const registry = rules.load(path.join(os.homedir(),'.jarvis-channels.json'),configuredHome);
 const channelId = configuredHome || (registry && [...registry].find(([,r]) => r.profile==='owner')?.[0]) || null;
-const restrictedWork = require('./channel-work').createWork({allocate:tasks.allocateChannelId,context:knowledge.channelContext});
+const restrictedWork = require('./channel-work').createWork({allocate:tasks.allocateChannelId,context:knowledge.channelContext,ownerTasks:tasks.allTasks});
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(cfg.OLLAMA_URL)) {
   console.error('OLLAMA_URL must point at this machine (127.0.0.1). Refusing to start.');
   process.exit(0);
@@ -368,6 +368,8 @@ function actionsFor(msg) {
     briefing: { label: 'the briefing', desc: require('./router-prompt').ACTIONS.briefing.desc, run: cmd('briefing') },
     crease_status: { label: 'The Crease status on the PA PC', desc: require('./router-prompt').ACTIONS.crease_status.desc, run: cmd('crease status') },
     sixes_status: { label: 'the Sixes status on the PA PC', desc: require('./router-prompt').ACTIONS.sixes_status.desc, run: cmd('sixes status') },
+    x3_status: { label: 'the X3 bot status', desc: require('./router-prompt').ACTIONS.x3_status.desc, run: cmd('x3 status') },
+    bridges_status: { label: 'the Bridges review queue', desc: require('./router-prompt').ACTIONS.bridges_status.desc, run: cmd('bridges status') },
     usage: { label: 'the agent usage report', desc: require('./router-prompt').ACTIONS.usage.desc, run: cmd('usage') },
     models: { label: 'the model tiers', desc: require('./router-prompt').ACTIONS.models.desc, run: cmd('models') },
     phrases: { label: 'the learned phrases', desc: require('./router-prompt').ACTIONS.phrases.desc, run: cmd('phrases') },
@@ -409,6 +411,13 @@ async function onText(msg, text) {
       await msg.channel.sendTyping();
       lastHealth = await health.collect(cfg, tasks.workerOp);
       return send(msg.channel, health.format(lastHealth));
+    }
+    // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
+    if (cmd === 'x3 status' || cmd === 'x3 bot status') { const x = require('./x3-status'); return send(msg.channel, x.format(x.collect())); }
+    if (cmd === 'bridges status') {
+      await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
+      const b = require('./bridges-status');
+      return send(msg.channel, b.format(await b.queue({ rows: b.rowsFrom(tasks.allTasks()) }), { owner: true }));
     }
     if (cmd === 'briefing') return send(msg.channel, needsYou() || 'No briefing file found yet on this machine.');
     if (cmd === 'reset') { history.delete(msg.channelId); return send(msg.channel, 'Conversation cleared.'); }

@@ -13,6 +13,8 @@ const ACTIONS = {
   briefing: { desc: 'the daily briefing: what needs the owner\'s attention across projects' },
   crease_status: { desc: 'The Crease working folder on the PA PC: branch, changes, last backup' },
   sixes_status: { desc: 'the Sixes lacrosse game working folder on the PA PC: branch, changes, last backup' },
+  x3_status: { desc: 'the X3 gym Discord bot running on Jarvis: is it up, since when, its version, recent errors' },
+  bridges_status: { desc: 'the Bridges review queue: Jarvis branches waiting for a founder to review or merge, merged ones, plans waiting for go, stuck tasks' },
   usage: { desc: 'how much the agents (Claude Code, Codex) have been used: runs, time, tokens by project and model; whether either is at its limit' },
   models: { desc: 'which AI model tier each project uses (top, mid, light)' },
   phrases: { desc: 'what phrases Jarvis has learned from the owner' },
