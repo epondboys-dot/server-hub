@@ -100,7 +100,7 @@ update_hub() {
     if [ -d "$ST/sh/jarvis-bot/test" ]; then
       stage tests
       local TH; TH=$(mktemp -d /tmp/hubtest-home.XXXXXX); chown -R "$J":staff "$ST" "$TH"
-      local tout; tout=$(cd "$ST/sh/jarvis-bot" && sudo -u "$J" env HOME="$TH" PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin" perl -e 'alarm 600; exec @ARGV' "$NODE" --test 2>&1)
+      local tout; tout=$(cd "$ST/sh/jarvis-bot" && sudo -u "$J" env HOME="$TH" PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin" perl -e 'alarm 600; exec @ARGV' "$NODE" --test --test-reporter=tap 2>&1)
       local trc=$?; rm -rf "$TH"
       if [ $trc -ne 0 ]; then
         local failed; failed=$(printf '%s\n' "$tout" | grep -E '^not ok' | sed -E 's/^not ok [0-9]+ - //' | head -5 | tr '\n' ';' | cut -c1-300)
