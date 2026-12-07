@@ -22,6 +22,9 @@ function diagnostic(value) {
 let controller;
 function stop() { controller?.abort(); }
 const hub = () => path.join(os.homedir(), 'hub', 'bakeoff');
+// Operational screening floor, not a statistical confidence guarantee.
+const MIN_FAST_CASES = 20;
+const MIN_FAST_ACCURACY = 0.9;
 const gb = bytes => (bytes / 1e9).toFixed(1) + ' GB';
 const tag = name => name.includes(':') ? name : name + ':latest';
 function roles(cfg) {
@@ -189,13 +192,22 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   if (!cases.length && role === 'fast') return 'No held-out owner-taught routes yet. Collect examples with training.';
   const results = [];
   for (const name of candidates) {
-    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, failures:[] };
+    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, totalPeak:null, samples:0, together:0, failures:[] };
     const model = await localTag(cfg,name);
     async function sample() {
       try {
         const ps = await (await request(cfg,'ps')).json();
         const m = ps.models.find(m=>tag(m.name)===name);
         if (Number.isFinite(m?.size_vram)) row.peak = Math.max(row.peak || 0,m.size_vram);
+        // Count only snapshots with this candidate present, not the previous model's residency.
+        if (m) {
+          row.samples++;
+          if (ps.models.some(item => tag(item.name) === tag(roles(cfg).agent))) row.together++;
+          if (ps.models.every(item => Number.isFinite(item.size_vram) && item.size_vram >= 0)) {
+            const total = ps.models.reduce((sum,item) => sum + item.size_vram,0);
+            row.totalPeak = Math.max(row.totalPeak || 0,total);
+          }
+        }
       } catch {}
     }
     let pending;
@@ -206,6 +218,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
         try {
           const gen = await generate(cfg,model,e);
           row.first.push(gen.first); row.tokens += gen.tokens; row.ns += gen.ns;
+          await sample();
           const reference = e.messages[2].content;
           let pass;
           if (e.meta.kind === 'route') {
@@ -238,12 +251,22 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   }
   const best = Math.max(...results.map(r=>r.passed));
   const leaders = results.filter(r=>r.passed===best && !r.errors && (role!=='agent' || r.researchPassed));
-  const pick = results.length>1 && leaders.length===1 && best>0 && cases.length && !results.some(r=>r.errors) ? leaders[0].name : null;
+  const enoughEvidence = role !== 'fast' || (cases.length >= MIN_FAST_CASES && best / cases.length >= MIN_FAST_ACCURACY);
+  const pick = enoughEvidence && results.length>1 && leaders.length===1 && best>0 && cases.length && !results.some(r=>r.errors) ? leaders[0].name : null;
   const report = ['Bake-off ' + role + ' · ' + cases.length + ' owner examples',
     '| Model | Pass | Errors | tok/s | First token ms (mean) | Peak sampled model VRAM |','|---|---:|---:|---:|---:|---:|',
     ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
       r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
     pick?'Recommendation: '+pick:'No decisive recommendation.',
+    ...(role === 'fast' && cases.length < MIN_FAST_CASES
+      ? ['Preliminary: ' + cases.length + '/' + MIN_FAST_CASES + ' held-out examples. No model recommendation from this small sample.'] : []),
+    ...(role === 'fast' && cases.length >= MIN_FAST_CASES && best / cases.length < MIN_FAST_ACCURACY
+      ? ['No model met the 90% routing accuracy screening floor.'] : []),
+    ...(role === 'fast' ? ['Memory observations (main brain: ' + roles(cfg).agent + '):',
+      ...results.map(r => r.name + ': peak total loaded model VRAM ' + (r.totalPeak == null ? 'unknown' : gb(r.totalPeak)) +
+        '; ' + (r.name === tag(roles(cfg).agent) ? 'same model as main brain' : r.samples ?
+          'main brain present in ' + r.together + '/' + r.samples + ' candidate snapshots' : 'residency unknown') + '.'),
+      'Snapshots do not prove sustained co-residency or measure total system RAM. The benchmark does not preload the main brain.'] : []),
     ...(role === 'fast' ? ['Evaluation uses shared routing instructions, without learned phrases or conversation history.',
       'Routing failures (expected versus actual):',
       ...results.flatMap(r => r.failures.map(f => r.name + ': ' + diagnostic(f)))] : [])].join('\n');
