@@ -654,7 +654,7 @@ const USAGE = [
   '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
-  '- X3 and Bridges: `x3 schedule` (today and tomorrow: sessions with who is in/out, PT slots; I check tomorrow\'s posts every night at 20:00) · `x3 status` (is the X3 bot up, version, recent errors), `bridges status` (branches waiting for founder review, merged, stuck)',
+  '- X3 and Bridges: `x3 schedule` (today and tomorrow: sessions with who is in/out, PT slots; I check tomorrow\'s posts every night at 20:00) · `x3 status` (is the X3 bot up, version, recent errors), `bridges status` (branches waiting for founder review, merged, stuck) · `bridges digest` (preview of the weekly founders\' post, Mondays 09:00)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `commit crease` · `push crease` (asks you to confirm)',
 ].join('\n');
 

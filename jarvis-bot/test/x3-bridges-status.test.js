@@ -63,6 +63,18 @@ test('bridges status: waiting, merged (also squash), deleted, planned, stuck', a
   assert.match(text, /Waiting for a founder to review on GitHub \(1\):\n- \*\*T4\*\* Add the intake form \(2 days ago\) · branch `jarvis\/T4`/);
   assert.ok(!/more/.test(text));
 
+  // Weekly founder digest: this week's changes on main (merges skipped), the queue, plans, stuck.
+  const dg = await b.digest({ rows, repo: jarvis, now: Date.now() });
+  assert.match(dg, /\*\*Bridges weekly update\*\*/);
+  assert.match(dg, /Changed in the app this week\*\* \(3 changes on main\):/); // init, T1, squash T2
+  assert.match(dg, /- squash T2 \(t, `[0-9a-f]+`\)/);
+  assert.ok(!/merge T1/.test(dg), 'merge commits are left out');
+  assert.match(dg, /Waiting for a founder to review\*\* \(1\):\n- \*\*T4\*\* Add the intake form/);
+  assert.match(dg, /Plans waiting for `go`\*\* \(1\):\n- \*\*T5\*\* plan five/);
+  assert.match(dg, /\*\*Stuck\*\*[^\n]*\n- \*\*T6\*\* six/);
+  const old = await b.digest({ rows: [], repo: jarvis, now: Date.now() + 30 * 864e5 });
+  assert.match(old, /nothing new on main/); assert.match(old, /Waiting for review:\*\* nothing/);
+
   // Can't reach GitHub: say so, and don't call branches deleted.
   const q2 = await b.queue({ rows: [{ id: 'T3', status: 'pushed', request: 'three', commit: s3 }], repo: path.join(dir, 'nope'), now });
   assert.ok(q2.fetchError); assert.deepEqual(q2.closed, []); assert.deepEqual(q2.waiting.map(x => x.id), ['T3']);

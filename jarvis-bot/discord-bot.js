@@ -298,6 +298,12 @@ client.on(Events.MessageCreate, async msg => {
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
   if (policy.profile !== 'owner') {
     const reply = t => send(msg.channel,t);
+    // Dec 7: in the owner's X3 channel, the read-only schedule check works too ("X3 schedule" was read as a code question).
+    if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?schedule(?:\s+check)?[.!?]*$/i.test(text)) {
+      try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
+      catch (e) { return reply('Schedule check failed: ' + String(e.message).slice(0, 150)); }
+    }
+    if (policy.profile === 'x3-owner' && meta.owner && /^x3\s+(?:bot\s+)?status[.!?]*$/i.test(text)) { const x = require('./x3-status'); return reply(x.format(x.collect())); }
     const action = rules.parse(policy,text);
     const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
     if (!action || meta.attachments || ['cancel','help','status','tasks'].includes(action.cmd)) return run();
@@ -416,6 +422,11 @@ async function onText(msg, text) {
     // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
     if (cmd === 'x3 schedule' || cmd === 'x3 schedule check') { await msg.channel.sendTyping(); return send(msg.channel, await require('./x3-schedule').report(client, cfg)); }
     if (cmd === 'x3 status' || cmd === 'x3 bot status') { const x = require('./x3-status'); return send(msg.channel, x.format(x.collect())); }
+    if (cmd === 'bridges digest') { // preview of the weekly founder post, here only
+      await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
+      const b = require('./bridges-status');
+      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks()) }));
+    }
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
       const b = require('./bridges-status');
@@ -535,7 +546,7 @@ setInterval(async () => {
 let lastPosted = '', lastBackup = '', lastUpdateDay = '';
 let pendingDeskUpdate = null;
 let pendingRepair = null; // { agent, by, at }
-let lastX3Check = null;
+let lastX3Check = null, lastBridgesDigest = null;
 setInterval(async () => {
   const now = new Date();
   const hm = now.toTimeString().slice(0, 5);
@@ -549,6 +560,18 @@ setInterval(async () => {
     lastX3Check = day;
     require('./x3-schedule').nightly(client, cfg).then(async m => { if (m) await send(await homeChannel(), m); })
       .catch(e => console.error('x3 schedule check:', e.message));
+  }
+  // Bridges (owner, Dec 7): weekly founder digest in the founders' channel(s). BRIDGES_DIGEST="Mon 09:00" or "off".
+  const bd = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{2}:\d{2})$/.exec(cfg.BRIDGES_DIGEST || 'Mon 09:00');
+  if (bd && now.toLocaleDateString('en-US', { weekday: 'short' }) === bd[1] && hm === bd[2] && lastBridgesDigest !== day && client.isReady() && registry) {
+    lastBridgesDigest = day;
+    const founders = [...registry].filter(([, r]) => r.profile === 'bridges-founders').map(([id]) => id);
+    if (founders.length) {
+      const b = require('./bridges-status');
+      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks()) })).then(async text => {
+        for (const id of founders) { try { await send(await client.channels.fetch(id), text); } catch (e) { console.error('bridges digest:', e.message); } }
+      }).catch(e => console.error('bridges digest:', e.message));
+    }
   }
   if (client.isReady()) tasks.practiceWhenIdle(cfg).catch(() => console.error('Local practice unavailable.'));
   announceResult().catch(e => console.error('announce:', e.message));
