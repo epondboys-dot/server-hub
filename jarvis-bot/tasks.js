@@ -665,7 +665,7 @@ async function routeProject(text, cfg) {
   if (named) return Object.keys(PROJECTS).find(k => PROJECTS[k] === named);
   try {
     const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
+      body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
         messages: [{ role: 'system', content: 'Pick which project a request is about. Projects: trading (AI trading desk, paper trading, market map, Alpaca), retro (Rewind Arcade browser game store), crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine). Answer JSON {"project": "<one of trading|retro|crease|x3|sixes|none>"}.' },
           { role: 'user', content: text }] }) });
     const p = JSON.parse((await res.json()).message.content).project;
@@ -1533,7 +1533,7 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     lastPlan ? `Plan Jarvis proposed most recently (${lastPlan.id}, ${NAME_OF[lastPlan.repo]}): ${short(lastPlan.plan, 500)}` : '',
     recent ? `Recent conversation:\n${recent}` : '', `New message: ${text}`].filter(Boolean).join('\n\n');
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0, num_ctx: 8192 },
+    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0, num_ctx: 8192 },
       messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }) });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   const j = JSON.parse((await res.json()).message.content);

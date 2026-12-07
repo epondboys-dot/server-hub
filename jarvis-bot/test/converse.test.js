@@ -16,7 +16,11 @@ const { hooks, state } = tasks._test;
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 let route = null; // what the fake router answers next
-global.fetch = async () => ({ ok: true, json: async () => ({ message: { content: JSON.stringify(route || { intent: 'chat' }) } }) });
+let requests = [];
+global.fetch = async (url, options) => {
+  requests.push(JSON.parse(options.body));
+  return { ok: true, json: async () => ({ message: { content: JSON.stringify(route || { intent: 'chat' }) } }) };
+};
 
 let n = 100, chan = 0;
 function setup() {
@@ -294,4 +298,20 @@ test('clear case: a new request after an earlier one plans its own request', asy
   const last = calls[calls.length - 1];
   assert.match(last, /^plan crease speed up the highlight export/);
   assert.match(last, /medium effort/);
+});
+
+
+test('live routing honors the fast role and preserves legacy fallback', async () => {
+  const {channel} = setup();
+  route = {intent:'chat'};
+  for (const [cfg, expected] of [
+    [{OLLAMA_FAST_MODEL:'small:4b', OLLAMA_MODEL:'legacy:30b'}, 'small:4b'],
+    [{OLLAMA_MODEL:'legacy:30b'}, 'legacy:30b'],
+    [{}, 'qwen3:30b'],
+  ]) {
+    requests = [];
+    await tasks.converse('hello there', 'owner', cfg, async()=>{}, {channel,history:[]});
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].model,expected);
+  }
 });

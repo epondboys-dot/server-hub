@@ -163,7 +163,7 @@ async function ask(key, question) {
   const j = await ollama('/api/chat', {
     // think:true makes Ollama return the model's reasoning separately (message.thinking), which is discarded,
     // so only the final answer reaches Discord. Belt and braces: drop anything up to a stray closing </think>.
-    model: cfg.OLLAMA_MODEL, messages, stream: false, think: true, options: { num_ctx: 8192 },
+    model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', messages, stream: false, think: true, options: { num_ctx: 8192 },
   });
   let answer = String((j.message && j.message.content) || '');
   const close = answer.lastIndexOf('</think>');
