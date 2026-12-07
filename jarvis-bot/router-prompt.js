@@ -13,6 +13,7 @@ const ACTIONS = {
   briefing: { desc: 'the daily briefing: what needs the owner\'s attention across projects' },
   crease_status: { desc: 'The Crease working folder on the PA PC: branch, changes, last backup' },
   sixes_status: { desc: 'the Sixes lacrosse game working folder on the PA PC: branch, changes, last backup' },
+  x3_schedule: { desc: 'the X3 gym schedule for today and tomorrow: Apollo sessions with who is in, out or unsure, and the PT booking post with booked and open slots' },
   x3_status: { desc: 'the X3 gym Discord bot running on Jarvis: is it up, since when, its version, recent errors' },
   bridges_status: { desc: 'the Bridges review queue: Jarvis branches waiting for a founder to review or merge, merged ones, plans waiting for go, stuck tasks' },
   usage: { desc: 'how much the agents (Claude Code, Codex) have been used: runs, time, tokens by project and model; whether either is at its limit' },
