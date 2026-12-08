@@ -187,6 +187,38 @@ The live BridgeMetric app and its client records stay on Base44, and the website
 - Compare local model output against current Claude output before switching any feature; a weaker model can quietly hurt tone for a neurodivergent client base.
 - Check what code and data Base44 lets you export. Anything tied to its backend may need rebuilding.
 
+### Where Bridges is heading: its own AI power, then its own segment (owner, Dec 8 2026)
+
+Today Bridges' Jarvis runs inside the owner's hub. The founders' channel uses the local model only. Agent work on the
+Bridges app (Claude Code, including the Base44 TEST copy) runs on the owner's subscriptions and starts only when the owner
+sends it. That is the testing phase, not the end state.
+
+**The goal:** once each function is tested and proven, Bridges takes over its own portion of the server.
+
+1. **Prove it.** Every Bridges capability first runs on sample data, with a record of what worked and what didn't: the
+   founders' channel, the review queue and Monday digest, and agent work on the TEST copy. The owner reviews that record
+   before anything moves to the next step.
+2. **Bridges' own AI power.** Bridges' Jarvis will be able to choose, for each task, between the local model and paid AI
+   APIs on **accounts Bridges owns and pays for** (the nonprofit's own API keys, never the owner's personal keys or
+   subscriptions). The rules for choosing:
+   - the local model first for routine work; a paid API only when the task needs it (harder reasoning, code changes,
+     quality-critical wording);
+   - spending limits the founders set (a monthly budget and a per-task cap), with Jarvis stopping at the limit rather than
+     going over;
+   - every paid call logged with its model and cost, visible to the founders;
+   - Bridges' keys kept only in Bridges' own settings, never readable by the owner's other projects, and the reverse.
+   Whatever model is picked, the Bridges rules don't change: sample data only, scoring kept separate from AI explanations,
+   and new output compared against the current output before any user-facing feature switches.
+3. **Handover.** Bridges runs its segment of the server itself: its own settings and keys, its own channel rules, and
+   founders handling day-to-day decisions (who has access, who can approve work, the budget). The owner keeps the
+   hub-level duties (the machine, network, security walls and updates) until Bridges moves to its own hardware or
+   hosting, if it ever does. The data walls stay as they are: Bridges never sees the owner's other projects, and the
+   owner's projects never use Bridges data or keys.
+
+**Before the handover starts:** the founders agree to it in writing; Bridges creates its own API accounts; the founders
+agree on spending caps; there is a named contact for problems; and a backup and restore of the Bridges segment has been
+tested. Moving the app and website off Base44/Hostinger to local hosting is a separate plan with its own checks.
+
 ## Security segment (Plan AA)
 
 The hub gets its own internet line and its own walled-off networks, so no agent can reach your family's devices, and each sensitive job (Trading Desk, Bridges assistant, business entities) is fenced off from the others. Xfinity stays the family's line; a Verizon 5G Home line becomes the hub's line and backup. Added October 30.
