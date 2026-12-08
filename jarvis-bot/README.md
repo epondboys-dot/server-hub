@@ -171,6 +171,7 @@ sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js br
 1. On the Mac, wait for agent work to finish. Use the admin account in Termius. Check that Homebrew Python is 3.11 or newer. After merge and the Discord `update`, run the following.
 
 ```sh
+# If native Python 3.11+ is missing, first run /opt/homebrew/bin/brew install python@3.12 without sudo.
 sudo bash /opt/jarvis-bot/setup-images.sh
 ```
 
