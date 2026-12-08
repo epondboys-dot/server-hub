@@ -115,7 +115,7 @@ function readTaskState() {
 }
 const {mayLearn} = require('./training');
 function taskMaterial(st) {
-  return Object.values(st.tasks || {}).filter(mayLearn).filter(t => t.plan || t.summary || t.result || t.error).map(t => {
+  return Object.values(st.tasks || {}).filter(mayLearn).filter(t => t.status !== 'superseded').filter(t => t.plan || t.summary || t.result || t.error).map(t => {
     const sections = [
       `Request: ${String(t.request || '').slice(0, 1500)}`,
       `Agent: ${t.doneBy || t.agent || ''}`,
@@ -378,7 +378,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
+module.exports = { taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

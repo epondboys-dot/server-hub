@@ -318,3 +318,18 @@ test('live routing honors the fast role and preserves legacy fallback', async ()
     assert.deepEqual(requests[0].format.properties.action.enum,['none',null]);
   }
 });
+
+test('correction is attributed to the same owner and cannot teach from another speaker',async()=>{
+  const {channel}=setup();
+  const say=(text,userId)=>tasks.converse(text,'owner',{},async()=>{},{channel,userId,ownerProfile:true,history:[]});
+  route={intent:'chat'};
+  await say('check overtime rules','a');
+  route={intent:'look',project:'sixes',request:'check overtime rules',corrects_previous:true};
+  await say('no use sixes','b');
+  assert.ok(!tasks.loadPhrases().some(p=>p.text==='check overtime rules'));
+  route={intent:'chat'};
+  await say('check sudden death rules','a');
+  route={intent:'look',project:'sixes',request:'check sudden death rules',corrects_previous:true};
+  await say('no check sixes','a');
+  assert.ok(tasks.loadPhrases().some(p=>p.text==='check sudden death rules' && p.source==='correction'));
+});

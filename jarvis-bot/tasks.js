@@ -1045,10 +1045,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const profile = localFirst && defaultSpecialist(proj.repo);
     const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
+    const past = require('./feedback').experience(t,Object.values(state.tasks));
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
-      projectNote(proj.repo),
+      projectNote(proj.repo), past,
       ctx.live ? `Live state right now (read-only snapshot Jarvis took a moment ago):\n${ctx.live}\nUse it for anything about the current state; the files only describe the design.` : '',
       'Do not change anything. Answer plainly in under 250 words, naming the files you relied on.',
       'End with one line starting "Suggested next step:" if there is an obvious one.',
@@ -1056,7 +1057,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     ].filter(Boolean).join('\n') : [
       'You are planning a change for the owner, who will approve it from their phone.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
-      projectNote(proj.repo),
+      projectNote(proj.repo), past,
       'If the request is open-ended (for example "what is next" or "keep going"), first read the project\'s status, plan,',
       'handoff and work-order documents and recent commits, say in two lines where the project stands, then plan the single most',
       'valuable next step that can be done safely without the owner at the keyboard.',
@@ -1075,7 +1076,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           const researchCfg = profile ? localResearchConfig(cfg) : cfg;
           let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo); } catch {}
           r = await localAgent.ask(researchCfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request,
-            checks: profile?.checks, knowledge: [specialistNotes(profile), ctxKb].filter(Boolean).join('\n\n') });
+            checks: profile?.checks, knowledge: [specialistNotes(profile), past, ctxKb].filter(Boolean).join('\n\n') });
         } catch (e) {
           console.error('local agent:', e.message);
           if (profile && t.status !== 'superseded') {
@@ -1254,7 +1255,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
       // to review and merge. Only refs/heads/jarvis/T<n> is ever pushed, never main (main is the live app).
-      if (AUTO_PUSH.has(t.repo) && log !== '(no commits)') {
+      if (AUTO_PUSH.has(t.repo) && t.files.length && log !== '(no commits)') {
         if (!/^jarvis\/T\d+$/.test(branch)) throw new Error(`refusing to push ${branch}`);
         let pushed = '';
         try { git(wt, ['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]); pushed = 'ok'; t.pushed = new Date().toISOString(); save(); } catch (e) { pushed = e.message.slice(0, 300); }
@@ -1268,14 +1269,17 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           `Or \`discard ${t.id}\` to drop it.`,
         ].join('\n'));
       }
-      if (log === '(no commits)') {
+      if (log === '(no commits)' || !t.files.length) {
         t.empty = true; save();
         return reply([`**${t.id} finished but changed nothing** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}).`, t.summary, '',
           `Nothing to push or merge. \`discard ${t.id}\` clears it; tell me what should change and I'll plan it again.`].join('\n'));
       }
+      let verification;
+      try { git(wt,['diff','--check',t.base+'..HEAD']); verification = 'Git diff and whitespace checks passed. Test results are agent-reported only.'; }
+      catch { verification = 'Warning: Git diff --check failed. Inspect the patch before pushing.'; }
       const files = stat.split('\n').length - 1;
       return reply([
-        `**${t.id} done** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}): ${files} file${files === 1 ? '' : 's'} changed on branch \`${branch}\`, main untouched.`, t.summary, '',
+        `**${t.id} done** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}): ${files} file${files === 1 ? '' : 's'} changed on branch \`${branch}\`, main untouched.`, verification, t.summary, '',
         '```', log, stat.split('\n').slice(-12).join('\n'), '```',
         `Next: \`push ${t.id}\`, then \`merge ${t.id}\` (it shows what changes before you confirm). Or \`discard ${t.id}\` to throw it away.`,
       ].join('\n'));
@@ -1624,7 +1628,7 @@ function describeRoute(r, actions) {
   if (r.intent === 'work') return `a plan for work on ${r.project || 'the project'}`;
   return 'conversation';
 }
-const lastRoute = new Map(); // channel -> { text, route }
+const lastRoute = new Map(); // channel -> { speaker, text, route }
 
 function recentTasksText(limit = 8) {
   return Object.values(state.tasks).sort((a, b) => b.n - a.n).slice(0, limit)
@@ -1788,7 +1792,8 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const focus = named || state.focus[channel] || null;
   const lastPlan = latestTask(channel, ['planned'], 2 * 3600 * 1000);
   let c;
-  const prev = lastRoute.get(channel) || null;
+  const prior = lastRoute.get(channel);
+  const prev = prior?.speaker === clarifyKey ? prior : null;
   if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
   else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev); } catch (e) { console.error('classify failed:', e.message); return false; } }
   // After the owner answered one question, only give up if the answer still left nothing to do; a clear route goes ahead
@@ -1808,7 +1813,8 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.
   if (!ctx.noClarify && c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
-    if (learnPhrase(prev.text, c)) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
+    if (ctx.ownerProfile && !c.then?.length && ['action','look','work'].includes(c.intent) &&
+        training.mayLearn({text:t0}) && learnPhrase(prev.text, c, {source:'correction',profile:'owner'})) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
   // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
   // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
@@ -1839,7 +1845,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
       if (open.length) await reply(`I couldn't tell which plan that request made, so I dropped nothing. Which plan should I drop: ${open.map(x => x.id).join(', ').replace(/, ([^,]*)$/, ' or $1')}? Say \`discard T<n>\`.`);
     }
   }
-  const origin = { at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, tasks: [], route: { intent: c.intent, action: c.action || null, project: c.project || null } };
+  const origin = { speaker: clarifyKey, at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, tasks: [], route: { intent: c.intent, action: c.action || null, project: c.project || null } };
   lastRoute.set(channel, origin);
   if (c.intent === 'chat' && !(c.then || []).length) return false;
   let steps = [...(c.intent !== 'chat' ? [{ ...c, repo, first: true }] : []), ...(c.then || []).map(st => ({ ...st, repo: PROJECTS[st.project] || null }))];
@@ -2057,7 +2063,11 @@ async function judgePlan(cfg, example, candidate) {
     }
 async function practiceWhenIdle(cfg) {
   if (busy() || queue.length) return;
-  return exclusive("local practice", async()=>{}, () => require("./model-bakeoff").practice(cfg,Object.values(state.tasks), (e,a)=>judgePlan(cfg,e,a)));
+  return exclusive("local practice", async()=>{}, async () => {
+    const bench = require('./model-bakeoff');
+    if (await bench.practice(cfg,Object.values(state.tasks), (e,a)=>judgePlan(cfg,e,a))) return;
+    if (!queue.length) await bench.practiceRoutes(cfg,loadPhrases());
+  });
 }
 function stopBakeoff() {
   require('./model-bakeoff').stop();

@@ -15,3 +15,17 @@ function hints(question, help) {
   }).filter(x => x.score).sort((a,b) => b.score-a.score).slice(0,3).map(x => x.line).join('\n').slice(0,900);
 }
 module.exports = { hints };
+
+function status(home=require('node:os').homedir()) {
+  const fs=require('node:fs'), path=require('node:path');
+  const present=(...names)=>names.every(name=>{
+    try { return fs.lstatSync(path.join(home,'hub',name)).isFile(); } catch { return false; }
+  });
+  const label=ok=>ok?'setup files present':'setup incomplete';
+  return ['Local setup checks only. Connections and runtime success unverified.',
+    'Images: '+label(present('mlx/images/ready','mlx/images/venv/bin/mflux-generate')),
+    'Voice: '+label(fs.existsSync(path.join(home,'hub/mlx/voice/bin/python'))),
+    ...['personal','bridges'].map(a=>a+' Gmail (drafts only): '+label(present('secrets/gmail-desktop.json','secrets/gmail-'+a+'.json')))
+  ].join('\n');
+}
+module.exports.status=status;

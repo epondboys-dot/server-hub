@@ -92,6 +92,7 @@ async function command(text,scope,cfg,{open=connect,write=compose}={}) {
   if (row) headers.push('In-Reply-To: '+row.parent,'References: '+row.parent);
   const raw=Buffer.from([...headers,'',Buffer.from(body).toString('base64').match(/.{1,76}/g).join('\r\n')].join('\r\n')).toString('base64url');
   const result=await api('drafts',{message:{raw,...(row && {threadId:row.threadId})}});
+  if (!/^[a-z0-9_-]+$/i.test(result?.message?.id || '')) return 'Gmail did not confirm a message ID. Check Drafts before retrying.';
   return account+' draft saved for review. <https://mail.google.com/mail/u/?authuser='+encodeURIComponent(accounts[account])+'#drafts?compose='+encodeURIComponent(result.message.id)+'>';
 }
 async function authorize(account) {
