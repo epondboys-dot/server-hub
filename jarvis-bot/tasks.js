@@ -592,6 +592,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
 async function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   if (agent === 'codex') return runCodex(cfg, cwd, prompt, write, timeoutMs, id, m);
   const model = [...(m.model ? ['--model', m.model] : []), '--add-dir', INBOX_DIR]; // screenshots the owner sent (read-only tools)
+  if (write && /^T\d+$/.test(id)) model.push('--add-dir',require('./outbox').directory(id,true));
   const args = write
     ? ['-p', prompt, ...model, '--permission-mode', 'acceptEdits', '--allowedTools', ...DO_TOOLS, '--disallowedTools', ...BLOCKED, '--output-format', 'json']
     : ['-p', prompt, ...model, '--permission-mode', 'default', '--allowedTools', ...PLAN_TOOLS, '--disallowedTools', ...PLAN_BLOCKED, ...BLOCKED, '--output-format', 'json'];
@@ -630,9 +631,12 @@ async function runBase44(m, agent, cfg, prompt, write, timeoutMs, id, tier, mode
   if (write) { try { fs.unlinkSync(ro); } catch {} } else fs.writeFileSync(ro, 'planning: b44 is read-only here\n', { mode: 0o600 });
   const mm = model ? { model } : modelFor('claude', tier, cfg);
   const { allow, deny } = b44Args(write);
-  const args = ['-p', prompt, ...(mm.model ? ['--model', mm.model] : []), '--permission-mode', write ? 'acceptEdits' : 'default',
-    '--allowedTools', ...allow, '--disallowedTools', ...deny, '--output-format', 'json'];
-  if (write) await b44Checkpoint(cfg, id, `Jarvis ${id}: before`);
+  if (!/^T\d+$/.test(id)) throw Error('Invalid TEST task ID');
+  const command = '/opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/b44-guard.js '+id+' '+(write?'build':'plan');
+  const settings = {hooks:{PreToolUse:[{matcher:'.*',hooks:[{type:'command',command,timeout:10}]}]}};
+  const args = ['-p', prompt, ...(mm.model ? ['--model', mm.model] : []), '--permission-mode', 'dontAsk', '--setting-sources', '',
+    '--settings', JSON.stringify(settings), '--tools', write ? 'Bash,Read,Glob,Grep,Write,Edit' : 'Bash,Read,Glob,Grep', '--strict-mcp-config', '--disable-slash-commands', '--allowedTools', ...allow, '--disallowedTools', ...deny, '--output-format', 'json'];
+  if (write && !await b44Checkpoint(cfg, id, `Jarvis ${id}: before`)) throw Error('Base44 pre-build checkpoint failed.');
   let stdout;
   try { stdout = await runClaude(cfg, dir, args, timeoutMs, id); }
   finally { if (write) await b44Checkpoint(cfg, id, `Jarvis ${id}: after`); }
@@ -650,20 +654,20 @@ async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier, mode
   return { text: s.text, tokens: s.usage && s.usage.in != null ? { in: s.usage.in, out: s.usage.out } : null, cost: s.usage ? s.usage.cost : null };
 }
 
-function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input) {
+function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, HOME, PATH: '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
     if (cfg.CLAUDE_CODE_OAUTH_TOKEN && bin !== '/usr/bin/ssh') env.CLAUDE_CODE_OAUTH_TOKEN = cfg.CLAUDE_CODE_OAUTH_TOKEN;
     const child = spawn(bin, args, { cwd, env, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }
-    running = { id, child };
+    if (track) running = { id, child };
     let out = '', err = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
     const timer = setTimeout(() => { child.kill('SIGTERM'); err += '\n(timed out)'; }, timeoutMs);
-    child.on('error', e => { clearTimeout(timer); running = null; reject(e); });
+    child.on('error', e => { clearTimeout(timer); if (running?.child === child) running = null; reject(e); });
     child.on('close', code => {
-      clearTimeout(timer); running = null;
+      clearTimeout(timer); if (running?.child === child) running = null;
       if (code === 0) resolve(out.trim());
       else reject(new Error(`${label} stopped (code ${code}). ${(err || out).trim().slice(-600)}`));
     });
@@ -782,7 +786,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `epondboys@${cfg.DESK_SSH_HOST || '100.111.197.47'}`, 'poweroff'], { timeout: 60000 },
       (e, out, err) => resolve(String(out || '').trim() || (e ? `tradingserver: couldn't reach it (${String(err || e.message).trim().slice(0, 120)}).` : 'tradingserver: powering off.'))));
     const paOff = async () => {
-      try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machineFor('lax-sixes', cfg), 'poweroff T0 lax-sixes -'), 60000, 'pa-poweroff', 'the PA PC worker', ''); }
+      try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machineFor('lax-sixes', cfg), 'poweroff T0 lax-sixes -'), 60000, 'pa-poweroff', 'the PA PC worker', '', false); }
       catch (e) { return `PA PC: ${plainError(e, 'the PA PC')}`; }
     };
     const [d, pa] = await Promise.all([deskOff(), paOff()]);
@@ -1089,7 +1093,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         }
         if (t.status === 'superseded') return;
       }
-      if (training) training.savePrompt(id, 'plan', prompt);
+      if (training?.mayLearn(t)) training.savePrompt(id, 'plan', prompt);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if (t.status === 'superseded') { save(); return; }
@@ -1189,7 +1193,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `Original request: ${t.request}`, `Approved plan:\n${t.plan}`].filter(Boolean).join('\n');
       try {
         const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
-        if (training) training.savePrompt(t.id, 'do', prompt);
+        if (training?.mayLearn(t)) training.savePrompt(t.id, 'do', prompt);
         const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, HOME, prompt, true, 45 * 60 * 1000, t.id, reply, machine);
         t.doneBy = res.agent; t.summary = res.out; t.status = 'done'; t.finished = new Date().toISOString(); save();
         // Training (owner, Dec 7): fetch the diff the worker saved, so PA PC builds teach the local model too.
@@ -1221,6 +1225,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.base = git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       const prompt = [
+        `If the owner requested a file, save it in ${require('./outbox').directory(t.id,true)}. Use plain names. Charts can be static SVG or CSV. Never copy credentials or settings.`,
         'Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         projectNote(t.repo),
@@ -1230,9 +1235,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `Approved plan:\n${t.plan}`,
       ].filter(Boolean).join('\n');
       const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
-      if (training) training.savePrompt(t.id, 'do', prompt);
+      if (training?.mayLearn(t)) training.savePrompt(t.id, 'do', prompt);
       const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, wt, prompt, true, 45 * 60 * 1000, t.id, reply);
       t.doneBy = res.agent; t.summary = res.out;
+      const exports = require('./outbox').files(t.id);
+      if (exports.length) t.summary += '\nFiles: '+exports.map(f=>f.name).join(', ')+'. Send files '+t.id+'.';
       if (git(wt, ['status', '--porcelain'])) {
         git(wt, ['add', '-A']);
         git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', `Jarvis ${t.id}: ${short(t.request, 60)}`]);
@@ -1240,7 +1247,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
       const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
       t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
-      if (training) { try { training.saveDiff(t.id, git(wt, ['diff', `${t.base}..HEAD`])); } catch {} } // kept for training even if the branch is discarded
+      if (training?.mayLearn(t)) { try { training.saveDiff(t.id, git(wt, ['diff', `${t.base}..HEAD`])); } catch {} } // kept for training even if the branch is discarded
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
       // to review and merge. Only refs/heads/jarvis/T<n> is ever pushed, never main (main is the live app).
@@ -2012,7 +2019,7 @@ function workStatus() {
 function filesFromDiff(d) { return [...new Set([...String(d || '').matchAll(/^diff --git "?a\/(.+?)"? "?b\//gm)].map(m => m[1]))].slice(0, 60); }
 // A PA PC build's diff, saved by the worker after `do`, kept for training like builds on Jarvis (training.saveDiff masks secrets).
 async function fetchRemoteDiff(t, machine, cfg) {
-  if (!training || !fs.existsSync(machine.key)) return false;
+  if (!training?.mayLearn(t) || !fs.existsSync(machine.key)) return false;
   const d = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `diff ${t.id} ${t.repo} -`), 60000, `diff-${t.id}`, `the ${machine.name} worker`, '');
   if (!/^diff --git /m.test(d || '')) return false;
   if (!(t.files || []).length) { t.files = filesFromDiff(d); save(); }
@@ -2023,7 +2030,7 @@ async function fetchRemoteDiff(t, machine, cfg) {
 async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
   const m = machineFor('lax-sixes', cfg);
   if (!fs.existsSync(m.key)) return `PA PC worker not set up yet (no key on Jarvis).`;
-  try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 lax-sixes -`), timeoutMs, `pa-${op}`, 'the PA PC worker', ''); }
+  try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 lax-sixes -`), timeoutMs, `pa-${op}`, 'the PA PC worker', '', false); }
   catch (e) { return `PA PC ${op} skipped: ${e.message.slice(0, 200)}`; }
 }
 

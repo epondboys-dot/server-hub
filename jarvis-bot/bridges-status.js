@@ -59,12 +59,12 @@ function format(q, { owner = false } = {}) {
 }
 
 // Founder-channel tasks (channel-work.js keeps them) plus the owner's own Bridges tasks.
-function rowsFrom(ownerTasks = [], file = CHANNEL_TASKS) {
+function rowsFrom(ownerTasks = [], file = CHANNEL_TASKS, shared = false) {
   let ch = {}; try { ch = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   const fromChannels = Object.values(ch).filter(t => t.repo === 'bridges-app')
     .map(t => ({ id: t.id, status: t.status, request: t.request, commit: t.commit, created: t.created, by: 'founder channel' }));
-  const fromOwner = ownerTasks.filter(t => t.repo === 'bridges-app')
-    .map(t => ({ id: t.id, status: t.merged ? 'merged' : t.pushed ? 'pushed' : t.status, request: t.request, created: t.pushed || t.created, by: 'owner' }));
+  const fromOwner = ownerTasks.filter(t => t.repo === 'bridges-app' && (!shared || t.pushed))
+    .map(t => ({ id: t.id, status: t.merged ? 'merged' : t.pushed ? 'pushed' : t.status, request: shared ? 'Owner branch for review' : t.request, created: t.pushed || t.created, by: 'owner' }));
   return [...fromChannels, ...fromOwner].sort((a, b) => +a.id.slice(1) - +b.id.slice(1));
 }
 

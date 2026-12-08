@@ -142,3 +142,48 @@ bash jarvis-mlx/setup-voice.sh
 ```
 
 The setup downloads mlx-community/whisper-small-mlx at revision 45f3915923c7a79a5a5b5a7d909d39aeb0e5630e into ~/hub/mlx/models/whisper-small. MLX runs on demand and offline. The bot accepts up to 12 MiB and five minutes per note in the owner channel or a direct message. It decodes audio from memory. The transcript preview stays available for ten minutes. To use the words as a normal request, reply `use voice <id>`. To label the spoken phrase for future router fine-tuning, reply `teach voice <id> as look hub`. Supported intents are look and work. Supported projects are hub, trading, retro, crease and sixes. This saves the phrase, verified route and voice provenance through the existing training collector. The held-out split applies to spoken and typed phrases alike.
+
+## Task attachments
+
+Ask for a file in the approved build. In the same owner channel or DM, send `files T<n>` to retrieve up to ten validated files from `~/hub/outbox/T<n>`. Local Claude builds can write static SVG, Markdown, CSV, TXT, JSON, PDFs or images up to 8 MiB each. For PNG charts, use a future fixed CSV renderer with numeric columns and bounded dimensions. Keep arbitrary agent scripts out of the renderer.
+
+## Gmail drafts on Jarvis
+
+1. In Google Cloud Console create a project and enable Gmail API. In Google Auth Platform set the branding and contact details, choose External audience, and add gmail.readonly and gmail.compose under Data Access. Publish to **In production** for ongoing personal use. Google's [OAuth documentation](https://developers.google.com/identity/protocols/oauth2#expiration) specifies a seven-day lifetime for external Testing refresh tokens with these scopes. Google may show an unverified-app warning or require Workspace administrator approval. Verify the application is yours.
+2. Under Clients create a Desktop app. Download its JSON to your Mac admin Downloads folder as gmail-desktop.json. Keep it private. After the bot update, run these commands from the Mac admin account.
+
+```sh
+sudo install -d -o jarvis -g staff -m 700 /Users/jarvis/hub/secrets
+sudo install -o jarvis -g staff -m 600 ~/Downloads/gmail-desktop.json /Users/jarvis/hub/secrets/gmail-desktop.json
+```
+
+3. Use a browser on the Mac or configure Termius local forwarding on the phone from 127.0.0.1:43871 to 127.0.0.1:43871 over the existing SSH connection. Start the forward before using the phone browser. Run each command separately and open its printed URL within five minutes. Verify the first account is epondboys@gmail.com, the second bridges.to.brilliance01@gmail.com. Wait for account verification in Terminal after each consent. Stop the forward afterward.
+
+```sh
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js personal
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js bridges
+```
+
+4. Use the main owner channel or a private DM. Try `mail summary`, `mail reply 1`, or `mail draft to name@example.com about Thursday's meeting`. Prefix any of these with `bridges` for the second account. The first 15 unread messages from the last day get a short excerpt. Reply numbers expire after an hour or restart and refer to the displayed From address. Review recipients and text in Gmail Drafts before sending. Gmail's compose scope also grants send permission. Jarvis restricts writes to draft creation. The Gmail UI link may open the drafts list depending on the client.
+
+## Local images
+
+1. On the Mac, wait for agent work to finish. Use the admin account in Termius. Check that Homebrew Python is 3.11 or newer. After merge and the Discord `update`, run the following.
+
+```sh
+sudo bash /opt/jarvis-bot/setup-images.sh
+```
+
+2. Setup installs mflux 0.24.0 and pinned [Apache-2.0 FLUX.1-schnell Q4 weights](https://huggingface.co/mflux-community/flux-1-schnell-mflux-q4) under the jarvis account. Allow room for dependencies, the model and its cache. Q4 files total 9.61 GB and Q8 files 18.00 GB. Startup and activation buffers add memory beyond those sizes. Record the sample's maximum resident set size and peak memory footprint from macOS time -l (bytes divided by 1,000,000,000 gives decimal GB). The offline test image must succeed before jobs are enabled.
+3. In the owner channel or DM try `imagine a watercolor of a snowy barn`. Use original subjects. Named real people, recognizable logos, brands and existing characters are excluded by the prompt rules. A local classifier screens requests and can make mistakes. The bot queues behind agent work, releases large Ollama models, and generates one 768×768 PNG with a five-minute process limit. Subsequent Ollama questions can take longer while weights reload. The local PNG stays in ~/hub/outbox/I<message-id>.
+
+## Optional Messages delivery · parked December 8
+
+Discord handles alerts. The owner has selected zero text categories. No Apple login, phone number, Automation permission or daemon change is needed now.
+
+If a future video or other Messages feature warrants activation, first choose a specific use case and recipient. The proposed design is outgoing only.
+
+1. At the Mac, use the intended interactive account and check whether Messages is already in personal use. Use a separate GUI user if needed to preserve personal conversations. In Messages sign in with Jarvis's own Apple Account. [Apple setup](https://support.apple.com/guide/messages/set-up-messages-ichte16154fb/mac)
+2. A future installer should place a root-owned LaunchAgent in the intended GUI session. The system bot writes opaque event identifiers into a private spool. The helper reads only allowed events, looks up one fixed owner number from a separate protected setting, and passes text as arguments to a fixed script. The helper must reject arbitrary recipients, shell text, links and paths. A future video handoff needs a validated file, size limits and explicit confirmation for that item.
+3. Approve Automation for the actual helper controlling Messages at the Mac screen. Keep Full Disk Access off. Validate with one owner-confirmed test. Never read chat.db.
+4. Require a signed-in helper heartbeat. After a power cut the GUI must be signed in again. Keep Discord active, show a waiting state in health, expire stale entries, and deduplicate delivery. Apply 02:00–07:00 Eastern quiet hours and a rolling limit of ten per hour. A shutdown alert may miss the power-off deadline and should expire instead of arriving after a later reboot.

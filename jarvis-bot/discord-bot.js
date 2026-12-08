@@ -12,7 +12,7 @@ const health = require('./health');
 let lastHealth = null;
 const net = require('net');
 const { execFile } = require('child_process');
-const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
+const { AttachmentBuilder, Client, GatewayIntentBits, Partials, Events } = require('discord.js');
 const tasks = require('./tasks');
 const desk = require('./desk');
 const knowledge = require('./knowledge');
@@ -235,11 +235,15 @@ function chunks(text, size = 1900) {
   return out.filter(s => s.trim());
 }
 
-async function send(target, text) {
+async function send(target, text, files = []) {
   for (const c of chunks(text)) await target.send({ content: c, allowedMentions: { parse: [] } });
+  for (const {name,data} of files) await target.send({files:[new AttachmentBuilder(data,{name})],allowedMentions:{parse:[]}});
 }
 
 const HELP = [
+  '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
+  '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
+  '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
   '- Send a voice note in the owner channel or DM. Review the transcript, then use it or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
@@ -399,6 +403,31 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  if (/^imagine\b/i.test(text)) {
+    if (msg.guild && msg.channelId!==channelId) return;
+    const reply=t=>send(msg.channel,t);
+    return tasks.exclusive('local image',reply,async()=>{
+      try {
+        const result=await require('./imagine').generate(text.slice(7).trim(),'I'+msg.id,cfg);
+        return await send(msg.channel,result.text,result.files);
+      } catch {return reply('Image job failed. Check the local model installation and available memory.');}
+    });
+  }
+  if (/^(?:bridges\s+)?mail\b/i.test(text.trim())) {
+    if(msg.guild && msg.channelId!==channelId) return;
+    try {
+      const result=await require('./gmail').command(text,msg.author.id+'/'+msg.channelId,cfg);
+      return await send(msg.channel,result);
+    } catch {return send(msg.channel,'Gmail unavailable. Check account setup and existing drafts before retrying.');}
+  }
+  const exportRequest=/^files\s+(T\d+)$/i.exec(text.trim());
+  if (exportRequest) {
+    if(msg.guild && msg.channelId!==channelId) return;
+    const id=exportRequest[1].toUpperCase();
+    const files=require('./outbox').forTask(tasks.allTasks(),id,msg.channelId);
+    try {return await send(msg.channel,files.length?id+' files':'No available files for that task here.',files);}
+    catch {return send(msg.channel,'Attachment delivery failed. Retry files '+id+'.');}
+  }
   if (/^local (?:ask\b|agent\b|research\b|results$)/i.test(text.trim())) {
     return tasks.localQuestion(text, cfg, message => send(msg.channel, message));
   }
@@ -454,7 +483,7 @@ async function onText(msg, text) {
     if (cmd === 'bridges digest') { // preview of the weekly founder post, here only
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
       const b = require('./bridges-status');
-      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks()) }));
+      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) }));
     }
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
@@ -634,7 +663,7 @@ setInterval(async () => {
     const founders = [...registry].filter(([, r]) => r.profile === 'bridges-founders').map(([id]) => id);
     if (founders.length) {
       const b = require('./bridges-status');
-      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks()) })).then(async text => {
+      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) })).then(async text => {
         for (const id of founders) { try { await send(await client.channels.fetch(id), text); } catch (e) { console.error('bridges digest:', e.message); } }
       }).catch(e => console.error('bridges digest:', e.message));
     }

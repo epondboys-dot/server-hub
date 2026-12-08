@@ -115,7 +115,7 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
     const taskList=()=>channelRows.slice(-15).map(line).join('\n') || 'No tasks in this channel.';
     // Dec 7: `status` in the founders' channel is the review queue; in the X3 channel, the X3 bot's health and the tasks.
     if (cmd==='status' && spec.alias==='bridges') {
-      try { const b=require('./bridges-status'); return reply(b.format(await b.queue({rows:b.rowsFrom(ownerTasks())}))); }
+      try { const b=require('./bridges-status'); return reply(b.format(await b.queue({rows:b.rowsFrom(ownerTasks(),undefined,true)}))); }
       catch { return reply(taskList()); }
     }
     if (cmd==='status' && spec.alias==='x3') {

@@ -37,6 +37,7 @@ mkdir -p "$APP"
 install -m 644 "$SRC"/*.js "$SRC/jarvis-channels.example.json" "$SRC/voice-transcribe.py" "$SRC/package.json" "$APP/"
 # b44: the only way agents reach Base44, pinned to the Bridges TEST copy (owner, Dec 7).
 install -m 755 "$SRC/b44" "$APP/"
+install -m 755 "$SRC/../jarvis-mlx/setup-images.sh" "$APP/"
 install -m 644 "$SRC/jarvis-bot.env.example" "$APP/"
 ( cd "$APP" && PATH="$(dirname "$NODE"):$PATH" "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error )
 # Version stamp (the updater compares it with GitHub) and the PA PC worker script the bot hands out.

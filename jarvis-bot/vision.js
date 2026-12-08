@@ -18,9 +18,16 @@ function wantsVision(text, { mentionsProject = () => false } = {}) {
 
 async function ask(paths, question, cfg, fetchImpl = fetch) {
   const model = cfg.OLLAMA_VISION_MODEL || 'qwen3-vl:8b';
+  const url=cfg.OLLAMA_URL || 'http://127.0.0.1:11434';
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url) || /cloud/i.test(model)) throw Error('Local vision required.');
+  const info=await fetchImpl(url+'/api/show',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({model}),signal:AbortSignal.timeout(10000)});
+  if (info.status===404) throw Object.assign(Error('Missing vision model'),{missing:model});
+  if (!info.ok) throw Error('Cannot verify vision model.');
+  const manifest=await info.json();
+  if (!manifest.details?.family || manifest.remote_host || manifest.remote_model) throw Error('Local vision weights required.');
   const images = paths.slice(0, 4).map(p => fs.readFileSync(p).toString('base64'));
   const res = await fetchImpl((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(240000),
+    method: 'POST', redirect:'error', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(240000),
     body: JSON.stringify({ model, stream: false, think: false, options: { num_ctx: 8192, temperature: 0.2 },
       messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: String(question || 'What is in this image?').slice(0, 2000), images }] }),
   });

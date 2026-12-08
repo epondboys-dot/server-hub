@@ -144,3 +144,21 @@ This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pick
 - Uncommitted counts ignore line-ending-only differences, so the same repo reads the same on Windows and Linux.
 - **Run it:** double-click `Run-Briefing.cmd`. **Every morning at 7:30:** run `Schedule-Daily-Briefing.cmd` once.
 - **Discord (start of Phase 1):** create a webhook in a private Discord channel (channel settings, Integrations, Webhooks), then in a terminal run `setx BRIEFING_DISCORD_WEBHOOK "<the webhook URL>"`. The "Needs you" summary then posts there each run. Keep the URL out of every repo: anyone with it can post to that channel.
+
+### December 8 · task files
+
+Owner-requested local build artifacts live in private task outboxes. `files T<n>` retrieves them in the originating conversation.
+
+### December 8 · email
+
+Personal and Bridges Gmail have separate verified credentials. Owner-only summaries and draft creation stay outside conversation history and training. The owner sends from Gmail.
+
+### December 8 · local illustrations
+
+Use `imagine` in an owner conversation for a queued offline MLX illustration. The owner installs the pinned weights once. Discord carries the generated PNG.
+
+### December 8 · messaging and finance decisions
+
+Discord is the active delivery channel. All iMessage categories are off. Preserve iMessage as an optional future transport for video and Messages-specific features. Quiet hours are 02:00–07:00 America/New_York. Before enabling any delivery, confirm the recipient, payload, timing and Apple Account with the owner.
+
+The intended audience for the future Bridges Cash Flow & Expenses summary is the Bridges founders channel. Grant a dedicated service account Viewer on that one sheet. Aggregate amounts by category and period. Keep transaction descriptions, account numbers, staff and client information out of the report. Owner reviews a preview before recurring delivery.

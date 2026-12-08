@@ -45,7 +45,7 @@ async function perplexity(question, cfg, fetchImpl = fetch) {
 function claude(question, cfg, { spawnImpl = spawn, timeoutMs = 5 * 60000 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-research-'));
   const prompt = `${SYSTEM}\nUse WebSearch, and WebFetch for the most relevant pages. End with a line "SOURCES:" then one source per line as "title | url", only pages you actually opened or that the search returned.\n\nQuestion: ${question}`;
-  const args = ['-p', prompt, '--permission-mode', 'default', '--allowedTools', 'WebSearch', 'WebFetch',
+  const args = ['-p', prompt, '--permission-mode', 'dontAsk', '--tools', 'WebSearch,WebFetch', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--setting-sources', '', '--allowedTools', 'WebSearch', 'WebFetch',
     '--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', '--output-format', 'json'];
   const env = { ...process.env, PATH: '/opt/homebrew/bin:/usr/bin:/bin' };
   if (cfg.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = cfg.CLAUDE_CODE_OAUTH_TOKEN;

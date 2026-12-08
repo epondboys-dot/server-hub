@@ -31,11 +31,12 @@ function weekly(posts, today) {
   const lines = [`**X3 weekly report** (${from} to ${s.addDays(today, -1)})`];
   if (!ss.length) lines.push('- No Apollo sessions found this week.');
   else {
-    const byTitle = {};
+    const byTitle = Object.create(null);
     for (const x of ss) (byTitle[x.title] = byTitle[x.title] || []).push(x);
     lines.push(`- Sessions: ${ss.length} across ${new Set(ss.map(x => x.day)).size} days`);
     for (const [t, list] of Object.entries(byTitle)) {
-      const avg = k => (list.reduce((a, x) => a + x[k].length, 0) / list.length).toFixed(1);
+      const known=list.filter(x=>!x.attendanceUnknown);
+      const avg = k => known.length ? (known.reduce((a, x) => a + x[k].length, 0) / known.length).toFixed(1) : 'unknown';
       lines.push(`  ${t}: ${list.length}× · avg ✅ ${avg('accepted')} · ❌ ${avg('declined')} · ❔ ${avg('tentative')}`);
     }
     const dec = {};
