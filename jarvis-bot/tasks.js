@@ -876,10 +876,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'training') {
     if (!training) return reply('Jarvis could not load its training module.');
     let sm; try { sm = training.collect(); } catch (e) { return reply(`Couldn't read the training examples: ${plainError(e)}.`); }
-    if (!sm.total) return reply('No training examples yet. Every plan, answer and build the agents do from now on is saved (with what you did with it) for training my local model later.');
+    if (!sm.total) return reply('No training examples yet. Teach a phrase or review an eligible task to start collecting examples.');
     const fmt = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ');
+    const held = require('./model-bakeoff').casesFor('fast').length;
     return reply(['**Training examples for my local model**',
-      `- ${sm.total} saved, ${sm.good} of them approved, merged, answered or taught by you`,
+      `- ${sm.total} saved, ${sm.good} of them approved, merged, accepted or taught by you`,
+      `- Router: ${held} held out for testing (minimum 20 and 90% accuracy for a recommendation). Phrases guide routing immediately. Model weights unchanged.`,
+      'Use training accept T<n> for a verified answer or training withdraw T<n> to revoke it.',
       `- By type: ${fmt(sm.byKind)}`, `- By what you did: ${fmt(sm.byVerdict)}`, `- By agent: ${fmt(sm.byAgent)}`,
       `- Builds with their code changes: ${sm.withDiff}`,
       'Kept only on Jarvis (~/hub/training), secrets masked. Run bakeoff fast or bakeoff agent for practice scores.'].join('\n'));
@@ -894,7 +897,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (busy()) return reply('An agent job is active. Retry when it finishes.');
     const judge = (e,answer) => judgePlan(cfg,e,answer);
     return exclusive('local bake-off',reply,async () => {
-      try { return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
+      try { training.collect(); return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
       catch { return reply('Bake-off stopped. Check local Ollama, the examples file and the report directory.'); }
     });
   }
@@ -1199,7 +1202,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         // Training (owner, Dec 7): fetch the diff the worker saved, so PA PC builds teach the local model too.
         // Done right here, not in the background: runProc tracks one process at a time (cancel uses it), and nothing
         // else runs until this task's turn ends. A failed fetch only means this build isn't kept for training.
-        if (training && !machine.base44) { try { await fetchRemoteDiff(t, machine, cfg); } catch (e) { console.error(`diff fetch for ${t.id}:`, e.message); } }
+        if (training?.mayLearn(t) && !machine.base44) { try { await fetchRemoteDiff(t, machine, cfg); } catch (e) { console.error(`diff fetch for ${t.id}:`, e.message); } }
         if (machine.base44) return reply([`**${t.id} done** in the Bridges TEST copy (${NAMES[t.doneBy] || ''})`, t.summary, '',
           `Look at it: https://app.base44.com/apps/${machine.appId}/editor/preview`,
           `Not right? In the Base44 editor's version history, restore **"Jarvis ${t.id}: before"**. Happy with it? A founder copies the change into the live app (nothing reaches the live app on its own).`].join('\n'));
@@ -1587,7 +1590,7 @@ function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
 // Every correction ("no, I wanted a report") and every "when I say X, I mean Y" is kept in ~/hub/phrases.json and shown
 // to the router as examples; an exact repeat of a learned phrase skips the model entirely.
 const PHRASES_FILE = path.join(HOME, 'hub', 'phrases.json');
-function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')); } catch { return []; } }
+function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')).filter(training.mayLearn); } catch { return []; } }
 // Owner, Dec 7: phrases, projects and commands will all be mixed, and the list keeps growing. The router used to see
 // only the 40 newest; now it sees the ones most like the new message (shared words, project names in the route count)
 // plus the newest few, in the order they were taught.
@@ -1606,12 +1609,14 @@ function phrasesFor(text, list, max = 40, newest = 10) {
   for (let i = list.length - 1; i >= 0 && keep.size < max; i--) keep.add(i);
   return [...keep].sort((a, b) => a - b).map(i => list[i]);
 }
-function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list.slice(-200), null, 1)); }
+function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list, null, 1), { mode: 0o600 }); }
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 function learnPhrase(text, route, meta = {}) {
+  if (!norm(text) || text.length > 200 || !training.mayLearn({ ...meta, text, route })) return false;
   const list = loadPhrases().filter(p => norm(p.text) !== norm(text));
   list.push({ ...meta, text: String(text).slice(0, 200), route: { intent: route.intent, action: route.action || null, project: route.project || null }, at: new Date().toISOString() });
   savePhrases(list);
+  return true;
 }
 function describeRoute(r, actions) {
   if (r.intent === 'action') return (actions[r.action] && actions[r.action].label) || r.action;
@@ -1764,7 +1769,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (teach) {
     let r; try { r = await classify(teach[2], cfg, [], state.focus[channel], null, actions); } catch (e) { return false; }
     if (r.intent === 'chat') { await reply(`I couldn't tie "${teach[2]}" to something I can do. Try naming a command, like \`desk report\` or \`status\`.`); return true; }
-    learnPhrase(teach[1], { ...r, project: r.project });
+    if (!learnPhrase(teach[1], r)) { await reply('Phrase not saved. Use a short, non-sensitive owner phrase outside Bridges and X3.'); return true; }
     await reply(`Learned: "${teach[1]}" → ${describeRoute(r, actions)}. (\`phrases\` lists what I've learned.)`);
     return true;
   }
@@ -1803,8 +1808,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.
   if (!ctx.noClarify && c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
-    learnPhrase(prev.text, { intent: c.intent, action: c.action, project: c.project });
-    await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
+    if (learnPhrase(prev.text, c)) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
   // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
   // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
@@ -2062,7 +2066,7 @@ function stopBakeoff() {
 function teachVoice(text,intent,project) {
   require('./voice-notes').safeTranscript(text);
   if (text.length > 200 || !['look','work'].includes(intent) || !['hub','crease','sixes','retro','trading'].includes(project)) throw Error('Unsupported voice routing label');
-  learnPhrase(text,{intent,project},{profile:'owner',source:'voice'});
+  if (!learnPhrase(text,{intent,project},{profile:'owner',source:'voice'})) throw Error('Unsupported voice phrase');
   training.collect();
 }
 function allocateChannelId() {

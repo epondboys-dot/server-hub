@@ -73,18 +73,23 @@ function fromTask(t) {
 
 function mayLearn(row) {
   // Bridges (the nonprofit's app and its test copy) is never used for training (owner rule for Bridges, Dec 4/7).
-  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^bridges-/.test(row.repo || '');
+  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^(?:bridges|x3)(?:-|$)/i.test(row.repo || '') &&
+    !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask([row.text,row.request,row.route?.project,row.route?.action].join(' ')));
 }
 function collect() {
   let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
   const old = new Map();
-  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
+  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.meta.kind !== 'route' && mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
   const fresh = [];
   for (const t of Object.values(state.tasks || {})) {
     if (mayLearn(t)) fresh.push(...fromTask(t));
     else for (const kind of ['look','do','plan']) old.delete(t.id+':'+kind);
   }
-  let phrases = []; try { phrases = JSON.parse(readOr(PHRASES_FILE, '[]')); } catch {}
+  // Rebuild route rows from current memory so edits and withdrawals take effect.
+  let phrases = [];
+  try { phrases = JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+  if (!Array.isArray(phrases)) throw Error('Invalid phrase memory');
   for (const p of Array.isArray(phrases) ? phrases : []) if (p && p.text && p.route) {
     if (!mayLearn(p)) {old.delete('phrase:'+String(p.text).toLowerCase().trim()); continue;}
     fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
@@ -108,7 +113,7 @@ function summary(list) {
   if (!list) { list = []; for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { list.push(JSON.parse(l)); } catch {} } }
   const by = (f) => list.reduce((a, e) => { const k = f(e); a[k] = (a[k] || 0) + 1; return a; }, {});
   return { total: list.length, byKind: by(e => e.meta.kind), byVerdict: by(e => e.meta.verdict), byAgent: by(e => e.meta.agent || 'owner'),
-    good: list.filter(e => /^(approved|merged|answered|owner taught)$/.test(e.meta.verdict)).length,
+    good: list.filter(e => /^(approved|merged|accepted|owner taught)$/.test(e.meta.verdict)).length,
     withDiff: list.filter(e => e.meta.hasDiff).length, file: FILE };
 }
 
