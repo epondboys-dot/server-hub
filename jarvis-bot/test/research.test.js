@@ -48,6 +48,7 @@ test('Claude path: web tools only, empty folder, no project access; falls back t
   await r.research('q', { PERPLEXITY_API_KEY: 'k' }, { fetchImpl: async () => { used = 'perplexity'; return { ok: true, json: async () => ({ choices: [{ message: { content: 'a' } }] }) }; } });
   assert.equal(used, 'perplexity', 'with a key, Perplexity becomes the default');
   const allowed = call.args.slice(call.args.indexOf('--allowedTools') + 1, call.args.indexOf('--disallowedTools'));
+  assert.equal(call.args[call.args.indexOf('--tools')+1],'WebSearch,WebFetch');
   assert.deepEqual(allowed, ['WebSearch', 'WebFetch']);
   for (const t of ['Bash', 'Edit', 'Write', 'Read']) assert.ok(call.args.includes(t), `${t} is disallowed`);
   assert.match(call.opt.cwd, /jarvis-research-/); assert.ok(!/projects/.test(call.opt.cwd));

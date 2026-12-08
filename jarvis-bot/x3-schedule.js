@@ -45,7 +45,7 @@ function parseApollo(msg, known) {
   const day = start ? dayKey(start) : textDate(time ? time.value : allText(e), msg.at);
   if (!day || !e.title) return null;
   const list = re => { const f = e.fields.find(x => re.test(x.name)); return f ? names(f.value, known) : []; };
-  return { kind: 'session', id: msg.id, authorId: msg.authorId || null, title: e.title.trim(), day, start, accepted: list(/accepted/i), declined: list(/declined/i), tentative: list(/tentative/i) };
+  return { kind: 'session', id: msg.id, authorId: msg.authorId || null, title: e.title.trim(), day, start, attendanceUnknown: !e.fields.some(f=>/accepted|declined|tentative/i.test(f.name)), accepted: list(/accepted/i), declined: list(/declined/i), tentative: list(/tentative/i) };
 }
 
 function parsePT(msg, known) {
@@ -92,6 +92,7 @@ function formatDay(posts, day) {
   const ss = posts.sessions.filter(s => s.day === day).sort((a, b) => (a.start || 0) - (b.start || 0));
   if (!ss.length) lines.push(isWeekday(day) ? '- No Apollo sessions posted.' : '- No sessions (weekend).');
   for (const s of ss) {
+    if (s.attendanceUnknown) {lines.push('- '+s.title+': attendance unavailable');continue;}
     lines.push(`- ${s.start ? clock(s.start) + ' ' : ''}${s.title}: ✅ ${s.accepted.length} · ❌ ${s.declined.length} · ❔ ${s.tentative.length}`);
     if (s.declined.length) lines.push(`  ❌ follow up: ${s.declined.slice(0, 15).join(', ')}`);
     if (s.tentative.length) lines.push(`  ❔ ${s.tentative.slice(0, 15).join(', ')}`);

@@ -454,7 +454,7 @@ async function onText(msg, text) {
     if (cmd === 'bridges digest') { // preview of the weekly founder post, here only
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
       const b = require('./bridges-status');
-      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks()) }));
+      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) }));
     }
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
@@ -634,7 +634,7 @@ setInterval(async () => {
     const founders = [...registry].filter(([, r]) => r.profile === 'bridges-founders').map(([id]) => id);
     if (founders.length) {
       const b = require('./bridges-status');
-      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks()) })).then(async text => {
+      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) })).then(async text => {
         for (const id of founders) { try { await send(await client.channels.fetch(id), text); } catch (e) { console.error('bridges digest:', e.message); } }
       }).catch(e => console.error('bridges digest:', e.message));
     }

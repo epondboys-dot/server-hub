@@ -16,7 +16,7 @@ test('which pictures go to the local eyes', () => {
 test('asks the local vision model with the image, says how to install it if missing', async () => {
   const img = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vis-')), 'a.png'); fs.writeFileSync(img, Buffer.from([1, 2, 3]));
   let sent;
-  const ok = async (url, opt) => { sent = { url, body: JSON.parse(opt.body) }; return { ok: true, status: 200, json: async () => ({ message: { content: 'A squat rack with 2 plates.' } }) }; };
+  const ok = async (url, opt) => { if(url.endsWith('/api/show')) return {ok:true,json:async()=>({details:{family:'qwen'}})}; sent = { url, body: JSON.parse(opt.body) }; return { ok: true, status: 200, json: async () => ({ message: { content: 'A squat rack with 2 plates.' } }) }; };
   const r = await v.ask([img], 'what is this', { OLLAMA_VISION_MODEL: 'qwen3-vl:8b' }, ok);
   assert.equal(sent.url, 'http://127.0.0.1:11434/api/chat');
   assert.equal(sent.body.model, 'qwen3-vl:8b');

@@ -62,3 +62,14 @@ test('install.sh installs every module the bot loads, plus b44', () => {
     }
   }
 });
+
+test('Base44 refuses aliases, chained checks, and linked input',t=>{
+  const {plan}=require('../b44.js');
+  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'pin-'));
+  t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}));
+  const real=path.join(cwd,'original.txt');
+  fs.writeFileSync(real,'example');
+  fs.linkSync(real,path.join(cwd,'linked.txt'));
+  for (const args of [['ls','-a123'],['ls','--appId=x'],['run','npm run build && echo x'],['write','file','--from-file','linked.txt']])
+    assert.ok(plan(args,{cwd,appId:ID}).error);
+});
