@@ -33,7 +33,7 @@ function textDate(s, near) {
 }
 // Signup names: one per line; "-" means nobody. Mentions become names when we know them.
 function names(value, known = {}) {
-  return String(value || '').split('\n').map(l => l.replace(/^\s*(?:\d+[.)]\s*|[-•>]\s+)/, '').trim())
+  return String(value || '').split('\n').map(l => l.replace(/^\s*(?:\d+[.)]\s*|>{1,3}\s*|[-•]\s+)/, '').trim())
     .filter(l => l && l !== '-' && l !== '—').map(l => l.replace(/<@!?(\d+)>/g, (_, id) => known[id] || 'someone'));
 }
 
