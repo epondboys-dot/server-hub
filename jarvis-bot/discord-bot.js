@@ -306,6 +306,20 @@ client.on(Events.MessageCreate, async msg => {
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
   if (policy.profile !== 'owner') {
     const reply = t => send(msg.channel,t);
+    // Dec 8: Bridges Google for founders in their channel (opt-in: "google" in the channel's registry commands).
+    // Always the Bridges account: Drive only inside BRIDGES_DRIVE_FOLDER_ID, Gmail only mail the owner labeled
+    // Jarvis-Founders (BRIDGES_FOUNDERS_LABEL), drafts only. The owner's personal account is unreachable from here.
+    const g = policy.profile === 'bridges-founders' && /^(?:bridges\s+)?(drive|google|mail)\b\s*([\s\S]*)$/i.exec(text);
+    if (g) {
+      if (!(policy.commands || []).includes('google')) return reply('Google commands aren\'t turned on for this channel yet.');
+      if (/^google$/i.test(g[1]) && !/^status$/i.test(g[2].trim())) return reply('Here: `drive search <title>`, `drive ask <n> <question>`, `mail summary`, `mail reply <n>`, `mail draft to <address> about <topic>` (Bridges account, drafts only).');
+      const body = `bridges ${g[1].toLowerCase()} ${g[2].trim()}`.trim(), scope = `${msg.author.id}/${msg.channelId}`;
+      try {
+        return reply(await withTyping(msg.channel, () => g[1].toLowerCase() === 'mail'
+          ? require('./gmail').command(body, scope, cfg, { label: cfg.BRIDGES_FOUNDERS_LABEL || 'Jarvis-Founders' })
+          : require('./google-drive').command(body, scope, cfg)));
+      } catch { return reply('Bridges Google is unavailable right now. The owner can check it with `bridges google status`.'); }
+    }
     // Dec 7: in the owner's X3 channel, the read-only schedule check works too ("X3 schedule" was read as a code question).
     if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?schedule(?:\s+check)?[.!?]*$/i.test(text)) {
       try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
