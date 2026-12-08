@@ -149,7 +149,7 @@ Ask for a file in the approved build. In the same owner channel or DM, send `fil
 
 ## Gmail drafts on Jarvis
 
-1. In Google Cloud Console create a project and enable Gmail API. In Google Auth Platform set the branding and contact details, choose External audience, and add gmail.readonly and gmail.compose under Data Access. Publish to **In production** for ongoing personal use. Google's [OAuth documentation](https://developers.google.com/identity/protocols/oauth2#expiration) specifies a seven-day lifetime for external Testing refresh tokens with these scopes. Google may show an unverified-app warning or require Workspace administrator approval. Verify the application is yours.
+1. In Google Cloud Console create an OAuth project and enable both Gmail API and Google Drive API. In Google Auth Platform set the branding and contact details, choose External audience, and add gmail.readonly, gmail.compose and drive.readonly under Data Access. Publish to **In production** for ongoing personal use. Google's [OAuth documentation](https://developers.google.com/identity/protocols/oauth2#expiration) specifies a seven-day lifetime for external Testing refresh tokens with these scopes. Google may show an unverified-app warning or require Workspace administrator approval. Verify the application is yours.
 2. Under Clients create a Desktop app. Download its JSON to your Mac admin Downloads folder as gmail-desktop.json. Keep it private. After the bot update, run these commands from the Mac admin account.
 
 ```sh
@@ -160,8 +160,8 @@ sudo install -o jarvis -g staff -m 600 ~/Downloads/gmail-desktop.json /Users/jar
 3. Use a browser on the Mac or configure Termius local forwarding on the phone from 127.0.0.1:43871 to 127.0.0.1:43871 over the existing SSH connection. Start the forward before using the phone browser. Run each command separately and open its printed URL within five minutes. Verify the first account is epondboys@gmail.com, the second bridges.to.brilliance01@gmail.com. Wait for account verification in Terminal after each consent. Stop the forward afterward.
 
 ```sh
-sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js personal
-sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js bridges
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js personal --drive
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js bridges --drive
 ```
 
 4. Use the main owner channel or a private DM. Try `mail summary`, `mail reply 1`, or `mail draft to name@example.com about Thursday's meeting`. Prefix any of these with `bridges` for the second account. The first 15 unread messages from the last day get a short excerpt. Reply numbers expire after an hour or restart and refer to the displayed From address. Review recipients and text in Gmail Drafts before sending. Gmail's compose scope also grants send permission. Jarvis restricts writes to draft creation. The Gmail UI link may open the drafts list depending on the client.
@@ -199,3 +199,9 @@ Use `training accept T<n>` after verifying an answer, or `training withdraw T<n>
 In the owner channel or DM, `capabilities` checks setup files for images, voice and Gmail without opening credentials. `learning` reports the same local routing practice as the morning post. `memory audit` totals selected default hub directories (25,000 entries per section, model weights before Python environments, links excluded) and flags media unchanged for 90 days. It never deletes files. The next successful knowledge refresh skips superseded tasks as direct sources while preserving history. Other historical documents may still mention them. Old media can still be needed. Preserve task history, training, phrases, review records, knowledge, practice reports and model files. Usage and health logs already rotate after 60 days.
 
 After a fast bake-off, idle practice tries at most four familiar routes per rolling day, one per hour, with a 30-second deadline. It never runs the predicted command. Set BAKEOFF_BACKGROUND=off to stop background comparisons. Results are keyed by a hash of model tag, phrase and target, retained for 30 days as checks run. Repeated results measure familiar phrases only. Inferred corrections are labeled separately from explicit training labels. Similar merged work supplies up to two file lists for the same owner channel and project. Verify current files before relying on them. Local build summaries distinguish Git checks from agent-reported tests.
+
+### Project Google connections
+
+Use one personal connection for non-Bridges projects and a separate verified Bridges account. Each authorization stores its own refresh token. Existing Gmail-only users can repeat consent with --drive. Do not share token or client JSON. For Google's External Testing audience, explicitly add both email addresses as test users.
+
+Use `google status` and `bridges google status` in an owner DM to verify live account profiles. Set BRIDGES_DRIVE_FOLDER_ID in the private bot environment to the ID from an approved administrative Drive folder URL and reload bot settings. Only put non-client material there. No fallback to personal credentials. `drive search <title>` lists up to ten owned Docs, Sheets and Slides; `drive ask 1 <question>` passes the selected file's first 12 KB (first tab for Sheets) to the configured local model. Prefix either command with bridges for that account. Numbered selections are scoped to the account, owner and channel for ten minutes. The bot has no Drive write or share command. No paid agent handoff or training collection through these commands. Google grants account-wide read access to the credential; the folder restriction is enforced by the bot. Treat host-level access to either account's credential files as privileged.

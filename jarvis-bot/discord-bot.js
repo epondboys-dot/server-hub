@@ -244,6 +244,7 @@ async function send(target, text, files = []) {
 const HELP = [
   '- `learning` shows practice results. `capabilities` checks local setup. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
+  '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
   '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
   '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
@@ -349,6 +350,8 @@ client.on(Events.MessageCreate, async msg => {
       } catch { return send(msg.channel,'Could not transcribe this note. Check the local voice installation, privacy exclusions and five-minute limit.'); }
     });
   }
+  // Google commands use the selected account directly, including when a user attached an image.
+  if (/^(?:bridges\s+)?(?:google|drive|mail)\b/i.test(text)) return onText(msg,text);
   // Screenshots: saved to ~/hub/inbox so the agents can open them (Claude gets that folder read-only). The paths go
   // into the message, so "fix what's in this screenshot" or "think: what's wrong here?" works like in a normal chat.
   const images = [...msg.attachments.values()].filter(a => /^image\//.test(a.contentType || '') && a.size < 15e6).slice(0, 6);
@@ -415,6 +418,13 @@ async function onText(msg, text) {
         return await send(msg.channel,result.text,result.files);
       } catch {return reply('Image job failed. Check the local model installation and available memory.');}
     });
+  }
+  if (/^(?:bridges\s+)?(?:drive|google)\b/i.test(text.trim())) {
+    if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId!==channelId)) return;
+    try {
+      const result=await withTyping(msg.channel,()=>require('./google-drive').command(text,msg.author.id+'/'+msg.channelId,cfg));
+      return await send(msg.channel,result);
+    } catch { return send(msg.channel,'Google request unavailable. Check the selected account with google status or bridges google status.'); }
   }
   if (/^(?:bridges\s+)?mail\b/i.test(text.trim())) {
     if(msg.guild && msg.channelId!==channelId) return;
