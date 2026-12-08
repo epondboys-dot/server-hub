@@ -2,7 +2,11 @@
 const fs = require('node:fs');
 const profiles = {
   'bridges-founders': { repo: 'bridges-app', name: 'Bridges app', alias: 'bridges' },
-  'x3-owner': { repo: 'x3-discord-admin-ai', name: 'X3 bot', alias: 'x3' }
+  'x3-owner': { repo: 'x3-discord-admin-ai', name: 'X3 bot', alias: 'x3' },
+  // Dec 8 (owner): Jarvis for X3 staff in their private channels (#pt-team, #front-desk). Read-only schedule
+  // answers + general gym Q&A; nothing medical/personal; no admin; training off. Anyone who can see the channel
+  // may ask (the channel's own privacy is the gate) unless the rule lists people.
+  'x3-staff': { repo: 'x3-discord-admin-ai', name: 'X3 staff', alias: 'x3' }
 };
 // 'google' (owner, Dec 8): Bridges Drive/Gmail for founders in their channel. Opt-in per channel in the registry.
 const commands = ['chat','look','plan','revise','go','retry','cancel','tasks','status','push','help','google'];
@@ -39,6 +43,7 @@ function gate(registry, owners, home, { channel, author, bot, dm, mentioned }) {
   const rule = registry.get(channel);
   if (!rule) return null;
   if (rule.profile === 'owner') return owner ? rule : null;
+  if (rule.profile === 'x3-staff') return owner || !rule.people.length || rule.people.includes(author) ? rule : null;
   return rule.people.includes(author) && (rule.profile !== 'x3-owner' || owner) ? rule : null;
 }
 
