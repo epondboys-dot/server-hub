@@ -355,6 +355,16 @@ client.on(Events.MessageCreate, async msg => {
         fs.writeFileSync(path.join(INBOX, name), Buffer.from(await res.arrayBuffer())); saved.push(path.join(INBOX, name));
       } catch (e) { console.error('attachment:', e.message); }
     }
+    // Dec 8: a picture with a plain question (or nothing) is answered by the local vision model; pictures that come with
+    // project work ("fix what's in this screenshot on retro", "think: ...") still go to the agents as before.
+    const vision = require('./vision');
+    if (saved.length && (isDM || msg.channelId === channelId) && vision.wantsVision(text, { mentionsProject: tasks.mentionsProject })) {
+      await msg.channel.sendTyping();
+      const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
+      try { return await send(msg.channel, vision.format(await vision.ask(saved, text.replace(/^see\b[:\s]*/i, ''), cfg))); }
+      catch (e) { return await send(msg.channel, e.missing ? vision.missingHelp(e.missing) : `Couldn't read the picture: ${String(e.message).slice(0, 160)}`); }
+      finally { clearInterval(typing); }
+    }
     if (saved.length) text = `${text || 'Look at this screenshot.'}\n[Owner attached image(s): ${saved.join(', ')}]`;
   }
   if (!text) return;
