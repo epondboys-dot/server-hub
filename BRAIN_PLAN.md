@@ -156,3 +156,9 @@ Personal and Bridges Gmail have separate verified credentials. Owner-only summar
 ### December 8 · local illustrations
 
 Use `imagine` in an owner conversation for a queued offline MLX illustration. The owner installs the pinned weights once. Discord carries the generated PNG.
+
+### December 8 · messaging and finance decisions
+
+Discord is the active delivery channel. All iMessage categories are off. Preserve iMessage as an optional future transport for video and Messages-specific features. Quiet hours are 02:00–07:00 America/New_York. Before enabling any delivery, confirm the recipient, payload, timing and Apple Account with the owner.
+
+The intended audience for the future Bridges Cash Flow & Expenses summary is the Bridges founders channel. Grant a dedicated service account Viewer on that one sheet. Aggregate amounts by category and period. Keep transaction descriptions, account numbers, staff and client information out of the report. Owner reviews a preview before recurring delivery.

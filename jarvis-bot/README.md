@@ -176,3 +176,14 @@ sudo bash /opt/jarvis-bot/setup-images.sh
 
 2. Setup installs mflux 0.24.0 and pinned [Apache-2.0 FLUX.1-schnell Q4 weights](https://huggingface.co/mflux-community/flux-1-schnell-mflux-q4) under the jarvis account. Allow room for dependencies, the model and its cache. Q4 files total 9.61 GB and Q8 files 18.00 GB. Startup and activation buffers add memory beyond those sizes. Record the sample's maximum resident set size and peak memory footprint from macOS time -l (bytes divided by 1,000,000,000 gives decimal GB). The offline test image must succeed before jobs are enabled.
 3. In the owner channel or DM try `imagine a watercolor of a snowy barn`. Use original subjects. Named real people, recognizable logos, brands and existing characters are excluded by the prompt rules. A local classifier screens requests and can make mistakes. The bot queues behind agent work, releases large Ollama models, and generates one 768×768 PNG with a five-minute process limit. Subsequent Ollama questions can take longer while weights reload. The local PNG stays in ~/hub/outbox/I<message-id>.
+
+## Optional Messages delivery · parked December 8
+
+Discord handles alerts. The owner has selected zero text categories. No Apple login, phone number, Automation permission or daemon change is needed now.
+
+If a future video or other Messages feature warrants activation, first choose a specific use case and recipient. The proposed design is outgoing only.
+
+1. At the Mac, use the intended interactive account and check whether Messages is already in personal use. Use a separate GUI user if needed to preserve personal conversations. In Messages sign in with Jarvis's own Apple Account. [Apple setup](https://support.apple.com/guide/messages/set-up-messages-ichte16154fb/mac)
+2. A future installer should place a root-owned LaunchAgent in the intended GUI session. The system bot writes opaque event identifiers into a private spool. The helper reads only allowed events, looks up one fixed owner number from a separate protected setting, and passes text as arguments to a fixed script. The helper must reject arbitrary recipients, shell text, links and paths. A future video handoff needs a validated file, size limits and explicit confirmation for that item.
+3. Approve Automation for the actual helper controlling Messages at the Mac screen. Keep Full Disk Access off. Validate with one owner-confirmed test. Never read chat.db.
+4. Require a signed-in helper heartbeat. After a power cut the GUI must be signed in again. Keep Discord active, show a waiting state in health, expire stale entries, and deduplicate delivery. Apply 02:00–07:00 Eastern quiet hours and a rolling limit of ten per hour. A shutdown alert may miss the power-off deadline and should expire instead of arriving after a later reboot.
