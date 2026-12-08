@@ -69,6 +69,13 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.ok(prompts.every(p=>p.messages.every(m=>m.role!=='assistant')));
   assert.equal(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8').trim(),report);
   assert.match(await bench.inventory(cfg),/baseline:1 .*fast, agent/);
+  const examples=rows.map(e=>({text:e.messages[1].content,route:JSON.parse(e.messages[2].content)}));
+  await bench.practiceRoutes({...cfg,BAKEOFF_BACKGROUND:'off'},examples,dir);
+  assert.equal(prompts.length,2*expected);
+  await bench.practiceRoutes(cfg,examples,dir);
+  assert.equal(prompts.length,2*expected+1);
+  assert.match(bench.routeSummary(cfg,examples,dir),/0\/1 correct/);
+  assert.match(bench.routeSummary({...cfg,OLLAMA_MODEL:names[1]},examples,dir),/no completed/);
   const health=await bench.health(cfg);
   assert.equal(health.find(r=>r.key==='jarvis.modelMemory').level,'warn');
   // Dec 3: each job names its model; installed models are listed (not only what's loaded in memory).

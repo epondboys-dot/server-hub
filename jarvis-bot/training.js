@@ -94,7 +94,7 @@ function collect() {
     if (!mayLearn(p)) {old.delete('phrase:'+String(p.text).toLowerCase().trim()); continue;}
     fresh.push({ key: `phrase:${String(p.text).toLowerCase().trim()}`, kind: 'route', user: p.text,
       assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
-      meta: { verdict: 'owner taught', ...(p.source === 'voice' && {source:'voice'}), ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
+      meta: { verdict: p.source === 'correction' ? 'inferred correction' : 'owner taught', ...(p.source === 'voice' && {source:'voice'}), ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
   }
   const now = new Date().toISOString();
   for (const e of fresh) {

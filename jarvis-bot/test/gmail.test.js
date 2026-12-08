@@ -28,3 +28,10 @@ test('reply references stay bound to mailbox, owner and channel, with untrusted 
   assert.doesNotMatch(drafts[0][1],/Bcc:/);
   assert.match(drafts[1][1],/^To: a@example.com/);
 });
+
+test('unconfirmed draft is never reported as saved',async()=>{
+  const result=await command('mail draft to a@example.com about tomorrow','me/home',{},
+    {write:async()=> 'Hello',open:async()=>async()=>({message:{}})});
+  assert.match(result,/did not confirm/);
+  assert.doesNotMatch(result,/draft saved/);
+});

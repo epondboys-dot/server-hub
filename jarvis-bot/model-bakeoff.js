@@ -378,8 +378,34 @@ async function practice(cfg,tasks,judge,dir=hub()) {
     fs.writeFileSync(file+'.tmp',JSON.stringify({...entry,localPlan:answer}),{mode:0o600});
     fs.renameSync(file+'.tmp',file);
     fs.appendFileSync(path.join(dir,'practice.jsonl'),JSON.stringify(entry)+'\n',{mode:0o600});
-    return; // At most one new task per idle check.
+    return true; // At most one new task per idle check.
   }
 }
 
 module.exports = { practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor };
+
+const feedback = require('./feedback');
+function routeSummary(cfg,phrases,dir=hub()) {
+  if (cfg.BAKEOFF_BACKGROUND === 'off') return 'Background practice disabled.';
+  try {
+    const model = tag(roles(cfg).fast);
+    return model+' · '+feedback.report(dir,feedback.candidates(phrases,model,heldOut))+
+      ' Active corrections: '+phrases.filter(p=>p.source==='correction').length+'.';
+  } catch { return 'Router practice history unavailable.'; }
+}
+async function practiceRoutes(cfg,phrases,dir=hub()) {
+  if (controller || cfg.BAKEOFF_BACKGROUND === 'off' || !fs.existsSync(dir) ||
+      !fs.readdirSync(dir).some(f=>/^\d{4}-\d\d-\d\d-fast\.md$/.test(f))) return;
+  const model = tag(roles(cfg).fast);
+  const pool = feedback.candidates(phrases,model,heldOut);
+  if (!pool.size) return;
+  await feedback.drill(dir,pool,async p=>{
+    controller = new AbortController();
+    try {
+      const context = {...cfg,benchmarkSignal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])};
+      const gen = await generate(context,await localTag(context,model),{meta:p.meta,messages:[null,{content:p.text}]});
+      return isDeepStrictEqual(routeResult(gen.answer),p.route);
+    } finally { controller=undefined; }
+  });
+}
+Object.assign(module.exports,{practiceRoutes,routeSummary});
