@@ -89,3 +89,24 @@ test('updates wait for queued and running Discord learning, even when typing fai
   await assert.rejects(failing(channel, reply), /model offline/);
   assert.equal(tasks.busyLabel(), null);
 });
+
+test('typing renews during slow jobs and stops after success or failure', async t => {
+  t.mock.timers.enable({apis:['setInterval']});
+  for (const fail of [false,true]) {
+    let count = 0;
+    const job = withTyping({sendTyping: () => count++}, async () => {
+      await Promise.resolve();
+      assert.equal(count,1);
+      t.mock.timers.tick(8000);
+      await Promise.resolve();
+      assert.equal(count,2);
+      if (fail) throw Error('generation failed');
+      return 'PNG';
+    });
+    if (fail) await assert.rejects(job,/generation failed/);
+    else assert.equal(await job,'PNG');
+    t.mock.timers.tick(16000);
+    await Promise.resolve();
+    assert.equal(count,2);
+  }
+});
