@@ -303,6 +303,11 @@ client.on(Events.MessageCreate, async msg => {
       try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
       catch (e) { return reply('Schedule check failed: ' + String(e.message).slice(0, 150)); }
     }
+    const x3k = policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?(brief|week|weekly(?: report)?|permissions|permission check)[.!?]*$/i.exec(text);
+    if (x3k) {
+      const kind = /^brief/i.test(x3k[1]) ? 'brief' : /^week/i.test(x3k[1]) ? 'week' : 'permissions';
+      try { await msg.channel.sendTyping(); return reply(await x3Job(kind)); } catch (e) { return reply(`X3 ${kind} failed: ${String(e.message).slice(0, 150)}`); }
+    }
     if (policy.profile === 'x3-owner' && meta.owner && /^x3\s+(?:bot\s+)?status[.!?]*$/i.test(text)) { const x = require('./x3-status'); return reply(x.format(x.collect())); }
     const action = rules.parse(policy,text);
     const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
@@ -420,6 +425,10 @@ async function onText(msg, text) {
       return send(msg.channel, health.format(lastHealth));
     }
     // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
+    if (['x3 brief', 'x3 week', 'x3 weekly', 'x3 weekly report', 'x3 permissions'].includes(cmd)) {
+      await msg.channel.sendTyping();
+      return send(msg.channel, await x3Job(cmd === 'x3 brief' ? 'brief' : cmd === 'x3 permissions' ? 'permissions' : 'week'));
+    }
     if (cmd === 'x3 schedule' || cmd === 'x3 schedule check') { await msg.channel.sendTyping(); return send(msg.channel, await require('./x3-schedule').report(client, cfg)); }
     if (cmd === 'x3 status' || cmd === 'x3 bot status') { const x = require('./x3-status'); return send(msg.channel, x.format(x.collect())); }
     if (cmd === 'bridges digest') { // preview of the weekly founder post, here only
@@ -547,6 +556,42 @@ let lastPosted = '', lastBackup = '', lastUpdateDay = '';
 let pendingDeskUpdate = null;
 let pendingRepair = null; // { agent, by, at }
 let lastX3Check = null, lastBridgesDigest = null;
+// X3 owner helpers (owner, Dec 7): reports go to the owner's X3 #jarvis channel (else the home channel).
+async function x3Channel() {
+  const id = registry && [...registry].find(([, r]) => r.profile === 'x3-owner')?.[0];
+  if (id) { try { return await client.channels.fetch(id); } catch {} }
+  return homeChannel();
+}
+const lastX3 = {};
+async function x3Job(kind) {
+  const sc = require('./x3-schedule'), ops = require('./x3-ops');
+  const { posts, problems } = await sc.load(client, cfg);
+  const today = sc.dayKey(Date.now());
+  if (kind === 'brief') {
+    let h = ''; try { const r = require('./x3-status').collect(); h = r.running ? '🟢 X3 bot running.' : '🔴 X3 bot is NOT running (`x3 status`).'; } catch {}
+    return ops.brief(posts, today, [...problems, h].filter(Boolean).join('\n'));
+  }
+  if (kind === 'week') return [ops.weekly(posts, today), ...problems].join('\n');
+  if (kind === 'permissions') return ops.report(ops.driftFindings(await ops.snapshot(client, cfg, posts)));
+  if (kind === 'drift') return ops.driftMessage(ops.driftFindings(await ops.snapshot(client, cfg, posts)));
+  if (kind === 'staff') return problems.length ? null : ops.staffReminder(posts, sc.addDays(today, 1));
+  return null;
+}
+async function x3Timers(now, hm, day) {
+  if (cfg.X3_HELPERS === 'off' || !client.isReady()) return;
+  const due = (key, def) => hm === (cfg[key] || def) && lastX3[key] !== day && (lastX3[key] = day);
+  const post = async (kind, where) => {
+    try { const m = await x3Job(kind); if (m) await send(where ? await client.channels.fetch(where) : await x3Channel(), m); }
+    catch (e) {
+      console.error(`x3 ${kind}:`, e.message);
+      if (kind === 'staff') send(await x3Channel(), `Couldn't post the PT reminder in #staff-chat (${String(e.message).slice(0, 120)}). Give Jarvis "Send Messages" there, or set X3_STAFF_REMINDER=off.`).catch(() => {});
+    }
+  };
+  if (due('X3_BRIEF_TIME', '07:00')) post('brief');
+  if (cfg.X3_STAFF_REMINDER !== 'off' && due('X3_STAFF_REMINDER_TIME', '17:00')) post('staff', cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT);
+  if (due('X3_DRIFT_TIME', '21:00')) post('drift');
+  if (now.toLocaleDateString('en-US', { weekday: 'short' }) === (cfg.X3_WEEKLY_DAY || 'Sun') && due('X3_WEEKLY_TIME', '18:00')) post('week');
+}
 setInterval(async () => {
   const now = new Date();
   const hm = now.toTimeString().slice(0, 5);
@@ -558,9 +603,10 @@ setInterval(async () => {
   // X3 (owner, Dec 7): at 20:00 every night, say so if tomorrow's Apollo sessions (weekdays) or PT post aren't up.
   if (hm === (cfg.X3_ALERT_TIME || '20:00') && lastX3Check !== day && client.isReady() && cfg.X3_SCHEDULE_ALERT !== 'off') {
     lastX3Check = day;
-    require('./x3-schedule').nightly(client, cfg).then(async m => { if (m) await send(await homeChannel(), m); })
+    require('./x3-schedule').nightly(client, cfg).then(async m => { if (m) await send(await x3Channel(), m); })
       .catch(e => console.error('x3 schedule check:', e.message));
   }
+  x3Timers(now, hm, day).catch(e => console.error('x3 timers:', e.message));
   // Bridges (owner, Dec 7): weekly founder digest in the founders' channel(s). BRIDGES_DIGEST="Mon 09:00" or "off".
   const bd = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{2}:\d{2})$/.exec(cfg.BRIDGES_DIGEST || 'Mon 09:00');
   if (bd && now.toLocaleDateString('en-US', { weekday: 'short' }) === bd[1] && hm === bd[2] && lastBridgesDigest !== day && client.isReady() && registry) {
