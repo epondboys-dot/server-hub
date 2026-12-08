@@ -74,7 +74,8 @@ function fromTask(t) {
 }
 
 function mayLearn(row) {
-  // Bridges (the nonprofit's app and its test copy) is never used for training (owner rule for Bridges, Dec 4/7).
+  // Bridges and X3 never go into Jarvis's MAIN training space (owner rule for Bridges, Dec 4/7). Since Dec 8 they learn
+  // in their own separate spaces instead (collectSegments below).
   return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^(?:bridges|x3)(?:-|$)/i.test(row.repo || '') &&
     !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask([row.text,row.request,row.route?.project,row.route?.action].join(' ')));
 }
@@ -101,9 +102,6 @@ function collect() {
   // Dec 8: spelling/grammar pairs (what the owner typed → what it meant), for learning how the owner types.
   try { for (const s of require('./spelling').load()) fresh.push({ key: `spell:${String(s.typed).toLowerCase().trim()}`, kind: 'spelling', user: s.typed, assistant: s.corrected,
     meta: { verdict: s.source === 'command' ? 'command typo' : 'inferred correction' } }); } catch {}
-  // Dec 8: X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
-  try { for (const a of require('./x3-admin-run').confirmed()) fresh.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request,
-    assistant: JSON.stringify({ steps: a.ops }), meta: { verdict: 'owner confirmed', ...(a.routine && { routine: a.routine }) } }); } catch {}
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;
@@ -114,7 +112,52 @@ function collect() {
         firstSeen: prev ? prev.meta.firstSeen : now, updated: now } });
   }
   writePrivate(FILE, [...old.values()].map(e => JSON.stringify(e)).join('\n') + (old.size ? '\n' : ''));
-  return summary([...old.values()]);
+  const sm = summary([...old.values()]);
+  try { sm.segments = collectSegments(state); } catch (e) { sm.segments = { error: e.message }; }
+  return sm;
+}
+
+// Separate learning spaces (owner, Dec 8): "Jarvis can learn from the founders too, just filter it into a separate
+// Bridges learning space so it won't get mixed up in Jarvis." Same for X3. Each segment has its own file under
+// ~/hub/training/segments/<name>/ (mode 600). The main examples.jsonl, the router bake-off and any fine-tune of
+// Jarvis's own model never read these files; mayLearn() still keeps Bridges and X3 out of the main space.
+// Off switches in the settings file: BRIDGES_LEARNING=off, X3_LEARNING=off.
+let settings = {};
+function configure(cfg) { settings = cfg || {}; }
+const SEGMENT_DIR = name => path.join(DIR, 'segments', name);
+const SEGMENTS = {
+  bridges: { on: () => settings.BRIDGES_LEARNING !== 'off', repo: /^bridges(?:-|$)/i,
+    system: "You are Bridges to Brilliance's assistant. Sample data only; assessment scoring stays separate from AI explanations." },
+  x3: { on: () => settings.X3_LEARNING !== 'off', repo: /^x3(?:-|$)/i,
+    system: "You are the X3 gym's assistant. Nothing medical or personal." },
+};
+function collectSegments(state) {
+  const out = {};
+  for (const [name, seg] of Object.entries(SEGMENTS)) {
+    const file = path.join(SEGMENT_DIR(name), 'examples.jsonl');
+    if (!seg.on()) { out[name] = 'off'; continue; }
+    const rows = [];
+    for (const t of Object.values(state.tasks || {})) if (seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
+    if (name === 'x3') {
+      // X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
+      try { for (const a of require('./x3-admin-run').confirmed()) rows.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request, system: SYSTEM.admin,
+        assistant: JSON.stringify({ steps: a.ops }), meta: { verdict: 'owner confirmed', ...(a.routine && { routine: a.routine }) } }); } catch {}
+    }
+    const prev = new Map();
+    for (const l of String(readOr(file, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); prev.set(e.meta.key, e); } catch {} }
+    const now = new Date().toISOString();
+    for (const r of rows) {
+      if (!String(r.assistant || '').trim()) continue;
+      const p = prev.get(r.key);
+      prev.set(r.key, { messages: [{ role: 'system', content: r.system || seg.system }, { role: 'user', content: mask(r.user).slice(0, MAX_PROMPT) },
+        { role: 'assistant', content: mask(r.assistant).slice(0, MAX_OUT + MAX_DIFF) }],
+        meta: { key: r.key, kind: r.kind, segment: name, ...r.meta, firstSeen: p ? p.meta.firstSeen : now, updated: now } });
+    }
+    fs.mkdirSync(SEGMENT_DIR(name), { recursive: true, mode: 0o700 });
+    writePrivate(file, [...prev.values()].map(e => JSON.stringify(e)).join('\n') + (prev.size ? '\n' : ''));
+    out[name] = prev.size;
+  }
+  return out;
 }
 
 function summary(list) {
@@ -125,4 +168,4 @@ function summary(list) {
     withDiff: list.filter(e => e.meta.hasDiff).length, file: FILE };
 }
 
-module.exports = { mayLearn, collect, summary, savePrompt, saveDiff, mask, DIR };
+module.exports = { mayLearn, collect, summary, savePrompt, saveDiff, mask, DIR, configure, collectSegments, SEGMENT_DIR };

@@ -48,6 +48,16 @@ sends it. That is the testing phase, not the end state.
 agree on spending caps; there is a named contact for problems; and a backup and restore of the Bridges segment has been
 tested. Moving the app and website off Base44/Hostinger to local hosting is a separate plan with its own checks.
 
+## Bridges' own learning space (owner, Dec 8 2026)
+
+Jarvis can learn from the founders' work, but it's kept **separate**. Bridges examples (founders' requests to the
+agents, the plans and answers, what was approved or merged) go to `~/hub/training/segments/bridges/` (mode 600, on the
+Mac only, secrets masked). They are never mixed into Jarvis's own training file, the router bake-off, or any fine-tune
+of Jarvis's own model; Jarvis's other projects never read them. If Bridges takes over its segment (see above), this
+folder goes with it. The Bridges rules still apply to everything in it: sample data only, never real client records.
+Turn it off with `BRIDGES_LEARNING=off` in the settings file. Tell the founders before relying on it.
+X3 has its own space the same way (`segments/x3`, `X3_LEARNING=off`).
+
 ## Founders' remote access (when they need it)
 
 The four founders work on the code through the nonprofit's GitHub organization from their own computers; that needs
