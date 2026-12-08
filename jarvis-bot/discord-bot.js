@@ -330,6 +330,19 @@ client.on(Events.MessageCreate, async msg => {
       const kind = /^brief/i.test(x3k[1]) ? 'brief' : /^week/i.test(x3k[1]) ? 'week' : 'permissions';
       try { await msg.channel.sendTyping(); return reply(await x3Job(kind)); } catch (e) { return reply(`X3 ${kind} failed: ${String(e.message).slice(0, 150)}`); }
     }
+    // Dec 8 (owner): X3 server admin. "admin <request>" -> preview -> "confirm". Owner only, this channel only.
+    if (policy.profile === 'x3-owner' && meta.owner) {
+      const adm = require('./x3-admin-run');
+      if (/^(?:x3\s+)?admin\b|^undo\s+admin\b/i.test(text) || (adm._pending() && /^(confirm|cancel)[.!]*$/i.test(text))) {
+        try {
+          const sc = require('./x3-schedule'), sched = cfg.X3_SCHEDULE_CHANNEL || sc.DEFAULTS.schedule;
+          const guild = (await client.channels.fetch(sched)).guild;
+          const r = await withTyping(msg.channel, () => adm.handle(client, guild, text, msg.author.id, cfg,
+            { ownerIds: owners, protect: [msg.channelId, sched, cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt, cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT] }));
+          if (r) return reply(r);
+        } catch (e) { return reply('X3 admin failed: ' + String(e.message).slice(0, 150)); }
+      }
+    }
     if (policy.profile === 'x3-owner' && meta.owner && /^x3\s+(?:bot\s+)?status[.!?]*$/i.test(text)) { const x = require('./x3-status'); return reply(x.format(x.collect())); }
     const action = rules.parse(policy,text);
     const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
