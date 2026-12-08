@@ -47,8 +47,15 @@ async function driveConnection(account,cfg={}) {
   return require('./google-drive').verifiedDrive(access,accounts[account],fetch,account==='bridges'?(cfg.BRIDGES_DRIVE_FOLDER_ID || ''):null);
 }
 const address=/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+function entities(s) {
+  const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+  return String(s||'').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,k)=>{
+    if(k[0]==='#'){const n=/x/i.test(k[1])?parseInt(k.slice(2),16):parseInt(k.slice(1),10);return n>0&&n<0x110000?String.fromCodePoint(n):m;}
+    return named[k.toLowerCase()]??m;
+  });
+}
 function clean(s) {
-  return mask(String(s||'')).replace(/https?:\/\/\S+|www\.\S+/gi,'[link]').replace(/[\x00-\x1f<>*_\x60~|@\u202a-\u202e]/g,' ').replaceAll('.','․').slice(0,140);
+  return mask(entities(s)).replace(/https?:\/\/\S+|www\.\S+/gi,'[link]').replace(/[\x00-\x1f<>*_\x60~|@\u202a-\u202e]/g,' ').replaceAll('.','․').slice(0,140);
 }
 function item(message) {
   const header=name=>message.payload?.headers?.find(h=>h.name.toLowerCase()===name)?.value || '';
@@ -143,4 +150,4 @@ async function authorize(account,option) {
   } finally {server.close();}
 }
 if (require.main===module) authorize(process.argv[2],process.argv[3]).catch(()=>{console.error('Gmail setup failed. Check account, consent and permissions.');process.exitCode=1;});
-module.exports={command,verified,scopesFor,driveConnection,connect,clean,answerDocument:(cfg,data)=>compose(cfg,data,true)};
+module.exports={entities,command,verified,scopesFor,driveConnection,connect,clean,answerDocument:(cfg,data)=>compose(cfg,data,true)};
