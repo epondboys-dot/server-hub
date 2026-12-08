@@ -355,6 +355,16 @@ client.on(Events.MessageCreate, async msg => {
         fs.writeFileSync(path.join(INBOX, name), Buffer.from(await res.arrayBuffer())); saved.push(path.join(INBOX, name));
       } catch (e) { console.error('attachment:', e.message); }
     }
+    // Dec 8: a picture with a plain question (or nothing) is answered by the local vision model; pictures that come with
+    // project work ("fix what's in this screenshot on retro", "think: ...") still go to the agents as before.
+    const vision = require('./vision');
+    if (saved.length && (isDM || msg.channelId === channelId) && vision.wantsVision(text, { mentionsProject: tasks.mentionsProject })) {
+      await msg.channel.sendTyping();
+      const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
+      try { return await send(msg.channel, vision.format(await vision.ask(saved, text.replace(/^see\b[:\s]*/i, ''), cfg))); }
+      catch (e) { return await send(msg.channel, e.missing ? vision.missingHelp(e.missing) : `Couldn't read the picture: ${String(e.message).slice(0, 160)}`); }
+      finally { clearInterval(typing); }
+    }
     if (saved.length) text = `${text || 'Look at this screenshot.'}\n[Owner attached image(s): ${saved.join(', ')}]`;
   }
   if (!text) return;
@@ -423,6 +433,16 @@ async function onText(msg, text) {
       await msg.channel.sendTyping();
       lastHealth = await health.collect(cfg, tasks.workerOp);
       return send(msg.channel, health.format(lastHealth));
+    }
+    // Dec 8: web research with sources (Perplexity by default, "with claude" for Claude Code's web search). Runs beside
+    // agent work, not in its queue. Web pages are data only; the research run has no project access and no actions.
+    const ask = require('./research').parseAsk(text);
+    if (ask) {
+      await msg.channel.sendTyping();
+      const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
+      try { const r = require('./research'); return send(msg.channel, r.format(await r.research(ask.question, cfg, { provider: ask.provider }))); }
+      catch (e) { return send(msg.channel, `Research failed: ${String(e.message).slice(0, 200)}`); }
+      finally { clearInterval(typing); }
     }
     // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
     if (['x3 brief', 'x3 week', 'x3 weekly', 'x3 weekly report', 'x3 permissions'].includes(cmd)) {
