@@ -15,7 +15,7 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 
 // A plain copy of a discord.js message: what the parsers need, nothing else.
 function plain(m) {
-  return { id: m.id, at: m.createdTimestamp, author: (m.author && (m.author.username || m.author.globalName)) || '', bot: !!(m.author && m.author.bot),
+  return { id: m.id, at: m.createdTimestamp, authorId: (m.author && m.author.id) || null, author: (m.author && (m.author.username || m.author.globalName)) || '', bot: !!(m.author && m.author.bot),
     embeds: (m.embeds || []).map(e => ({ title: e.title || '', description: e.description || '', footer: (e.footer && e.footer.text) || '',
       fields: (e.fields || []).map(f => ({ name: f.name || '', value: f.value || '' })) })) };
 }
@@ -45,7 +45,7 @@ function parseApollo(msg, known) {
   const day = start ? dayKey(start) : textDate(time ? time.value : allText(e), msg.at);
   if (!day || !e.title) return null;
   const list = re => { const f = e.fields.find(x => re.test(x.name)); return f ? names(f.value, known) : []; };
-  return { kind: 'session', id: msg.id, title: e.title.trim(), day, start, accepted: list(/accepted/i), declined: list(/declined/i), tentative: list(/tentative/i) };
+  return { kind: 'session', id: msg.id, authorId: msg.authorId || null, title: e.title.trim(), day, start, accepted: list(/accepted/i), declined: list(/declined/i), tentative: list(/tentative/i) };
 }
 
 function parsePT(msg, known) {
@@ -61,7 +61,7 @@ function parsePT(msg, known) {
     if (t && !/tap one|=/.test(line)) { cur = { time: t[1].toUpperCase().replace(/\s+/, ' '), who: names(line.replace(t[0], '').replace(/\*\*|\(\d+\)/g, '').replace(/^\s*(?:[A-Z](?![a-z]))?\s*[).:\-—–]?\s*/, ''), known) }; slots.push(cur); }
     else if (cur) cur.who.push(...names(line.replace(/\*\*/g, ''), known));
   }
-  return { kind: 'pt', id: msg.id, title: (e.title || '').trim(), day, start, slots };
+  return { kind: 'pt', id: msg.id, authorId: msg.authorId || null, title: (e.title || '').trim(), day, start, slots };
 }
 
 function collectPosts(scheduleMsgs, ptMsgs, known = {}) {
@@ -147,4 +147,4 @@ async function nightly(client, cfg, now = Date.now()) {
   return `**X3: tomorrow (${dayName(tomorrow)}) is missing**\n${miss.map(m => `- ${m}`).join('\n')}\nApollo normally posts around 6:30 PM; PT posts are made by hand with Raid-Helper. \`x3 schedule\` shows what is up.`;
 }
 
-module.exports = { plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };
+module.exports = { load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };

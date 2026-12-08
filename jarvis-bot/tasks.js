@@ -711,6 +711,7 @@ const USAGE = [
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
   '- Bridges TEST copy (Base44, sample data): `plan bridges-test <what you want>` or `look bridges-test <question>`, then `go`. Claude Code edits the TEST copy only, with a Base44 checkpoint before and after; the live app is never touched.',
+  '- X3 (also in your X3 channel): `x3 brief` (also 07:00) · `x3 week` (also Sundays 18:00) · `x3 permissions` (checked 21:00, tells you only when it changes) · a #staff-chat PT reminder at 17:00 if tomorrow\'s PT post is missing',
   '- X3 and Bridges: `x3 schedule` (today and tomorrow: sessions with who is in/out, PT slots; I check tomorrow\'s posts every night at 20:00) · `x3 status` (is the X3 bot up, version, recent errors), `bridges status` (branches waiting for founder review, merged, stuck) · `bridges digest` (preview of the weekly founders\' post, Mondays 09:00)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `commit crease` · `push crease` (asks you to confirm)',
 ].join('\n');
