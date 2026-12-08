@@ -631,8 +631,11 @@ async function runBase44(m, agent, cfg, prompt, write, timeoutMs, id, tier, mode
   if (write) { try { fs.unlinkSync(ro); } catch {} } else fs.writeFileSync(ro, 'planning: b44 is read-only here\n', { mode: 0o600 });
   const mm = model ? { model } : modelFor('claude', tier, cfg);
   const { allow, deny } = b44Args(write);
+  if (!/^T\d+$/.test(id)) throw Error('Invalid TEST task ID');
+  const command = '/opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/b44-guard.js '+id+' '+(write?'build':'plan');
+  const settings = {hooks:{PreToolUse:[{matcher:'.*',hooks:[{type:'command',command,timeout:10}]}]}};
   const args = ['-p', prompt, ...(mm.model ? ['--model', mm.model] : []), '--permission-mode', 'dontAsk', '--setting-sources', '',
-    '--tools', write ? 'Bash,Read,Glob,Grep,Write,Edit' : 'Bash,Read,Glob,Grep', '--strict-mcp-config', '--disable-slash-commands', '--allowedTools', ...allow, '--disallowedTools', ...deny, '--output-format', 'json'];
+    '--settings', JSON.stringify(settings), '--tools', write ? 'Bash,Read,Glob,Grep,Write,Edit' : 'Bash,Read,Glob,Grep', '--strict-mcp-config', '--disable-slash-commands', '--allowedTools', ...allow, '--disallowedTools', ...deny, '--output-format', 'json'];
   if (write && !await b44Checkpoint(cfg, id, `Jarvis ${id}: before`)) throw Error('Base44 pre-build checkpoint failed.');
   let stdout;
   try { stdout = await runClaude(cfg, dir, args, timeoutMs, id); }

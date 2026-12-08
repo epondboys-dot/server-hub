@@ -51,7 +51,7 @@ function plan(argv, { appId, cwd, readOnly }) {
 }
 
 function main() {
-  const env = settings(process.env.JARVIS_ENV_FILE || path.join(os.homedir(), '.jarvis-bot.env'));
+  const env = settings(path.join(os.homedir(), '.jarvis-bot.env'));
   const cwd = process.cwd();
   const p = plan(process.argv.slice(2), { appId: env.BRIDGES_TEST_APP_ID, cwd, readOnly: fs.existsSync(path.join(cwd, '.b44-readonly')) });
   if (p.error) { process.stderr.write(p.error + '\n'); process.exit(2); }

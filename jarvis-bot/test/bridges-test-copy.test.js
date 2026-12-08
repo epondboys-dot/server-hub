@@ -73,3 +73,15 @@ test('Base44 refuses aliases, chained checks, and linked input',t=>{
   for (const args of [['ls','-a123'],['ls','--appId=x'],['run','npm run build && echo x'],['write','file','--from-file','linked.txt']])
     assert.ok(plan(args,{cwd,appId:ID}).error);
 });
+
+test('PreToolUse rejects command chains, substitutions and external reads',()=>{
+  const {permitted}=require('../b44-guard');
+  const root=os.tmpdir(),bin='/opt/jarvis-bot/b44';
+  const allowed=(command,mode='plan')=>permitted({cwd:root,tool_name:'Bash',tool_input:{command}},root,mode,bin);
+  assert.equal(allowed(bin+' read src/App.jsx'),true);
+  assert.equal(allowed(bin+' edit src/App.jsx --edits-file edits.json'),false);
+  assert.equal(allowed(bin+' edit src/App.jsx --edits-file edits.json','build'),true);
+  for(const suffix of ['; echo bad',' && echo bad',' | cat',' > file',' $(whoami)','\nls'])
+    assert.equal(allowed(bin+' read x'+suffix,'build'),false);
+  assert.equal(permitted({cwd:root,tool_name:'Read',tool_input:{file_path:'../outside.txt'}},root,'build',bin),false);
+});
