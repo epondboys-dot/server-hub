@@ -20,6 +20,7 @@ const SYSTEM = {
   do: "You are Jarvis's coding agent. Carry out the approved plan in the project, then summarise what changed and show the diff.",
   spelling: "Fix the spelling, typos and grammar in the owner's message. Keep his words and meaning; change nothing else.",
   route: "You are Jarvis's router. Turn the owner's message into a JSON route: intent, action, project.",
+  admin: "You turn the X3 gym Discord owner's admin request into JSON steps from Jarvis's fixed list of admin operations.",
 };
 
 const mask = s => String(s || '')
@@ -100,6 +101,9 @@ function collect() {
   // Dec 8: spelling/grammar pairs (what the owner typed → what it meant), for learning how the owner types.
   try { for (const s of require('./spelling').load()) fresh.push({ key: `spell:${String(s.typed).toLowerCase().trim()}`, kind: 'spelling', user: s.typed, assistant: s.corrected,
     meta: { verdict: s.source === 'command' ? 'command typo' : 'inferred correction' } }); } catch {}
+  // Dec 8: X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
+  try { for (const a of require('./x3-admin-run').confirmed()) fresh.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request,
+    assistant: JSON.stringify({ steps: a.ops }), meta: { verdict: 'owner confirmed', ...(a.routine && { routine: a.routine }) } }); } catch {}
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;

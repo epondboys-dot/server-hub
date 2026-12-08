@@ -32,10 +32,10 @@ const schema = {
       count: { type: 'integer' }, nick: { type: 'string' }, minutes: { type: 'integer' }, reason: { type: 'string' },
       color: { type: 'string' }, hoist: { type: 'boolean' }, mentionable: { type: 'boolean' } } } } }
 };
-async function plan(request, ctx, cfg) {
+async function plan(request, ctx, cfg, hint = '') {
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(180000),
     body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: schema, options: { temperature: 0, num_ctx: 16384 },
-      messages: [{ role: 'system', content: system(ctx) }, { role: 'user', content: request }] }) });
+      messages: [{ role: 'system', content: system(ctx) + (hint ? `\n\n${hint}` : '') }, { role: 'user', content: request }] }) });
   if (!res.ok) throw new Error(`local model answered HTTP ${res.status}`);
   return JSON.parse((await res.json()).message.content);
 }
@@ -188,7 +188,42 @@ function lastUndoable() {
   const undone = new Set(lines.filter(e => e.undoOf).map(e => e.undoOf));
   return [...lines].reverse().find(e => !e.undoOf && !undone.has(e.id) && (e.undo || []).length) || null;
 }
-const helpText = 'X3 admin: `admin <what you want>`, e.g. `admin lock #general and post "Gym closed Friday" in #announcements`, `admin give Mike the Staff role`, `admin who can post in #pt-schedule`. I show the plan; you reply `confirm` or `cancel`. `undo admin` reverses the last change.';
+// Dec 8 (owner): Jarvis learns from confirmed admin work.
+//  - The last few requests the owner confirmed (and didn't undo) are shown to the planner as examples.
+//  - Routines: `admin save last as <name>`, `admin run <name> [changes]`, `admin routines`, `admin forget <name>`.
+//  - training.js turns the same confirmed pairs into fine-tuning examples (kept on the Mac only).
+const ROUTINES = () => path.join(path.dirname(A.AUDIT()), 'x3-admin-routines.json');
+function auditLines() { try { return fs.readFileSync(A.AUDIT(), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } }
+function confirmed() {
+  const lines = auditLines(), undone = new Set(lines.filter(e => e.undoOf && !e.failed).map(e => e.undoOf));
+  return lines.filter(e => !e.undoOf && !e.failed && !undone.has(e.id) && Array.isArray(e.ops) && e.ops.length);
+}
+function examples(n = 6) {
+  const list = confirmed().slice(-n);
+  return list.length ? 'Requests the owner confirmed before (copy this style and these choices):\n' + list.map(e => `Request: ${String(e.request).slice(0, 300)}\nSteps: ${JSON.stringify(e.ops).slice(0, 1200)}`).join('\n\n') : '';
+}
+function routines() { try { return JSON.parse(fs.readFileSync(ROUTINES(), 'utf8')); } catch { return {}; } }
+function saveRoutines(r) { fs.mkdirSync(path.dirname(ROUTINES()), { recursive: true }); fs.writeFileSync(ROUTINES(), JSON.stringify(r, null, 1)); }
+const routineName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+function routineCommand(t) {
+  let m = /^admin\s+save\s+(?:last|that)\s+as\s+(.+?)[.!]*$/i.exec(t);
+  if (m) {
+    const name = routineName(m[1]), last = confirmed().pop();
+    if (!name) return 'Give the routine a name, e.g. `admin save last as new staff role`.';
+    if (!last) return 'There\'s no confirmed admin change to save yet.';
+    const r = routines(); r[name] = { request: last.request, ops: last.ops, savedAt: new Date().toISOString() }; saveRoutines(r);
+    return `Saved routine **${name}** (${last.ops.length} step${last.ops.length > 1 ? 's' : ''}, from "${String(last.request).slice(0, 80)}"). Run it with \`admin run ${name}\`, or \`admin run ${name} <changes>\` to adapt it, e.g. a different name or channel.`;
+  }
+  if (/^admin\s+routines?[.!?]*$/i.test(t)) {
+    const r = routines(), names = Object.keys(r);
+    return names.length ? `**Saved admin routines**\n${names.map(n => `- \`${n}\`: ${r[n].ops.length} step(s), from "${String(r[n].request).slice(0, 80)}"`).join('\n')}` : 'No saved routines yet. After a change you like, send `admin save last as <name>`.';
+  }
+  m = /^admin\s+forget\s+(.+?)[.!]*$/i.exec(t);
+  if (m) { const r = routines(), name = routineName(m[1]); if (!r[name]) return `No routine called ${name}.`; delete r[name]; saveRoutines(r); return `Forgot routine **${name}**.`; }
+  return null;
+}
+
+const helpText = 'X3 admin: `admin <what you want>`, e.g. `admin lock #general and post "Gym closed Friday" in #announcements`, `admin give Mike the Staff role`, `admin who can post in #pt-schedule`. I show the plan; you reply `confirm` or `cancel`. `undo admin` reverses the last change. After a change you like: `admin save last as <name>`, then `admin run <name>` (or `admin run <name> <changes>`); `admin routines` lists them.';
 const friendly = e => /Missing Permissions|50013/.test(e.message) ? 'Discord says I\'m missing a permission for that. In Server Settings → Roles, give my role Manage Channels, Manage Roles, Manage Messages, Manage Nicknames and Timeout Members, and drag my role above the roles I should manage.' : /Missing Access|50001/.test(e.message) ? 'I can\'t see that channel. Give my role View Channel there.' : String(e.message).slice(0, 200);
 
 // Entry point. Returns a reply string, or null when the text isn't an admin command.
@@ -204,10 +239,10 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
       if (p.undoOf) { for (const u of [...p.undo].reverse()) { await runUndo(client, guild, u); done.push(describeUndo(u)); } }
       else for (const s of p.steps) { const r = await runStep(client, guild, s); done.push(r.done); if (r.undo) undo.push(r.undo); }
     } catch (e) {
-      audit({ id, at: new Date().toISOString(), by, request: p.request, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf, failed: e.message });
+      audit({ id, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf, failed: e.message });
       return `${done.length ? 'Done:\n' + done.map(d => '✅ ' + d).join('\n') + '\n' : ''}❌ Stopped: ${friendly(e)}${undo.length ? '\n-# `undo admin` reverses the finished steps.' : ''}`;
     }
-    audit({ id, at: new Date().toISOString(), by, request: p.request, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf });
+    audit({ id, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf });
     return done.map(d => '✅ ' + d).join('\n') + (undo.length ? '\n-# `undo admin` reverses this.' : '');
   }
   if (/^undo\s+admin[.!]*$/i.test(t)) {
@@ -216,14 +251,26 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
     pending = { undoOf: last.id, undo: last.undo, request: `undo ${last.id}`, by, at: Date.now() };
     return `**Undo plan** for "${String(last.request).slice(0, 120)}" — reply \`confirm\` within 10 minutes, or \`cancel\`:\n${[...last.undo].reverse().map((u, i) => `${i + 1}. ${describeUndo(u)}`).join('\n')}`;
   }
-  const m = /^(?:x3\s+)?admin\s+([\s\S]+)$/i.exec(t);
+  const rc = routineCommand(t);
+  if (rc) return rc;
+  const runM = /^admin\s+run\s+([\s\S]+)$/i.exec(t);
+  let routine = null, run = null;
+  if (runM) {
+    // Longest saved name the text starts with ("admin run closure notice for Saturday" -> closure-notice + changes).
+    const words = runM[1].trim().split(/\s+/), all = routines();
+    for (let k = words.length; k >= 1 && !routine; k--) { const n = routineName(words.slice(0, k).join(' ')); if (all[n]) routine = { name: n, ...all[n], changes: words.slice(k).join(' ').trim() }; }
+    if (!routine) return `No routine called ${routineName(words[0])}. \`admin routines\` lists them.`;
+    run = true;
+  }
+  const m = run ? [t, routine.changes || routine.request] : /^(?:x3\s+)?admin\s+([\s\S]+)$/i.exec(t);
   if (!m) return null;
   const ctx = await context(guild, opts.ownerIds || [], opts.protect || []);
   let raw;
   // Discord turns picked channels/roles into <#id>/<@&id>; the model only knows names, so swap them back (Dec 8 fix).
   const request = m[1].replace(/<#(\d{17,20})>/g, (all, id) => { const c = ctx.channels.find(x => x.id === id); return c ? '#' + c.name : all; })
     .replace(/<@&(\d{17,20})>/g, (all, id) => { const r = ctx.roles.find(x => x.id === id); return r ? r.name : id === guild.id ? '@everyone' : all; });
-  try { raw = await (opts.plan || plan)(request, ctx, cfg); } catch (e) { return `Couldn't plan that (${String(e.message).slice(0, 120)}). Try simpler wording.`; }
+  const hint = routine ? `Base the steps on the owner's saved routine "${routine.name}" (originally: "${String(routine.request).slice(0, 200)}"): ${JSON.stringify(routine.ops).slice(0, 2000)}\nApply only the changes the owner asks for now; keep everything else the same.` : examples();
+  try { raw = routine && !routine.changes ? { question: '', steps: routine.ops } : await (opts.plan || plan)(request, ctx, cfg, hint); } catch (e) { return `Couldn't plan that (${String(e.message).slice(0, 120)}). Try simpler wording.`; }
   const ops = Array.isArray(raw.steps) ? raw.steps : [];
   if (!ops.length) return raw.question ? `❓ ${raw.question}` : 'I couldn\'t turn that into admin steps. Try `admin help`.';
   ctx.members = await findMembers(guild, ops);
@@ -231,9 +278,9 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
   const reads = steps.filter(s => A.READ_ONLY.has(s.op)), writes = steps.filter(s => !A.READ_ONLY.has(s.op));
   const out = [];
   for (const s of reads) { try { out.push(await info(client, guild, s, ctx)); } catch (e) { out.push(friendly(e)); } }
-  if (writes.length) { pending = { steps: writes, request: m[1], by, at: Date.now() }; out.push(A.preview(writes, errors)); }
+  if (writes.length) { pending = { steps: writes, ops, request: routine ? `${routine.name}${routine.changes ? ': ' + routine.changes : ''}` : request, routine: routine?.name, by, at: Date.now() }; out.push((routine ? `-# Routine **${routine.name}**\n` : '') + A.preview(writes, errors)); }
   else if (errors.length) out.push(`Couldn't do:\n${errors.join('\n')}`);
   return out.join('\n\n');
 }
 
-module.exports = { handle, runStep, runUndo, describeUndo, schema, system, _reset: () => { pending = null; }, _pending: () => pending };
+module.exports = { handle, runStep, runUndo, describeUndo, schema, system, examples, confirmed, ROUTINES, _reset: () => { pending = null; }, _pending: () => pending };

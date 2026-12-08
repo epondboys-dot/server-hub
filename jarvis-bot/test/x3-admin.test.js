@@ -123,3 +123,26 @@ test('picked channel and role links are turned back into names before planning',
   await R.handle(client, g, 'admin post "test" in <#100000000000000002> for <@&200000000000000001>', '1', {}, { plan: async q => { seen = q; return { question: '', steps: [] }; } });
   assert.equal(seen, 'post "test" in #💬│general for Staff');
 });
+
+test('learning: confirmed requests become examples; save/run/list/forget routines; undone work is not learned', async () => {
+  R._reset();
+  const { g, sent } = fakeGuild(), client = { user: { id: '9' } }, by = '400000000000000002';
+  let hints = [];
+  const plan = async (q, ctx, cfg, hint) => { hints.push(hint || ''); return { question: '', steps: [{ op: 'msg.post', channel: 'announcements', text: q.includes('Friday') ? 'Closed Friday' : 'Open Saturday' }] }; };
+  await R.handle(client, g, 'admin announce closed Friday', by, {}, { plan, ownerIds: [by] });
+  await R.handle(client, g, 'confirm', by, {});
+  assert.match(R.examples(), /announce closed Friday/);
+  assert.match(await R.handle(client, g, 'admin save last as Closure Notice', by, {}), /Saved routine \*\*closure-notice\*\*/);
+  assert.match(await R.handle(client, g, 'admin routines', by, {}), /closure-notice/);
+  const again = await R.handle(client, g, 'admin run closure-notice', by, {}, { plan, ownerIds: [by] });
+  assert.match(again, /Routine \*\*closure-notice\*\*[\s\S]*Closed Friday/, 'run without changes reuses the saved steps');
+  await R.handle(client, g, 'cancel', by, {});
+  hints = [];
+  await R.handle(client, g, 'admin run closure notice but say open Saturday', by, {}, { plan, ownerIds: [by] });
+  assert.match(hints[0], /saved routine "closure-notice"/);
+  await R.handle(client, g, 'cancel', by, {});
+  await R.handle(client, g, 'undo admin', by, {}); await R.handle(client, g, 'confirm', by, {});
+  assert.equal(R.confirmed().length, 0, 'undone work is not an example');
+  assert.match(await R.handle(client, g, 'admin forget closure notice', by, {}), /Forgot/);
+  assert.equal(sent.length, 0);
+});
