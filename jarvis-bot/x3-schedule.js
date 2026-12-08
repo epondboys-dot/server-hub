@@ -59,8 +59,18 @@ function parsePT(msg, known) {
   for (const line of [e.description, ...e.fields.map(f => `${f.name}\n${f.value}`)].join('\n').split('\n')) {
     const t = /\b(\d{1,2}:\d{2}\s*[AP]M)\b/i.exec(line);
     if (t && !/tap one|=/.test(line)) { cur = { time: t[1].toUpperCase().replace(/\s+/, ' '), who: names(line.replace(t[0], '').replace(/\*\*|\(\d+\)/g, '').replace(/^\s*(?:[A-Z](?![a-z]))?\s*[).:\-—–]?\s*/, ''), known) }; slots.push(cur); }
-    else if (cur) cur.who.push(...names(line.replace(/\*\*/g, ''), known));
+    else if (cur) {
+      // Raid-Helper strawpolls show a vote bar (custom emoji / block characters) and a percentage under each slot,
+      // not names (those are in Web View). Read the percentage; only real text lines count as names (Dec 8 fix:
+      // bar lines were being read as people, so an empty post looked fully booked with waitlists).
+      const bare = line.replace(/<a?:\w+:\d+>/g, '').replace(/[\u2580-\u259F\u25A0-\u25FF\u2B1B\u2B1C\u2500-\u257F\u2010-\u2015\u00B7|*_`~]/g, '').trim();
+      const pct = /(\d+(?:\.\d+)?)\s*%/.exec(bare);
+      if (pct) { cur.pct = Math.max(cur.pct || 0, +pct[1]); continue; }
+      if ((!/[a-z]/i.test(bare) && !/<@!?\d+>/.test(bare)) || /^\d+\s*votes?$/i.test(bare)) continue;
+      cur.who.push(...names(bare, known));
+    }
   }
+  for (const s of slots) if (!s.who.length && s.pct > 0) s.who.push('booked (name in Web View)');
   return { kind: 'pt', id: msg.id, authorId: msg.authorId || null, title: (e.title || '').trim(), day, start, slots };
 }
 

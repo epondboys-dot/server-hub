@@ -35,16 +35,25 @@ async function scheduleText(client, cfg, now = Date.now()) {
   return `Posted schedule, today first (times Eastern):\n${days.join('\n')}${problems.length ? `\nNote: ${problems.join(' ')}` : ''}`;
 }
 
+// Some local models put their reasoning before a bare </think> even with think:false; never show it (Dec 8 fix).
+function clean(s) {
+  let o = String(s || '');
+  if (o.includes('</think>')) o = o.slice(o.lastIndexOf('</think>') + 8);
+  return o.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trim();
+}
+
 async function ask(question, data, cfg) {
   const system = `You are Jarvis, the assistant for X3 Performance & Physical Therapy staff in their private Discord channel.
-Answer briefly and plainly, for gym staff. Use only the schedule data and routine below for facts about sessions, attendance and PT slots; if the data doesn't say, say so and suggest checking the post. Never invent names, times or bookings.
+Reply with the answer only: no preamble, no reasoning, no restating the question. Keep every fact that answers it,
+in as few words as possible: one or two short sentences, or a short list (one line per slot or session) when listing.
+Example for open PT slots: "Wednesday PT (1:00-4:00): open 1:30, 2:00, 3:30. Booked: 1:00 Mike, 2:30 Ana, 3:00 Jay."  Use only the schedule data and routine below for facts about sessions, attendance and PT slots; if the data doesn't say, say so and suggest checking the post. Never invent names, times or bookings.
 Never discuss anyone's medical or personal information. You cannot change the server, post for anyone, or move sessions: say who can (staff edit posts; the owner handles channels, roles and permissions).
 ${ROUTINE}${data ? `\n\n${data}` : ''}\nToday is ${new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}.`;
   const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
     body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, options: { temperature: 0.2, num_ctx: 8192 },
       messages: [{ role: 'system', content: system }, { role: 'user', content: question }] }) });
   if (!res.ok) throw new Error(`local model answered HTTP ${res.status}`);
-  const out = String((await res.json()).message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const out = clean((await res.json()).message?.content);
   return out.slice(0, 1900) || 'I\'m not sure. Try asking another way.';
 }
 
@@ -74,4 +83,4 @@ function setChannel(registry, file, id, on, ownerChannel) {
     : `Staff Jarvis is off in <#${id}>.`;
 }
 
-module.exports = { answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };
+module.exports = { clean, answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };
