@@ -220,7 +220,10 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
   if (!m) return null;
   const ctx = await context(guild, opts.ownerIds || [], opts.protect || []);
   let raw;
-  try { raw = await (opts.plan || plan)(m[1], ctx, cfg); } catch (e) { return `Couldn't plan that (${String(e.message).slice(0, 120)}). Try simpler wording.`; }
+  // Discord turns picked channels/roles into <#id>/<@&id>; the model only knows names, so swap them back (Dec 8 fix).
+  const request = m[1].replace(/<#(\d{17,20})>/g, (all, id) => { const c = ctx.channels.find(x => x.id === id); return c ? '#' + c.name : all; })
+    .replace(/<@&(\d{17,20})>/g, (all, id) => { const r = ctx.roles.find(x => x.id === id); return r ? r.name : id === guild.id ? '@everyone' : all; });
+  try { raw = await (opts.plan || plan)(request, ctx, cfg); } catch (e) { return `Couldn't plan that (${String(e.message).slice(0, 120)}). Try simpler wording.`; }
   const ops = Array.isArray(raw.steps) ? raw.steps : [];
   if (!ops.length) return raw.question ? `❓ ${raw.question}` : 'I couldn\'t turn that into admin steps. Try `admin help`.';
   ctx.members = await findMembers(guild, ops);

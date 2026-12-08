@@ -115,3 +115,11 @@ test('cancel and non-admin text', async () => {
   assert.match(await R.handle(client, g, 'cancel', '1', {}), /Nothing changed/);
   assert.match(await R.handle(client, g, 'admin do a barrel roll', '1', {}, { plan: async () => ({ question: 'What should change?', steps: [] }) }), /What should change/);
 });
+
+test('picked channel and role links are turned back into names before planning', async () => {
+  R._reset();
+  const { g } = fakeGuild(), client = { user: { id: '9' } };
+  let seen = '';
+  await R.handle(client, g, 'admin post "test" in <#100000000000000002> for <@&200000000000000001>', '1', {}, { plan: async q => { seen = q; return { question: '', steps: [] }; } });
+  assert.equal(seen, 'post "test" in #💬│general for Staff');
+});
