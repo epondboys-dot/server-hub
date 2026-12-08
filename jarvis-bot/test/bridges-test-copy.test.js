@@ -43,8 +43,8 @@ test('agents get only b44 for the TEST copy; planning has no write tools', () =>
 test('Bridges is never used for training', () => {
   delete require.cache[require.resolve('../training')];
   const tr = require('../training');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'training.js'), 'utf8');
-  assert.match(src, /!\/\^bridges-\/\.test\(row\.repo/);
+  for (const repo of ['bridges-app','bridges-test','bridges']) assert.equal(tr.mayLearn({repo}),false);
+  assert.equal(tr.mayLearn({repo:'server-hub'}),true);
   assert.ok(tr.collect);
 });
 

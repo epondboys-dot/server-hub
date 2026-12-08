@@ -34,6 +34,7 @@ test('training examples record agent work with the owner verdict, mask secrets a
     assert.equal(s.total, 5);
     assert.deepEqual(s.byVerdict, { approved: 1, merged: 1, rejected: 1, answered: 1, 'owner taught': 1 });
     assert.equal(s.withDiff, 1);
+    assert.equal(s.good, 3); // an answered question still needs owner acceptance
     const file = path.join(home, 'hub', 'training', 'examples.jsonl');
     const raw = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(raw, /abcdefghijklmnop1234/);
@@ -46,6 +47,11 @@ test('training examples record agent work with the owner verdict, mask secrets a
     put({ T60: { id: 'T60', repo: 'lax-sixes', status: 'done', doneBy: 'codex', approved: 'x', plan: 'In short: tune the clear', summary: 'Changed: clear timing', dismissed: true } });
     s = tr.collect();
     assert.equal(s.total, 5);
+    fs.writeFileSync(phraseFile, JSON.stringify(['token=abcdefghijklmnop1234','[masked]','x3 schedule','Bridges'].map(text=>({text,route:{intent:'look'}}))));
+    assert.equal(tr.collect().byKind.route, undefined);
+    assert.doesNotMatch(fs.readFileSync(file,'utf8'), /whats up with sixes|abcdefghijklmnop1234/);
+    assert.equal(tr.mayLearn({repo:'x3-discord-admin-ai'}),false);
+    assert.equal(tr.mayLearn({route:{action:'bridges_status'}}),false);
     assert.equal(s.byVerdict.rejected, 2); // T61 kept, T60's build now dismissed
   } finally { fs.rmSync(home, { recursive: true, force: true }); delete process.env.TRAINING_DIR; }
 });
