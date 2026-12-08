@@ -242,7 +242,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
-  '- `learning` shows practice results. `capabilities` checks local setup. `memory audit` reviews disk use without deleting files.',
+  '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
   '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
@@ -476,6 +476,15 @@ async function onText(msg, text) {
         const result=await require('./memory-audit').audit(os.homedir(),Date.now(),25000,tasks.allTasks()).catch(()=>'Memory review unavailable. Nothing deleted.');
         return send(msg.channel,result);
       });
+    }
+    if (cmd === 'reload' || cmd === 'reload settings') {
+      if (msg.guild && msg.channelId !== channelId) return;
+      if (tasks.busyLabel()) return send(msg.channel, 'Busy with ' + tasks.busyLabel() + '. Reload when it finishes.');
+      const problem = require('./reload').check(os.homedir(), ENV_FILE, configuredHome);
+      if (problem) return send(msg.channel, problem);
+      await send(msg.channel, 'Settings and channels look valid. Restarting to load them, back in about 15 seconds.');
+      setTimeout(() => process.exit(1), 1500); // launchd restarts on a non-zero exit (KeepAlive SuccessfulExit=false)
+      return;
     }
     if (cmd === 'learning' || cmd === 'capabilities') {
       if (msg.guild && msg.channelId !== channelId) return;

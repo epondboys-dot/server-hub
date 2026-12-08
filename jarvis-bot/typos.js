@@ -9,7 +9,7 @@ const SAFE = ['help', 'health', 'status', 'capabilities', 'learning', 'training'
   'bridges status', 'bridges digest', 'google status', 'bridges google status', 'mail summary', 'bridges mail summary',
   'health help'];
 
-const ACTING = ['update', 'update tools', 'update desk', 'update everything', 'learn', 'reset', 'kill switch', 'restart jarvis',
+const ACTING = ['update', 'update tools', 'update desk', 'update everything', 'learn', 'reset', 'kill switch', 'restart jarvis', 'reload',
   'build sixes', 'push sixes', 'commit sixes', 'test crease', 'push crease', 'commit crease', 'clear queue', 'confirm build',
   'confirm push', 'confirm commit', 'confirm restart', 'checkpoint sixes', 'checkpoint crease', 'restart pa pc'];
 
