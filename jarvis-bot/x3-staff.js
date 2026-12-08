@@ -1,0 +1,77 @@
+'use strict';
+// Jarvis for X3 staff (owner, Dec 8) in their private channels (#pt-team, #front-desk), profile 'x3-staff'.
+// - Answers only when addressed ("Jarvis, ..." or an @mention), so staff can still talk among themselves.
+// - Read-only schedule answers (Apollo sessions + Raid-Helper PT slots) and general gym / Discord how-to Q&A.
+// - Nothing medical or personal: refuses before the model sees it. No admin, no posting for anyone, training off.
+// - The owner turns a channel on/off from the X3 #jarvis channel: `staff jarvis on #pt-team` / `staff jarvis off #pt-team`.
+const fs = require('node:fs');
+
+const RULE = { profile: 'x3-staff', people: [], projects: ['x3-discord-admin-ai'], knowledge: ['x3-discord-admin-ai'],
+  commands: ['chat', 'help'], approve: 'owner', training: 'off' };
+const PRIVATE = /\b(injur(?:y|ies|ed)|diagnos\w*|surgery|surgical|medications?|meds|prescri\w*|symptoms?|concussions?|mri|x-?rays?|medical (?:record|history|info)\w*|health (?:record|history|info)\w*|insurance|copay|payments?|credit cards?|card numbers?|bank|ssn|social security|date of birth|dob|home address|phone numbers?)\b/i;
+const SCHEDULE = /\b(schedule|sessions?|pt|physical therapy|slots?|book(?:ed|ing)?|rsvp|coming|attend\w*|today|tonight|tomorrow|this week|next week|week|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|who(?:'s| is)?|open|available|declined|late)\b/i;
+const ROUTINE = `Usual X3 routine (the posted schedule data below wins if it differs):
+- Weekday sessions are posted by the Apollo bot in #schedule the evening before (~6:30 PM): 10:30 Combine Interview Prep, 11:30 Fuel - Lunch, 12:30 Session 2 - Speed & Field. Athletes tap in, out, or "may be late". To move a session, staff hit Edit on its post.
+- PT: physical therapy staff post each day's booking in #pt-schedule with Raid-Helper (/create, template 24). Standard day 1:00-4:00 PM in 30-minute slots. Athletes tap ONE slot; the first name under a slot has it.
+- #staff-chat is for all staff; #pt-team is PT only; #front-desk is reception only. Reception can post gym-wide updates in announcements.
+- Nothing medical or personal ever goes in Discord.
+- Channel, role and permission changes go through the owner.`;
+const REFUSE = 'I keep medical and personal details out of Discord, so I can\'t help with that here. Please handle it in person or in the clinic\'s own system.';
+const HELP = 'Ask me by starting with "Jarvis," or @mentioning me. I can tell you what\'s on the schedule (today, tomorrow, this week), who\'s coming to a session, which PT slots are open or booked, and answer how-to questions about the gym routine and this Discord. I don\'t handle anything medical or personal, and I can\'t change the server; ask the owner for that.';
+
+// Returns the question if this message is addressed to Jarvis, else null.
+function addressed(text, mentioned) {
+  const t = String(text || '').trim();
+  const m = /^(?:hey\s+|hi\s+|ok\s+)?jarvis\b[\s,:!?-]*([\s\S]*)$/i.exec(t);
+  if (m) return m[1].trim() || 'help';
+  return mentioned ? (t || 'help') : null;
+}
+
+async function scheduleText(client, cfg, now = Date.now()) {
+  const sc = require('./x3-schedule');
+  const { posts, problems } = await sc.load(client, cfg);
+  const today = sc.dayKey(now);
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => sc.formatDay(posts, sc.addDays(today, i)));
+  return `Posted schedule, today first (times Eastern):\n${days.join('\n')}${problems.length ? `\nNote: ${problems.join(' ')}` : ''}`;
+}
+
+async function ask(question, data, cfg) {
+  const system = `You are Jarvis, the assistant for X3 Performance & Physical Therapy staff in their private Discord channel.
+Answer briefly and plainly, for gym staff. Use only the schedule data and routine below for facts about sessions, attendance and PT slots; if the data doesn't say, say so and suggest checking the post. Never invent names, times or bookings.
+Never discuss anyone's medical or personal information. You cannot change the server, post for anyone, or move sessions: say who can (staff edit posts; the owner handles channels, roles and permissions).
+${ROUTINE}${data ? `\n\n${data}` : ''}\nToday is ${new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}.`;
+  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
+    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, options: { temperature: 0.2, num_ctx: 8192 },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: question }] }) });
+  if (!res.ok) throw new Error(`local model answered HTTP ${res.status}`);
+  const out = String((await res.json()).message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  return out.slice(0, 1900) || 'I\'m not sure. Try asking another way.';
+}
+
+// Entry point for a message in an x3-staff channel. Returns a reply or null (not addressed to Jarvis).
+async function answer(text, mentioned, client, cfg, deps = {}) {
+  const q = addressed(text, mentioned);
+  if (q === null) return null;
+  if (/^(help|what can you do\??)$/i.test(q)) return HELP;
+  if (PRIVATE.test(q)) return REFUSE;
+  const data = SCHEDULE.test(q) ? await (deps.schedule || scheduleText)(client, cfg).catch(() => 'Schedule data is unavailable right now.') : '';
+  return (deps.ask || ask)(q, data, cfg);
+}
+
+// Owner command: turn Jarvis on/off for a staff channel. Edits the registry file in place (keeps owner/mode)
+// and the live registry map. Returns a reply string.
+function setChannel(registry, file, id, on, ownerChannel) {
+  if (!registry) return 'The channel registry isn\'t loaded, so I can\'t change channels. Check `/Users/jarvis/.jarvis-channels.json`.';
+  if (id === ownerChannel) return 'That\'s your own channel; it stays as it is.';
+  const current = registry.get(id);
+  if (current && current.profile !== 'x3-staff') return `That channel is already set up as ${current.profile}; I won't change it from here.`;
+  let json;
+  try { json = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 'Couldn\'t read the channels file. Nothing changed.'; }
+  if (on) json.channels[id] = { ...RULE }; else delete json.channels[id];
+  try { fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n'); } catch { return 'Couldn\'t save the channels file. Nothing changed.'; }
+  if (on) registry.set(id, { ...RULE }); else registry.delete(id);
+  return on ? `Staff Jarvis is on in <#${id}>. Staff there can ask "Jarvis, what's open for PT tomorrow?" (schedule answers and gym Q&A only; nothing medical or personal; not used for training).`
+    : `Staff Jarvis is off in <#${id}>.`;
+}
+
+module.exports = { answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };

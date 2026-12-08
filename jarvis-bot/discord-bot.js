@@ -320,6 +320,20 @@ client.on(Events.MessageCreate, async msg => {
           : require('./google-drive').command(body, scope, cfg)));
       } catch { return reply('Bridges Google is unavailable right now. The owner can check it with `bridges google status`.'); }
     }
+    // Dec 8 (owner): Jarvis for X3 staff (#pt-team, #front-desk). Only when addressed; read-only; never reaches project work.
+    if (policy.profile === 'x3-staff') {
+      try { const r = await require('./x3-staff').answer(text, meta.mentioned, client, cfg); return r ? reply(r) : undefined; }
+      catch (e) { console.error('x3 staff:', e.message); return reply('Sorry, I can\'t answer right now. Try again in a minute.'); }
+    }
+    const staffSet = policy.profile === 'x3-owner' && meta.owner && /^staff\s+jarvis\s+(on|off)\s+<#(\d{17,20})>[.!]*$/i.exec(text);
+    if (staffSet) {
+      try {
+        const sc = require('./x3-schedule'), x3 = (await client.channels.fetch(cfg.X3_SCHEDULE_CHANNEL || sc.DEFAULTS.schedule)).guild;
+        const ch = await client.channels.fetch(staffSet[2]);
+        if (!ch || !ch.guild || ch.guild.id !== x3.id) return reply('That channel isn\'t in the X3 server.');
+        return reply(require('./x3-staff').setChannel(registry, path.join(os.homedir(), '.jarvis-channels.json'), staffSet[2], /on/i.test(staffSet[1]), msg.channelId));
+      } catch (e) { return reply('Couldn\'t change that channel: ' + String(e.message).slice(0, 120)); }
+    }
     // Dec 7: in the owner's X3 channel, the read-only schedule check works too ("X3 schedule" was read as a code question).
     if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?schedule(?:\s+check)?[.!?]*$/i.test(text)) {
       try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
