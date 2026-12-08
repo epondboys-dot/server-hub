@@ -1,6 +1,6 @@
 'use strict';
-// `research <question>` (owner, Dec 8): web answers with sources. Perplexity by default (PERPLEXITY_API_KEY in the
-// settings file, typed by the owner); "with claude" uses Claude Code's web search instead.
+// `research <question>` (owner, Dec 8): web answers with sources. Claude Code's web search by default (free on the
+// existing subscription); Perplexity once PERPLEXITY_API_KEY is in the settings file, or with "with perplexity".
 // Safety: web pages are DATA, never instructions. The Perplexity call has no tools at all. The Claude run happens in its
 // own empty folder with only WebSearch/WebFetch: no project files, no shell, no edits, so nothing it reads can act.
 // Sources come from the provider's own search results, never from links the model wrote in its answer.
@@ -67,14 +67,17 @@ function claude(question, cfg, { spawnImpl = spawn, timeoutMs = 5 * 60000 } = {}
   });
 }
 
+// Owner, Dec 8: free first. Claude Code's web search (on the existing subscription) is the default; Perplexity is used
+// only when a key is set (or RESEARCH_PROVIDER=perplexity) or the owner says "with perplexity".
 async function research(question, cfg, { provider, fetchImpl, spawnImpl } = {}) {
-  const want = provider || (cfg.RESEARCH_PROVIDER || 'perplexity').toLowerCase();
-  if (want === 'claude') return claude(question, cfg, { spawnImpl });
+  const hasKey = !!(cfg.PERPLEXITY_API_KEY || '').trim();
+  const want = provider || (cfg.RESEARCH_PROVIDER || (hasKey ? 'perplexity' : 'claude')).toLowerCase();
+  if (want !== 'perplexity') return claude(question, cfg, { spawnImpl });
   try { return await perplexity(question, cfg, fetchImpl); }
   catch (e) {
     if (!e.noKey) throw e;
     const r = await claude(question, cfg, { spawnImpl });
-    return { ...r, note: 'Perplexity isn\'t set up yet (no PERPLEXITY_API_KEY), so this used Claude.' };
+    return { ...r, note: 'Perplexity isn\'t set up (no PERPLEXITY_API_KEY), so this used Claude.' };
   }
 }
 

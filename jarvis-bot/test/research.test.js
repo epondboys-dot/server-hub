@@ -41,7 +41,12 @@ test('Claude path: web tools only, empty folder, no project access; falls back t
     return c;
   };
   const out = await r.research('fastest combine 40', {}, { spawnImpl });
-  assert.equal(out.provider, 'Claude'); assert.match(out.note, /isn't set up yet/);
+  assert.equal(out.provider, 'Claude'); assert.equal(out.note, undefined, 'Claude is the free default: no note');
+  const forced = await r.research('fastest combine 40', {}, { provider: 'perplexity', spawnImpl });
+  assert.match(forced.note, /isn't set up/, 'asked for Perplexity without a key: falls back and says so');
+  let used = null;
+  await r.research('q', { PERPLEXITY_API_KEY: 'k' }, { fetchImpl: async () => { used = 'perplexity'; return { ok: true, json: async () => ({ choices: [{ message: { content: 'a' } }] }) }; } });
+  assert.equal(used, 'perplexity', 'with a key, Perplexity becomes the default');
   const allowed = call.args.slice(call.args.indexOf('--allowedTools') + 1, call.args.indexOf('--disallowedTools'));
   assert.deepEqual(allowed, ['WebSearch', 'WebFetch']);
   for (const t of ['Bash', 'Edit', 'Write', 'Read']) assert.ok(call.args.includes(t), `${t} is disallowed`);
