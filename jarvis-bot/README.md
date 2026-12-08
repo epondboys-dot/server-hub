@@ -165,3 +165,14 @@ sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js br
 ```
 
 4. Use the main owner channel or a private DM. Try `mail summary`, `mail reply 1`, or `mail draft to name@example.com about Thursday's meeting`. Prefix any of these with `bridges` for the second account. The first 15 unread messages from the last day get a short excerpt. Reply numbers expire after an hour or restart and refer to the displayed From address. Review recipients and text in Gmail Drafts before sending. Gmail's compose scope also grants send permission. Jarvis restricts writes to draft creation. The Gmail UI link may open the drafts list depending on the client.
+
+## Local images
+
+1. On the Mac, wait for agent work to finish. Use the admin account in Termius. Check that Homebrew Python is 3.11 or newer. After merge and the Discord `update`, run the following.
+
+```sh
+sudo bash /opt/jarvis-bot/setup-images.sh
+```
+
+2. Setup installs mflux 0.24.0 and pinned [Apache-2.0 FLUX.1-schnell Q4 weights](https://huggingface.co/mflux-community/flux-1-schnell-mflux-q4) under the jarvis account. Allow room for dependencies, the model and its cache. Q4 files total 9.61 GB and Q8 files 18.00 GB. Startup and activation buffers add memory beyond those sizes. Record the sample's maximum resident set size and peak memory footprint from macOS time -l (bytes divided by 1,000,000,000 gives decimal GB). The offline test image must succeed before jobs are enabled.
+3. In the owner channel or DM try `imagine a watercolor of a snowy barn`. Use original subjects. Named real people, recognizable logos, brands and existing characters are excluded by the prompt rules. A local classifier screens requests and can make mistakes. The bot queues behind agent work, releases large Ollama models, and generates one 768×768 PNG with a five-minute process limit. Subsequent Ollama questions can take longer while weights reload. The local PNG stays in ~/hub/outbox/I<message-id>.

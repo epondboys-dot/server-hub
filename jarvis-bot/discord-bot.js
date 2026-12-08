@@ -241,6 +241,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
   '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
@@ -402,6 +403,16 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  if (/^imagine\b/i.test(text)) {
+    if (msg.guild && msg.channelId!==channelId) return;
+    const reply=t=>send(msg.channel,t);
+    return tasks.exclusive('local image',reply,async()=>{
+      try {
+        const result=await require('./imagine').generate(text.slice(7).trim(),'I'+msg.id,cfg);
+        return await send(msg.channel,result.text,result.files);
+      } catch {return reply('Image job failed. Check the local model installation and available memory.');}
+    });
+  }
   if (/^(?:bridges\s+)?mail\b/i.test(text.trim())) {
     if(msg.guild && msg.channelId!==channelId) return;
     try {

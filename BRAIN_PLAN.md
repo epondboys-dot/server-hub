@@ -152,3 +152,7 @@ Owner-requested local build artifacts live in private task outboxes. `files T<n>
 ### December 8 · email
 
 Personal and Bridges Gmail have separate verified credentials. Owner-only summaries and draft creation stay outside conversation history and training. The owner sends from Gmail.
+
+### December 8 · local illustrations
+
+Use `imagine` in an owner conversation for a queued offline MLX illustration. The owner installs the pinned weights once. Discord carries the generated PNG.
