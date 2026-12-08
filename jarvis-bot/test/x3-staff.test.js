@@ -45,3 +45,9 @@ test('x3-staff rule loads, lets channel members ask, and setChannel edits the re
   assert.match(S.setChannel(again, file, '100000000000000002', false, '100000000000000001'), /off/);
   assert.equal(rules.load(file, null, () => {}).get('100000000000000002'), undefined);
 });
+
+test('model reasoning is never shown', () => {
+  assert.equal(S.clean('Okay, let me think...\nlots of reasoning\n</think>\n\nAll PT slots booked Wednesday.'), 'All PT slots booked Wednesday.');
+  assert.equal(S.clean('<think>hmm</think>Open: 1:30, 2:00.'), 'Open: 1:30, 2:00.');
+  assert.equal(S.clean('Open: 1:30.'), 'Open: 1:30.');
+});
