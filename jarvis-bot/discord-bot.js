@@ -241,6 +241,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
   '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
   '- Send a voice note in the owner channel or DM. Review the transcript, then use it or teach its route.',
@@ -401,6 +402,13 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  if (/^(?:bridges\s+)?mail\b/i.test(text.trim())) {
+    if(msg.guild && msg.channelId!==channelId) return;
+    try {
+      const result=await require('./gmail').command(text,msg.author.id+'/'+msg.channelId,cfg);
+      return await send(msg.channel,result);
+    } catch {return send(msg.channel,'Gmail unavailable. Check account setup and existing drafts before retrying.');}
+  }
   const exportRequest=/^files\s+(T\d+)$/i.exec(text.trim());
   if (exportRequest) {
     if(msg.guild && msg.channelId!==channelId) return;

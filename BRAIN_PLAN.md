@@ -148,3 +148,7 @@ This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pick
 ### December 8 · task files
 
 Owner-requested local build artifacts live in private task outboxes. `files T<n>` retrieves them in the originating conversation.
+
+### December 8 · email
+
+Personal and Bridges Gmail have separate verified credentials. Owner-only summaries and draft creation stay outside conversation history and training. The owner sends from Gmail.

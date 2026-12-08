@@ -146,3 +146,22 @@ The setup downloads mlx-community/whisper-small-mlx at revision 45f3915923c7a79a
 ## Task attachments
 
 Ask for a file in the approved build. In the same owner channel or DM, send `files T<n>` to retrieve up to ten validated files from `~/hub/outbox/T<n>`. Local Claude builds can write static SVG, Markdown, CSV, TXT, JSON, PDFs or images up to 8 MiB each. For PNG charts, use a future fixed CSV renderer with numeric columns and bounded dimensions. Keep arbitrary agent scripts out of the renderer.
+
+## Gmail drafts on Jarvis
+
+1. In Google Cloud Console create a project and enable Gmail API. In Google Auth Platform set the branding and contact details, choose External audience, and add gmail.readonly and gmail.compose under Data Access. Publish to **In production** for ongoing personal use. Google's [OAuth documentation](https://developers.google.com/identity/protocols/oauth2#expiration) specifies a seven-day lifetime for external Testing refresh tokens with these scopes. Google may show an unverified-app warning or require Workspace administrator approval. Verify the application is yours.
+2. Under Clients create a Desktop app. Download its JSON to your Mac admin Downloads folder as gmail-desktop.json. Keep it private. After the bot update, run these commands from the Mac admin account.
+
+```sh
+sudo install -d -o jarvis -g staff -m 700 /Users/jarvis/hub/secrets
+sudo install -o jarvis -g staff -m 600 ~/Downloads/gmail-desktop.json /Users/jarvis/hub/secrets/gmail-desktop.json
+```
+
+3. Use a browser on the Mac or configure Termius local forwarding on the phone from 127.0.0.1:43871 to 127.0.0.1:43871 over the existing SSH connection. Start the forward before using the phone browser. Run each command separately and open its printed URL within five minutes. Verify the first account is epondboys@gmail.com, the second bridges.to.brilliance01@gmail.com. Wait for account verification in Terminal after each consent. Stop the forward afterward.
+
+```sh
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js personal
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js bridges
+```
+
+4. Use the main owner channel or a private DM. Try `mail summary`, `mail reply 1`, or `mail draft to name@example.com about Thursday's meeting`. Prefix any of these with `bridges` for the second account. The first 15 unread messages from the last day get a short excerpt. Reply numbers expire after an hour or restart and refer to the displayed From address. Review recipients and text in Gmail Drafts before sending. Gmail's compose scope also grants send permission. Jarvis restricts writes to draft creation. The Gmail UI link may open the drafts list depending on the client.
