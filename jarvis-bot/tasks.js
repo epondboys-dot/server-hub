@@ -592,6 +592,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
 async function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   if (agent === 'codex') return runCodex(cfg, cwd, prompt, write, timeoutMs, id, m);
   const model = [...(m.model ? ['--model', m.model] : []), '--add-dir', INBOX_DIR]; // screenshots the owner sent (read-only tools)
+  if (write && /^T\d+$/.test(id)) model.push('--add-dir',require('./outbox').directory(id,true));
   const args = write
     ? ['-p', prompt, ...model, '--permission-mode', 'acceptEdits', '--allowedTools', ...DO_TOOLS, '--disallowedTools', ...BLOCKED, '--output-format', 'json']
     : ['-p', prompt, ...model, '--permission-mode', 'default', '--allowedTools', ...PLAN_TOOLS, '--disallowedTools', ...PLAN_BLOCKED, ...BLOCKED, '--output-format', 'json'];
@@ -1221,6 +1222,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.base = git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       const prompt = [
+        `If the owner requested a file, save it in ${require('./outbox').directory(t.id,true)}. Use plain names. Charts can be static SVG or CSV. Never copy credentials or settings.`,
         'Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         projectNote(t.repo),
@@ -1233,6 +1235,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (training?.mayLearn(t)) training.savePrompt(t.id, 'do', prompt);
       const res = await runAuto(restingUntil(first) > Date.now() ? [other, first] : [first, other], cfg, wt, prompt, true, 45 * 60 * 1000, t.id, reply);
       t.doneBy = res.agent; t.summary = res.out;
+      const exports = require('./outbox').files(t.id);
+      if (exports.length) t.summary += '\nFiles: '+exports.map(f=>f.name).join(', ')+'. Send files '+t.id+'.';
       if (git(wt, ['status', '--porcelain'])) {
         git(wt, ['add', '-A']);
         git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', `Jarvis ${t.id}: ${short(t.request, 60)}`]);

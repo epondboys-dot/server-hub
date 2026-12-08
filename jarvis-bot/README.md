@@ -142,3 +142,7 @@ bash jarvis-mlx/setup-voice.sh
 ```
 
 The setup downloads mlx-community/whisper-small-mlx at revision 45f3915923c7a79a5a5b5a7d909d39aeb0e5630e into ~/hub/mlx/models/whisper-small. MLX runs on demand and offline. The bot accepts up to 12 MiB and five minutes per note in the owner channel or a direct message. It decodes audio from memory. The transcript preview stays available for ten minutes. To use the words as a normal request, reply `use voice <id>`. To label the spoken phrase for future router fine-tuning, reply `teach voice <id> as look hub`. Supported intents are look and work. Supported projects are hub, trading, retro, crease and sixes. This saves the phrase, verified route and voice provenance through the existing training collector. The held-out split applies to spoken and typed phrases alike.
+
+## Task attachments
+
+Ask for a file in the approved build. In the same owner channel or DM, send `files T<n>` to retrieve up to ten validated files from `~/hub/outbox/T<n>`. Local Claude builds can write static SVG, Markdown, CSV, TXT, JSON, PDFs or images up to 8 MiB each. For PNG charts, use a future fixed CSV renderer with numeric columns and bounded dimensions. Keep arbitrary agent scripts out of the renderer.

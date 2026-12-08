@@ -12,7 +12,7 @@ const health = require('./health');
 let lastHealth = null;
 const net = require('net');
 const { execFile } = require('child_process');
-const { Client, GatewayIntentBits, Partials, Events } = require('discord.js');
+const { AttachmentBuilder, Client, GatewayIntentBits, Partials, Events } = require('discord.js');
 const tasks = require('./tasks');
 const desk = require('./desk');
 const knowledge = require('./knowledge');
@@ -235,11 +235,13 @@ function chunks(text, size = 1900) {
   return out.filter(s => s.trim());
 }
 
-async function send(target, text) {
+async function send(target, text, files = []) {
   for (const c of chunks(text)) await target.send({ content: c, allowedMentions: { parse: [] } });
+  for (const {name,data} of files) await target.send({files:[new AttachmentBuilder(data,{name})],allowedMentions:{parse:[]}});
 }
 
 const HELP = [
+  '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
   '- Send a voice note in the owner channel or DM. Review the transcript, then use it or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
@@ -399,6 +401,14 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  const exportRequest=/^files\s+(T\d+)$/i.exec(text.trim());
+  if (exportRequest) {
+    if(msg.guild && msg.channelId!==channelId) return;
+    const id=exportRequest[1].toUpperCase();
+    const files=require('./outbox').forTask(tasks.allTasks(),id,msg.channelId);
+    try {return await send(msg.channel,files.length?id+' files':'No available files for that task here.',files);}
+    catch {return send(msg.channel,'Attachment delivery failed. Retry files '+id+'.');}
+  }
   if (/^local (?:ask\b|agent\b|research\b|results$)/i.test(text.trim())) {
     return tasks.localQuestion(text, cfg, message => send(msg.channel, message));
   }

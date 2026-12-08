@@ -144,3 +144,7 @@ This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pick
 - Uncommitted counts ignore line-ending-only differences, so the same repo reads the same on Windows and Linux.
 - **Run it:** double-click `Run-Briefing.cmd`. **Every morning at 7:30:** run `Schedule-Daily-Briefing.cmd` once.
 - **Discord (start of Phase 1):** create a webhook in a private Discord channel (channel settings, Integrations, Webhooks), then in a terminal run `setx BRIEFING_DISCORD_WEBHOOK "<the webhook URL>"`. The "Needs you" summary then posts there each run. Keep the URL out of every repo: anyone with it can post to that channel.
+
+### December 8 · task files
+
+Owner-requested local build artifacts live in private task outboxes. `files T<n>` retrieves them in the originating conversation.
