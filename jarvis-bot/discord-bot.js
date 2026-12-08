@@ -423,6 +423,9 @@ function actionsFor(msg) {
 }
 
 async function onText(msg, text) {
+  // Dec 8: a misspelled read-only command ("capapbilities") runs as that command, and says so.
+  const typo = require('./typos').correct(text);
+  if (typo) { await send(msg.channel, `-# Reading that as \`${typo}\`.`); text = typo; }
   if (/^imagine\b/i.test(text)) {
     if (msg.guild && msg.channelId!==channelId) return;
     const reply=t=>send(msg.channel,t);
@@ -503,11 +506,11 @@ async function onText(msg, text) {
     }
     // Dec 8: web research with sources (Perplexity by default, "with claude" for Claude Code's web search). Runs beside
     // agent work, not in its queue. Web pages are data only; the research run has no project access and no actions.
-    const ask = require('./research').parseAsk(text);
-    if (ask) {
+    const webAsk = require('./research').parseAsk(text);
+    if (webAsk) {
       await msg.channel.sendTyping();
       const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
-      try { const r = require('./research'); return send(msg.channel, r.format(await r.research(ask.question, cfg, { provider: ask.provider }))); }
+      try { const r = require('./research'); return send(msg.channel, r.format(await r.research(webAsk.question, cfg, { provider: webAsk.provider }))); }
       catch (e) { return send(msg.channel, `Research failed: ${String(e.message).slice(0, 200)}`); }
       finally { clearInterval(typing); }
     }
