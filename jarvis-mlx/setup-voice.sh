@@ -2,7 +2,12 @@
 # Owner runs this as jarvis after installing Homebrew ffmpeg.
 set -euo pipefail
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 && "$(id -un)" == jarvis ]]
-command -v ffmpeg >/dev/null
+export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:/opt/homebrew/bin:/usr/bin:/bin"
+command -v ffmpeg >/dev/null || { echo 'Install ffmpeg from the admin account with brew install ffmpeg.' >&2; exit 1; }
+python3 -c 'import sys, platform; sys.exit(0 if sys.version_info >= (3,11) and platform.machine()=="arm64" else 1)' || {
+  echo 'Install native Python from the admin account with brew install python@3.12.' >&2
+  exit 1
+}
 umask 077
 root="$HOME/hub/mlx"
 mkdir -p "$root/models"
