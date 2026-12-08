@@ -1,0 +1,4 @@
+#!/bin/bash
+# b44: Base44 sandbox commands for Jarvis's agents, pinned to the Bridges TEST copy. See b44.js.
+N=/opt/homebrew/opt/node@24/bin/node; [ -x "$N" ] || N="$(command -v node)"
+exec "$N" "$(cd "$(dirname "$0")" && pwd)/b44.js" "$@"

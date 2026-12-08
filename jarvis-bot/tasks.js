@@ -31,6 +31,7 @@ const PROJECTS = {
   crease: 'the-crease', 'the-crease': 'the-crease',
   x3: 'x3-discord-admin-ai', 'x3-discord-admin-ai': 'x3-discord-admin-ai', gym: 'x3-discord-admin-ai',
   sixes: 'lax-sixes', 'lax-sixes': 'lax-sixes', lax: 'lax-sixes', lacrosse: 'lax-sixes', unreal: 'lax-sixes',
+  'bridges-test': 'bridges-test', bridgestest: 'bridges-test', 'bridges-test-copy': 'bridges-test',
   bridges: 'bridges-app', 'bridges-app': 'bridges-app', btb: 'bridges-app', brilliance: 'bridges-app', bridgemetric: 'bridges-app',
   hub: 'server-hub', 'server-hub': 'server-hub', updater: 'server-hub', jarvis: 'server-hub',
   'rewind-arcade': 'retro-game-platform', platform: 'retro-game-platform', 'trading-desk': 'ai-daytrading-bot',
@@ -40,8 +41,14 @@ const PROJECTS = {
 // Where each project's agents work. Anything not listed runs here on Jarvis (~/projects, ~/work).
 // Sixes stays on the PA PC (owner, Nov 23): Jarvis reaches it over the hub network with a key that can only run
 // the PA PC worker script (plan, do, discard). Builds and the Unreal editor are never run by agents.
-const REMOTE = { 'lax-sixes': 'pa-pc', 'the-crease': 'pa-pc' }; // the owner's working folders on the PA PC
+// Bridges TEST copy (owner, Dec 7): agents work inside the Base44 test copy of the Bridges app, through `b44` only
+// (pinned to BRIDGES_TEST_APP_ID; Jarvis's Base44 account is invited to that copy alone). Claude Code only: Codex's
+// sandbox has no network, so it can't reach Base44. The live app and real client data are never touched.
+const REMOTE = { 'lax-sixes': 'pa-pc', 'the-crease': 'pa-pc', 'bridges-test': 'base44' }; // the owner's working folders on the PA PC
+const B44 = path.join(__dirname, 'b44');
+const BRIDGES_TEST_DIR = path.join(HOME, 'hub', 'bridges-test');
 function machineFor(repo, cfg) {
+  if (REMOTE[repo] === 'base44') return { id: 'base44', name: 'Base44 test copy', base44: true, appId: cfg.BRIDGES_TEST_APP_ID || '' };
   if (REMOTE[repo] !== 'pa-pc') return null;
   return { id: 'pa-pc', name: 'PA PC', host: cfg.PA_PC_HOST || '10.10.10.87', user: cfg.PA_PC_USER || 'ebutc',
     key: path.join(HOME, '.ssh', 'jarvis_worker_ed25519') };
@@ -71,6 +78,19 @@ const BRIDGES_NOTE = 'This is the Bridges to Brilliance app (nonprofit; Base44 a
   'and a founder reviews and merges it (merging to main publishes it live). Never run the app or its tests against the live Base44 backend, never add real names or records, ' +
   'use made-up sample data only, never add analytics, tracking or new data collection, and keep assessment scoring logic separate from any AI ' +
   'explanation text. The users include neurodivergent people: keep wording plain, calm and literal. Flag anything touching personal or health data.';
+const BRIDGES_TEST_NOTE = [
+  'This is the Bridges to Brilliance app TEST COPY in Base44 (sample data only; the live app is separate and out of reach).',
+  `The app's files are NOT in this folder. Reach them only with the b44 command (${B44}):`,
+  `  ${B44} ls [path] [--recursive]   ·   ${B44} read <path> [--offset n --limit n]   ·   ${B44} grep <pattern> [--path p] [--glob "*.jsx"]`,
+  `  ${B44} edit <path> --edits-file edits.json   (edits.json: [{"old_text":"...","new_text":"..."}], write it here first with your Write tool)`,
+  `  ${B44} write <path> --from-file new.jsx [--overwrite]   ·   ${B44} run "npm run build"   (builds/checks only)`,
+  'Do not pipe into b44 or use any other shell command. Never use --app-id: b44 is already pinned to the test copy.',
+  'Rules: sample data only; never add real client records, tracking, or anything that contacts real people (email, SMS, scheduled sends).',
+  'Keep assessment scoring separate from AI explanations. The app will move off Base44 to local hosting later, so: no new',
+  'Base44-only features (Base44 AI agents, connectors, workflows) unless the request says so; prefer plain React/JS; keep data',
+  'access in one place (one module wrapping the Base44 SDK) so it can be swapped for our own backend.',
+  'After edits, run `b44 run "npm run build"` and fix any errors before you finish. Jarvis saves Base44 checkpoints before and after.',
+].join('\n');
 const AUTO_PUSH = new Set(['bridges-app']); // repos where Jarvis pushes finished work to a jarvis/T<n> branch
 function remoteWebUrl(dir) {
   try { const u = git(dir, ['remote', 'get-url', 'origin']).trim(); const m = /github\.com[:/](.+?)(?:\.git)?$/.exec(u); return m ? `https://github.com/${m[1]}` : null; } catch { return null; }
@@ -80,7 +100,7 @@ const HUB_NOTE = 'This is server-hub: the hub\'s own code (the Jarvis bot, the s
   'never read or print tokens or settings files. Read /Library/Logs/hub-update.log and ~/Library/Logs/jarvis-bot.log if a problem needs them. ' +
   'Your fix reaches the machines only after the owner pushes your branch; the updater then installs it and rolls back if the bot does not stay up.';
 function projectNote(repo) {
-  return { 'bridges-app': BRIDGES_NOTE, 'server-hub': HUB_NOTE, 'ai-daytrading-bot': TRADING_RULES, 'the-crease': CREASE_NOTE, 'retro-game-platform': RETRO_NOTE,
+  return { 'bridges-test': BRIDGES_TEST_NOTE, 'bridges-app': BRIDGES_NOTE, 'server-hub': HUB_NOTE, 'ai-daytrading-bot': TRADING_RULES, 'the-crease': CREASE_NOTE, 'retro-game-platform': RETRO_NOTE,
     'x3-discord-admin-ai': X3_NOTE, 'lax-sixes': SIXES_NOTE }[repo] || '';
 }
 
@@ -155,7 +175,7 @@ function refresh(src) {
 // Model names can be overridden in the settings file (CLAUDE_MODEL_TOP=..., CODEX_EFFORT_MID=..., CODEX_MODEL_TOP=...).
 const TIER_ORDER = ['light', 'mid', 'top'];
 const DEFAULT_TIERS = { 'lax-sixes': 'top', 'server-hub': 'top', 'ai-daytrading-bot': 'mid', 'retro-game-platform': 'mid',
-  'the-crease': 'mid', 'bridges-app': 'mid', 'x3-discord-admin-ai': 'mid' };
+  'the-crease': 'mid', 'bridges-app': 'mid', 'bridges-test': 'mid', 'x3-discord-admin-ai': 'mid' };
 const CLAUDE_MODELS = { top: 'opus', mid: 'sonnet', light: 'haiku' };
 const CODEX_EFFORT = { top: 'high', mid: 'medium', light: 'low' };
 function projectTier(repo) { return ((state.tiers || {})[repo]) || DEFAULT_TIERS[repo] || 'mid'; }
@@ -206,6 +226,7 @@ const ASTRA = 'astra 6';
 const DEFAULT_PREFS = {
   'lax-sixes': { plan: { agent: 'codex', model: ASTRA }, do: { agent: 'codex', model: ASTRA } },
   'the-crease': { plan: { agent: 'codex', model: ASTRA }, do: { agent: 'codex', model: ASTRA } },
+  'bridges-test': { plan: { agent: 'claude' }, do: { agent: 'claude' } }, // Codex can't reach Base44
 };
 function prefsOf(repo) { return (state.prefs || {})[repo] || DEFAULT_PREFS[repo] || null; }
 function prefFor(repo, kind) { return (prefsOf(repo) || {})[kind] || null; }
@@ -586,7 +607,42 @@ async function runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
 function sshArgs(m, command) {
   return ['-i', m.key, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30', '-o', 'StrictHostKeyChecking=accept-new', `${m.user}@${m.host}`, command];
 }
+// The Bridges TEST copy in Base44: Claude Code runs here on Jarvis in an empty task folder and reaches the app only
+// through b44 (pinned to the test copy). Planning: ls/read/grep only (also enforced by .b44-readonly in the folder).
+// Building: Jarvis saves a Base44 checkpoint before and after, so the owner can restore either in the Base44 editor.
+const B44_READ_TOOLS = ['ls', 'read', 'grep'].map(s => `Bash(${B44} ${s}:*)`);
+const B44_WRITE_TOOLS = ['edit', 'write', 'run'].map(s => `Bash(${B44} ${s}:*)`);
+function b44Args(write) {
+  return write
+    ? { allow: ['Read', 'Glob', 'Grep', 'Write', 'Edit', ...B44_READ_TOOLS, ...B44_WRITE_TOOLS], deny: ['NotebookEdit', `Bash(${B44} checkpoint:*)`, ...BLOCKED] }
+    : { allow: ['Read', 'Glob', 'Grep', ...B44_READ_TOOLS], deny: ['Edit', 'Write', 'NotebookEdit', ...B44_WRITE_TOOLS, `Bash(${B44} checkpoint:*)`, ...BLOCKED] };
+}
+async function b44Checkpoint(cfg, id, name) {
+  try { await runProc(B44, cfg, BRIDGES_TEST_DIR, ['checkpoint', '--name', name.slice(0, 80)], 3 * 60000, `b44-${id}`, 'Base44'); return true; }
+  catch (e) { console.error(`b44 checkpoint ${id}:`, e.message); return false; }
+}
+async function runBase44(m, agent, cfg, prompt, write, timeoutMs, id, tier, model) {
+  if (!/^[a-f0-9]{24}$/i.test(m.appId || '')) throw new Error('the Bridges TEST copy is not set up on Jarvis (BRIDGES_TEST_APP_ID is missing in the settings file)');
+  if (agent !== 'claude') throw new Error('Base44 test-copy work runs on Claude Code only (Codex has no network in its sandbox)');
+  const dir = path.join(BRIDGES_TEST_DIR, id);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const ro = path.join(dir, '.b44-readonly');
+  if (write) { try { fs.unlinkSync(ro); } catch {} } else fs.writeFileSync(ro, 'planning: b44 is read-only here\n', { mode: 0o600 });
+  const mm = model ? { model } : modelFor('claude', tier, cfg);
+  const { allow, deny } = b44Args(write);
+  const args = ['-p', prompt, ...(mm.model ? ['--model', mm.model] : []), '--permission-mode', write ? 'acceptEdits' : 'default',
+    '--allowedTools', ...allow, '--disallowedTools', ...deny, '--output-format', 'json'];
+  if (write) await b44Checkpoint(cfg, id, `Jarvis ${id}: before`);
+  let stdout;
+  try { stdout = await runClaude(cfg, dir, args, timeoutMs, id); }
+  finally { if (write) await b44Checkpoint(cfg, id, `Jarvis ${id}: after`); }
+  const j = parseClaudeJson(stdout);
+  if (!j) return { text: stdout, tokens: null };
+  if (j.isError) throw new Error(`Claude Code: ${j.text.slice(0, 300)}`);
+  return { text: j.text, tokens: j.tokens, cost: j.cost };
+}
 async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier, model) {
+  if (m.base44) return runBase44(m, agent, cfg, prompt, write, timeoutMs, id, tier, model);
   const repo = state.tasks[id] ? state.tasks[id].repo : '';
   const mdl = model && /^[a-z0-9][a-z0-9.-]{0,39}$/.test(model) ? ` m:${model}` : '';
   const out = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${write ? 'do' : 'plan'} ${id} ${repo} ${agent}${tier ? ' ' + tier : ''}${tier && mdl ? mdl : ''}`), timeoutMs, id, `${NAMES[agent]} on the ${m.name}`, prompt);
@@ -632,7 +688,7 @@ function short(s, n = 80) {
   return cut + '…';
 }
 
-const PROJECT_LIST = 'trading|retro|crease|x3|sixes|bridges|hub';
+const PROJECT_LIST = 'trading|retro|crease|x3|sixes|bridges|bridges-test|hub';
 const USAGE = [
   '**Agent tasks** (Claude Code or Codex; nothing reaches GitHub without you)',
   '- **Just talk to me.** "what\'s next on retro", "fix the login bug in x3", "take a look at the project": I work out the project (and remember it for follow-ups), read it with Claude Code or Codex, and bring back a plan. Say `go` to carry it out, or tell me what to change. Questions about a project ("how does scoring work in sixes?") get an answer from the files. Anything new while an agent works waits in line; nothing gets interrupted. `stop` stops the running job.',
@@ -654,6 +710,7 @@ const USAGE = [
   '- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.',
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
+  '- Bridges TEST copy (Base44, sample data): `plan bridges-test <what you want>` or `look bridges-test <question>`, then `go`. Claude Code edits the TEST copy only, with a Base44 checkpoint before and after; the live app is never touched.',
   '- X3 and Bridges: `x3 schedule` (today and tomorrow: sessions with who is in/out, PT slots; I check tomorrow\'s posts every night at 20:00) · `x3 status` (is the X3 bot up, version, recent errors), `bridges status` (branches waiting for founder review, merged, stuck) · `bridges digest` (preview of the weekly founders\' post, Mondays 09:00)',
   '- Crease: `crease status` · `checkpoint crease` (also nightly) · `test crease` · `commit crease` · `push crease` (asks you to confirm)',
 ].join('\n');
@@ -1119,10 +1176,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.
       t.status = 'working'; t.approvedBy = author; t.approved = new Date().toISOString(); save();
-      await reply(`**${t.id}** approved. Working in the ${t.repo === 'the-crease' ? 'Crease' : 'Sixes'} folder on the ${machine.name}, with a GitHub backup before and after. This can take a while.`);
+      await reply(machine.base44
+        ? `**${t.id}** approved. Working in the **Bridges TEST copy** on Base44 (sample data only), with a Base44 checkpoint before and after. This can take a while.`
+        : `**${t.id}** approved. Working in the ${t.repo === 'the-crease' ? 'Crease' : 'Sixes'} folder on the ${machine.name}, with a GitHub backup before and after. This can take a while.`);
       const prompt = ['Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
-        'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.', projectNote(t.repo),
-        'Leave your edits in the working folder; do not commit, push or change git settings (Jarvis backs up before and after).',
+        machine.base44 ? 'Read the app\'s README.md and NOTES.md with b44 first and follow their rules.' : 'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.', projectNote(t.repo),
+        machine.base44 ? 'Make every change with b44 edit/write, then check it with b44 run "npm run build".' : 'Leave your edits in the working folder; do not commit, push or change git settings (Jarvis backs up before and after).',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then anything the owner should check or build.',
         `Original request: ${t.request}`, `Approved plan:\n${t.plan}`].filter(Boolean).join('\n');
       try {
@@ -1133,14 +1192,19 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         // Training (owner, Dec 7): fetch the diff the worker saved, so PA PC builds teach the local model too.
         // Done right here, not in the background: runProc tracks one process at a time (cancel uses it), and nothing
         // else runs until this task's turn ends. A failed fetch only means this build isn't kept for training.
-        if (training) { try { await fetchRemoteDiff(t, machine, cfg); } catch (e) { console.error(`diff fetch for ${t.id}:`, e.message); } }
+        if (training && !machine.base44) { try { await fetchRemoteDiff(t, machine, cfg); } catch (e) { console.error(`diff fetch for ${t.id}:`, e.message); } }
+        if (machine.base44) return reply([`**${t.id} done** in the Bridges TEST copy (${NAMES[t.doneBy] || ''})`, t.summary, '',
+          `Look at it: https://app.base44.com/apps/${machine.appId}/editor/preview`,
+          `Not right? In the Base44 editor's version history, restore **"Jarvis ${t.id}: before"**. Happy with it? A founder copies the change into the live app (nothing reaches the live app on its own).`].join('\n'));
         return reply([`**${t.id} done** on the ${machine.name} (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, '',
           t.repo === 'the-crease' ? 'Next: `test crease` to run its tests, `crease status`, or `push crease` once it is committed.'
             : 'Next: `build sixes` to compile it, `commit sixes` to commit it, then `push sixes` (each asks you to confirm).'].join('\n'));
       } catch (e) {
         if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
-        return reply(`**${t.id}** stopped on the ${machine.name}: ${plainError(e, `the ${machine.name}`)}.\nAny edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.`);
+        return reply(`**${t.id}** stopped on the ${machine.name}: ${plainError(e, `the ${machine.name}`)}.\n` + (machine.base44
+          ? `Any edits it made are in the TEST copy; restore "Jarvis ${t.id}: before" in the Base44 editor's version history to undo them.`
+          : 'Any edits it made are in the working folder; the "before" backup branch on GitHub has the state from just before it started.'));
       }
     }
     const src = path.join(PROJECTS_DIR, t.repo);
@@ -1237,6 +1301,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'push' && /^T\d+$/i.test(String(rest[0] || ''))) {
     const t = state.tasks[String(rest[0]).toUpperCase()];
     if (!t) return reply('No such task. Send `tasks` to see them.');
+    if (machineFor(t.repo, cfg)?.base44) return reply(`${t.id} lives in the Bridges TEST copy on Base44; there's nothing to push. A founder copies a change they like into the live app.`);
     if (machineFor(t.repo, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
     if (t.status !== 'done') return reply(`${t.id} is ${t.status}; only a finished task can be pushed.`);
     const token = (cfg.JARVIS_PUSH_TOKEN || '').trim();
@@ -1446,6 +1511,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!t) return reply('Usage: `discard <id>`');
     if (running && running.id === t.id) return reply(`${t.id} is running; \`cancel ${t.id}\` first.`);
     const machine = machineFor(t.repo, cfg);
+    if (machine && machine.base44) { // nothing to clean up on Base44; the checkpoints stay in its version history
+      try { fs.rmSync(path.join(BRIDGES_TEST_DIR, t.id), { recursive: true, force: true }); } catch {}
+      t.status = 'discarded'; save();
+      return reply(`${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`);
+    }
     if (machine) {
       try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, ''); }
       catch (e) { return reply(`Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`); }
@@ -1468,7 +1538,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
 // changes until the owner says go. Approval is never decided by the model: only an owner's plain yes/go counts.
 const APPROVE_RE = /^(yes|yeah|yep|yup|go|go ahead|go for it|do it|approve|approved|ok go|ok do it|run it|send it|ship it|proceed|sounds good|lets do it|let's do it|lgtm)[.! ]*$/i;
 const STOP_RE = /^(stop|cancel|stop it|cancel it|abort)[.! ]*$/i;
-const NAME_OF = { 'bridges-app': 'bridges', 'server-hub': 'hub', 'ai-daytrading-bot': 'trading', 'retro-game-platform': 'retro', 'the-crease': 'crease', 'x3-discord-admin-ai': 'x3', 'lax-sixes': 'sixes' };
+const NAME_OF = { 'bridges-test': 'bridges-test', 'bridges-app': 'bridges', 'server-hub': 'hub', 'ai-daytrading-bot': 'trading', 'retro-game-platform': 'retro', 'the-crease': 'crease', 'x3-discord-admin-ai': 'x3', 'lax-sixes': 'sixes' };
 const pendingAsk = new Map(); // channel -> request waiting for "which project?"
 const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
 
@@ -1790,6 +1860,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     // Undo never happens on its own: say exactly what undoing means for that task and the command that does it.
     const where = machineFor(t.repo, cfg);
     if (t.pushed) await reply(`${t.id} is on GitHub as branch \`jarvis/${t.id}\`. If it's not merged yet, close it there and send \`discard ${t.id}\`. If it's merged, say "plan ${NAME_OF[t.repo]}: revert ${t.id}" and I'll plan the revert.`);
+    else if (where && where.base44 && t.status === 'done') await reply(`${t.id} changed the Bridges TEST copy. To undo it, open the TEST app in Base44 → version history → restore "Jarvis ${t.id}: before". The live app was never changed.`);
     else if (where && t.status === 'done') await reply(`${t.id} changed your ${NAME_OF[t.repo]} working folder on the PA PC. Undoing it restores the folder to its backup from before the task (your other edits made after it would be lost too). To do that, send \`plan ${NAME_OF[t.repo]} restore the working folder to the backup from before ${t.id}\`, or run the undo line from its "done" message at the PA PC.`);
     else if (['done', 'planned', 'failed', 'interrupted', 'cancelled', 'answered'].includes(t.status)) await reply(`Send \`discard ${t.id}\` to throw ${t.id} away (${t.status}; nothing on GitHub or main is affected).`);
     else await reply(`${t.id} is ${t.status}; ${t.status === 'working' || t.status === 'planning' ? `\`cancel ${t.id}\` stops it.` : 'nothing to undo.'}`);
@@ -1989,5 +2060,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

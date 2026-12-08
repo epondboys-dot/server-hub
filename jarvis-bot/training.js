@@ -72,7 +72,8 @@ function fromTask(t) {
 }
 
 function mayLearn(row) {
-  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner');
+  // Bridges (the nonprofit's app and its test copy) is never used for training (owner rule for Bridges, Dec 4/7).
+  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^bridges-/.test(row.repo || '');
 }
 function collect() {
   let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
