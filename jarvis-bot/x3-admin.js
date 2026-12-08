@@ -121,7 +121,7 @@ function describe(s) {
     case 'channel.archive': return `Archive ${c}: move it to an "Archive" category and make it read-only for @everyone.`;
     case 'channel.delete': return `⚠️ Delete ${c} and everything in it. This can't be undone.`;
     case 'channel.sync': return `Reset ${c} permissions to match its category.`;
-    case 'perm.set': return `In ${c}, for ${s.target.everyone ? '@everyone' : s.target.name}: ${[s.allow.length && `allow ${words(s.allow)}`, s.deny.length && `block ${words(s.deny)}`, s.clear.length && `reset ${words(s.clear)}`].filter(Boolean).join('; ')}.`;
+    case 'perm.set': return `In ${c}, for ${s.target.everyone ? 'everyone (all members)' : s.target.name}: ${[s.allow.length && `allow ${words(s.allow)}`, s.deny.length && `block ${words(s.deny)}`, s.clear.length && `reset ${words(s.clear)}`].filter(Boolean).join('; ')}.`;
     case 'role.create': return `Create role **${s.name}**${s.color ? ` (${s.color})` : ''}${s.hoist ? ', shown separately' : ''}${s.mentionable ? ', mentionable' : ''}, with no server-wide permissions.`;
     case 'role.rename': return `Rename role ${s.role.name} to **${s.name}**.`;
     case 'role.delete': return `⚠️ Delete role ${s.role.name}. This can't be undone.`;

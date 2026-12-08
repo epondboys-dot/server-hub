@@ -94,8 +94,8 @@ function formatDay(posts, day) {
   for (const s of ss) {
     if (s.attendanceUnknown) {lines.push('- '+s.title+': attendance unavailable');continue;}
     lines.push(`- ${s.start ? clock(s.start) + ' ' : ''}${s.title}: ✅ ${s.accepted.length} · ❌ ${s.declined.length} · ❔ ${s.tentative.length}`);
-    if (s.declined.length) lines.push(`  ❌ follow up: ${s.declined.slice(0, 15).join(', ')}`);
-    if (s.tentative.length) lines.push(`  ❔ ${s.tentative.slice(0, 15).join(', ')}`);
+    if (s.declined.length) lines.push(`  - ❌ follow up: ${s.declined.slice(0, 15).join(', ')}`);
+    if (s.tentative.length) lines.push(`  - ❔ ${s.tentative.slice(0, 15).join(', ')}`);
   }
   const p = posts.pt.filter(x => x.day === day).pop();
   if (!p) lines.push('- PT: no booking post yet.');
@@ -103,7 +103,7 @@ function formatDay(posts, day) {
   else {
     const open = p.slots.filter(s => !s.who.length).map(s => s.time), taken = p.slots.filter(s => s.who.length);
     lines.push(`- PT: ${taken.length} of ${p.slots.length} slots booked${open.length ? `; open: ${open.join(', ')}` : '; all booked'}`);
-    for (const s of taken) lines.push(`  ${s.time} ${s.who[0]}${s.who.length > 1 ? ` (+${s.who.length - 1} waiting)` : ''}`);
+    for (const s of taken) lines.push(`  - ${s.time} ${s.who[0]}${s.who.length > 1 ? ` (+${s.who.length - 1} waiting)` : ''}`);
   }
   return lines.join('\n');
 }

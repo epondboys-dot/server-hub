@@ -47,7 +47,7 @@ async function context(guild, ownerIds, protect) {
   const roles = [...(await guild.roles.fetch()).values()].filter(r => r.id !== guild.id)
     .map(r => ({ id: r.id, name: r.name, managed: r.managed, admin: r.permissions.has('Administrator'), position: r.position, raw: r }));
   const me = await guild.members.fetchMe();
-  return { guild, channels, roles, everyone: { id: guild.id, name: '@everyone', everyone: true, raw: guild.roles.everyone }, members: [],
+  return { guild, channels, roles, everyone: { id: guild.id, name: 'everyone (all members)', everyone: true, raw: guild.roles.everyone }, members: [],
     me: { topRole: me.roles.highest.position }, ownerIds, protect };
 }
 const asMember = m => ({ id: m.id, name: m.displayName, bot: m.user.bot, kind: 'member', raw: m });
@@ -162,7 +162,7 @@ async function info(client, guild, s, ctx) {
   if (s.op === 'info.channel') {
     const c = s.channel.raw, lines = [];
     for (const o of c.permissionOverwrites.cache.values()) {
-      const who = o.id === guild.id ? '@everyone' : guild.roles.cache.get(o.id)?.name || (await guild.members.fetch(o.id).then(m => m.displayName).catch(() => o.id));
+      const who = o.id === guild.id ? 'Everyone (all members)' : guild.roles.cache.get(o.id)?.name || (await guild.members.fetch(o.id).then(m => m.displayName).catch(() => o.id));
       const al = o.allow.toArray().filter(f => Object.values(A.PERMS).includes(f)), de = o.deny.toArray().filter(f => Object.values(A.PERMS).includes(f));
       if (al.length || de.length) lines.push(`${who}: ${[al.length && 'allow ' + A.words(al), de.length && 'block ' + A.words(de)].filter(Boolean).join('; ')}`);
     }
