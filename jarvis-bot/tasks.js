@@ -885,6 +885,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       'Use training accept T<n> for a verified answer or training withdraw T<n> to revoke it.',
       `- By type: ${fmt(sm.byKind)}`, `- By what you did: ${fmt(sm.byVerdict)}`, `- By agent: ${fmt(sm.byAgent)}`,
       `- Builds with their code changes: ${sm.withDiff}`,
+      ...(sm.segments && !sm.segments.error ? [`- Separate spaces (never mixed into mine): Bridges ${sm.segments.bridges === 'off' ? 'off' : `${sm.segments.bridges} examples`} · X3 ${sm.segments.x3 === 'off' ? 'off' : `${sm.segments.x3} examples`}`] : []),
       'Kept only on Jarvis (~/hub/training), secrets masked. Run bakeoff fast or bakeoff agent for practice scores.'].join('\n'));
   }
   if (v === 'playbook') {

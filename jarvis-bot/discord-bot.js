@@ -48,6 +48,7 @@ const cfg = {
   ...loadEnv(ENV_FILE),
 };
 
+try { require('./training').configure(cfg); } catch {} // separate Bridges / X3 learning spaces (BRIDGES_LEARNING, X3_LEARNING)
 const token = cfg.DISCORD_BOT_TOKEN || '';
 const owners = (cfg.OWNER_DISCORD_ID || '').split(',').map(s => s.trim()).filter(Boolean);
 if (!token || /paste|your|xxx/i.test(token) || !owners.length || !owners.every(id => /^\d{17,20}$/.test(id))) {
