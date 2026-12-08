@@ -410,7 +410,7 @@ async function onText(msg, text) {
     const reply=t=>send(msg.channel,t);
     return tasks.exclusive('local image',reply,async()=>{
       try {
-        const result=await require('./imagine').generate(text.slice(7).trim(),'I'+msg.id,cfg);
+        const result=await withTyping(msg.channel, () => require('./imagine').generate(text.slice(7).trim(),'I'+msg.id,cfg));
         return await send(msg.channel,result.text,result.files);
       } catch {return reply('Image job failed. Check the local model installation and available memory.');}
     });
@@ -418,7 +418,7 @@ async function onText(msg, text) {
   if (/^(?:bridges\s+)?mail\b/i.test(text.trim())) {
     if(msg.guild && msg.channelId!==channelId) return;
     try {
-      const result=await require('./gmail').command(text,msg.author.id+'/'+msg.channelId,cfg);
+      const result=await withTyping(msg.channel, () => require('./gmail').command(text,msg.author.id+'/'+msg.channelId,cfg));
       return await send(msg.channel,result);
     } catch {return send(msg.channel,'Gmail unavailable. Check account setup and existing drafts before retrying.');}
   }
@@ -572,13 +572,13 @@ async function onText(msg, text) {
     const reply = t => { remember('assistant', t); return send(msg.channel, t); };
     if (tasks.isTaskCommand(text)) {
       remember('user', text);
-      return tasks.handle(text, msg.author.username, cfg, reply, ctx);
+      const run = () => tasks.handle(text, msg.author.username, cfg, reply, ctx);
+      return /^bakeoff\b/i.test(text.trim()) ? withTyping(msg.channel, run) : run();
     }
     // Plain words: the router decides whether this is work for the agents (plan, look, go, stop) or conversation.
-    await msg.channel.sendTyping();
     let handled = false;
     remember('user', text);
-    try { handled = await tasks.converse(text, msg.author.username, cfg, reply, ctx); } catch (e) { console.error('converse:', e.message); }
+    try { handled = await withTyping(msg.channel, () => tasks.converse(text, msg.author.username, cfg, reply, ctx)); } catch (e) { console.error('converse:', e.message); }
     if (handled) return;
     h.pop(); // ask() adds the question itself
     if (busy) return send(msg.channel, 'Still working on your last question, one moment.');
