@@ -134,7 +134,7 @@ Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama g
 
 ## Voice notes on Jarvis
 
-From the admin account install ffmpeg with `brew install ffmpeg`. Then run the following in Terminal as the standard `jarvis` user from the updated project checkout.
+From the admin account install ffmpeg and Python with `brew install ffmpeg python@3.12`. Then run the following in Terminal as the standard `jarvis` user from the updated project checkout.
 
 ```sh
 cd ~/projects/server-hub
@@ -196,6 +196,6 @@ Use `training accept T<n>` after verifying an answer, or `training withdraw T<n>
 
 ### Owner feedback and storage review
 
-In the owner channel or DM, `capabilities` checks setup files for images, voice and Gmail without opening credentials. `learning` reports the same local routing practice as the morning post. `memory audit` totals selected default hub directories and flags media unchanged for 90 days. It never deletes files. The next successful knowledge refresh skips superseded tasks as direct sources while preserving history. Other historical documents may still mention them. Old media can still be needed. Preserve task history, training, phrases, review records, knowledge, practice reports and model files. Usage and health logs already rotate after 60 days.
+In the owner channel or DM, `capabilities` checks setup files for images, voice and Gmail without opening credentials. `learning` reports the same local routing practice as the morning post. `memory audit` totals selected default hub directories (25,000 entries per section, model weights before Python environments, links excluded) and flags media unchanged for 90 days. It never deletes files. The next successful knowledge refresh skips superseded tasks as direct sources while preserving history. Other historical documents may still mention them. Old media can still be needed. Preserve task history, training, phrases, review records, knowledge, practice reports and model files. Usage and health logs already rotate after 60 days.
 
 After a fast bake-off, idle practice tries at most four familiar routes per rolling day, one per hour, with a 30-second deadline. It never runs the predicted command. Set BAKEOFF_BACKGROUND=off to stop background comparisons. Results are keyed by a hash of model tag, phrase and target, retained for 30 days as checks run. Repeated results measure familiar phrases only. Inferred corrections are labeled separately from explicit training labels. Similar merged work supplies up to two file lists for the same owner channel and project. Verify current files before relying on them. Local build summaries distinguish Git checks from agent-reported tests.

@@ -32,3 +32,16 @@ test('superseded tasks retire from direct retrieval without losing the original 
   assert.match(docs[0].text,/new plan/);
   assert.equal(old.plan,'old plan');
 });
+
+test('a large MLX environment cannot hide weights or suppress subsequent logs',async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'audit-cap-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const hub=path.join(home,'hub'), images=path.join(hub,'mlx','images');
+  for(const dir of ['venv','schnell-q4']) fs.mkdirSync(path.join(images,dir),{recursive:true});
+  for(let i=0;i<15;i++) fs.writeFileSync(path.join(images,'venv',String(i)),'x');
+  fs.writeFileSync(path.join(images,'schnell-q4','weights'),Buffer.alloc(400));
+  fs.writeFileSync(path.join(hub,'usage.jsonl'),'123');
+  const text=await audit(home,Date.now(),10);
+  assert.match(text,/MLX models and tools: at least 405 B \(entry limit\)/);
+  assert.match(text,/Usage and health: 3 B/);
+});

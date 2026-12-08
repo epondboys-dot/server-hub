@@ -24,7 +24,8 @@ function status(home=require('node:os').homedir()) {
   const label=ok=>ok?'setup files present':'setup incomplete';
   return ['Local setup checks only. Connections and runtime success unverified.',
     'Images: '+label(present('mlx/images/ready','mlx/images/venv/bin/mflux-generate')),
-    'Voice: '+label(fs.existsSync(path.join(home,'hub/mlx/voice/bin/python'))),
+    'Voice: '+label(fs.existsSync(path.join(home,'hub/mlx/voice/bin/python')) &&
+      present('mlx/models/whisper-small/config.json') && fs.existsSync('/opt/homebrew/bin/ffmpeg')),
     ...['personal','bridges'].map(a=>a+' Gmail (drafts only): '+label(present('secrets/gmail-desktop.json','secrets/gmail-'+a+'.json')))
   ].join('\n');
 }

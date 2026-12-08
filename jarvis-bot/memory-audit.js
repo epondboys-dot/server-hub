@@ -22,30 +22,37 @@ async function audit(home=os.homedir(),now=Date.now(),limit=25000,tasks=[]) {
   lines.push('Superseded owner tasks: '+replaced.length+'. Kept in history, skipped as direct sources on the next knowledge refresh.');
   let partial=false;
   for (const [label,roots] of groups) {
-    let bytes=0,old=0,count=0;
+    let bytes=0,old=0,count=0,remaining=limit,links=0,errors=0,capped=false;
     const pending=roots.map(r=>path.join(root,r));
-    while(pending.length && limit>0) {
+    while(pending.length && remaining>0) {
       const file=pending.pop();
-      limit--;
+      remaining--;
       try {
         const s=await fs.lstat(file);
-        if (s.isSymbolicLink()) { partial=true; continue; }
+        if (s.isSymbolicLink()) { links++; continue; }
         if (s.isDirectory()) {
           const dir=await fs.opendir(file);
+          const children=[];
           for await (const ent of dir) {
-            if (pending.length>=limit) { partial=true; break; }
-            pending.push(path.join(file,ent.name));
+            if (pending.length+children.length>=remaining) { capped=true; break; }
+            children.push(path.join(file,ent.name));
           }
+          // Stack order: inspect weights before traversing large Python environments.
+          const priority=p=>({models:3,'schnell-q4':3,images:2,voice:-1,venv:-1}[path.basename(p)] ?? 0);
+          if (roots[0]==='mlx') children.sort((a,b)=>priority(a)-priority(b));
+          for (const child of children) pending.push(child);
         } else if (s.isFile()) {
           bytes+=s.size;
           if (now-s.mtimeMs>=age) {old+=s.size;count++;}
         }
-      } catch(e) { if (e.code!=='ENOENT') partial=true; }
+      } catch(e) { if (e.code!=='ENOENT' || !roots.includes(path.relative(root,file))) errors++; }
     }
-    if (pending.length) {partial=true;break;}
-    lines.push(label+': '+size(bytes)+(roots.length===1 && roots[0]!=='mlx' ? ' · '+count+(count===1?' file':' files')+' unchanged for 90+ days ('+size(old)+'), review only' : ''));
+    if (pending.length) capped=true;
+    const reasons=[capped && 'entry limit',errors && errors+' unreadable',links && links+' links skipped'].filter(Boolean);
+    if (reasons.length) partial=true;
+    lines.push(label+': '+(capped || errors ? 'at least ' : '')+size(bytes)+(reasons.length?' ('+reasons.join(', ')+')':'')+(roots.length===1 && roots[0]!=='mlx' ? ' · '+count+(count===1?' file':' files')+' unchanged for 90+ days ('+size(old)+'), review only' : ''));
   }
-  if (partial) lines.push('Partial scan: links, unreadable paths or scan limit.');
+  if (partial) lines.push('Partial scan: see each section for exclusions. Links are never followed.');
   lines.push('Keep learning records, tasks and models. Age does not prove a file is unused. Confirm originals and backups before removing media. Nothing deleted.',
     'Logical sizes exclude Ollama weights and project checkouts. Use models for installed weights and health for system memory.');
   return lines.join('\n');
