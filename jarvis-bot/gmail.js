@@ -73,21 +73,25 @@ async function compose(cfg,topic,documentMode=false) {
   if (!body || mask(body)!==body) throw Error();
   return body;
 }
-async function command(text,scope,cfg,{open=connect,write=compose}={}) {
+// label (Dec 8, founders' channel): only Bridges mail the owner tagged with that Gmail label is visible, from the last
+// 7 days, read or not. The personal account is never reachable in that mode. Drafts only, as everywhere.
+async function command(text,scope,cfg,{open=connect,write=compose,label=null}={}) {
   const parsed=/^(bridges\s+)?mail\s+(.+)$/i.exec(text.trim());
   if (!parsed) return 'Use mail summary, mail reply <n> or mail draft to <address> about <topic>.';
-  const account=parsed[1]?'bridges':'personal', key=account+'/'+scope, arg=parsed[2];
+  const account=parsed[1]?'bridges':'personal', key=account+'/'+scope+(label?'/label':''), arg=parsed[2];
+  if (label && (account!=='bridges' || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,40}$/.test(label))) return 'Only the Bridges account is available here.';
   if (/^summary$/i.test(arg)) {
     summaries.delete(key);
     const api=await open(account);
-    const page=await api('messages?maxResults=15&q='+encodeURIComponent('is:unread after:'+Math.floor((Date.now()-86400000)/1000)));
+    const q=label ? 'label:"'+label+'" newer_than:7d' : 'is:unread after:'+Math.floor((Date.now()-86400000)/1000);
+    const page=await api('messages?maxResults=15&q='+encodeURIComponent(q));
     const rows=[];
     for (const {id} of page.messages||[]) {
       const result=await api('messages/'+id+'?format=full&fields=threadId,snippet,payload(headers)');
       rows.push(item(result));
     }
     summaries.set(key,{rows,until:Date.now()+3600000});
-    return account+' Gmail · unread in the last 24 hours'+(page.nextPageToken?' (first 15)':'')+'\n'+
+    return account+' Gmail · '+(label?'labeled '+label+', last 7 days':'unread in the last 24 hours')+(page.nextPageToken?' (first 15)':'')+'\n'+
       (rows.map((r,i)=>(i+1)+'. '+clean(r.from||'unknown sender')+' · '+clean(r.subject)+' · '+r.snippet).join('\n')||'None.');
   }
   const draft=/^draft to (\S+) about (.{1,500})$/i.exec(arg);

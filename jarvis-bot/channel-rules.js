@@ -4,7 +4,8 @@ const profiles = {
   'bridges-founders': { repo: 'bridges-app', name: 'Bridges app', alias: 'bridges' },
   'x3-owner': { repo: 'x3-discord-admin-ai', name: 'X3 bot', alias: 'x3' }
 };
-const commands = ['chat','look','plan','revise','go','retry','cancel','tasks','status','push','help'];
+// 'google' (owner, Dec 8): Bridges Drive/Gmail for founders in their channel. Opt-in per channel in the registry.
+const commands = ['chat','look','plan','revise','go','retry','cancel','tasks','status','push','help','google'];
 const snowflake = s => typeof s === 'string' && /^\d{17,20}$/.test(s);
 function load(file, ownerChannel, log = console.warn) {
   try {
