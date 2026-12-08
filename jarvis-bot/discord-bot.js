@@ -381,6 +381,9 @@ client.on(Events.MessageCreate, async msg => {
         } catch (e) { return reply('X3 admin failed: ' + String(e.message).slice(0, 150)); }
       }
     }
+    if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?pt\s+raw[.!?]*$/i.test(text)) {
+      try { return reply(await require('./x3-schedule').rawPT(client, cfg)); } catch (e) { return reply('Couldn\'t read #pt-schedule: ' + String(e.message).slice(0, 120)); }
+    }
     if (policy.profile === 'x3-owner' && meta.owner && /^x3\s+(?:bot\s+)?status[.!?]*$/i.test(text)) { const x = require('./x3-status'); return reply(x.format(x.collect())); }
     const action = rules.parse(policy,text);
     const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
