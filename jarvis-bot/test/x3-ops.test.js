@@ -33,16 +33,16 @@ test('weekly report, brief and staff reminder', () => {
 });
 
 test('permission drift: findings, and only speaks when they change', () => {
-  const good = { guildId: 'G', roles: [{ id: 'S', name: 'Staff', managed: false, admin: false }, { id: 'A', name: 'Apollo', managed: true, admin: false }],
-    channels: { schedule: { overwrites: [{ id: 'G', allow: [], deny: ['SendMessages'] }, { id: 'S', allow: ['SendMessages'], deny: [] }, { id: '900', allow: ['SendMessages', 'EmbedLinks'], deny: [] }] },
-      pt: { overwrites: [{ id: 'G', allow: [], deny: ['SendMessages'] }, { id: 'S', allow: ['SendMessages'], deny: [] }, { id: '901', allow: ['SendMessages'], deny: [] }] } },
-    bots: { schedule: { id: '900', name: 'Apollo' }, pt: { id: '901', name: 'Raid-Helper' } } };
+  const ok = name => ({ everyoneCanPost: false, staffCanPost: true, bot: { name, canPost: true } });
+  const good = { roles: [{ name: 'Staff', managed: false, admin: false }, { name: 'Apollo', managed: true, admin: false }],
+    channels: { schedule: ok('Apollo'), pt: ok('Raid-Helper') } };
   assert.deepEqual(ops.driftFindings(good), []);
+  assert.deepEqual(ops.driftFindings({ ...good, channels: { schedule: { ...ok('Apollo'), bot: null, staffCanPost: null }, pt: ok('Raid-Helper') } }), [], 'unknown bot / no Staff role: no false alarm');
   const bad = JSON.parse(JSON.stringify(good));
-  bad.channels.pt.overwrites = [];                       // category move wiped the overrides
+  bad.channels.pt = { everyoneCanPost: true, staffCanPost: false, bot: { name: 'Raid-Helper', canPost: false } }; // category move wiped the overrides
   bad.roles[1].admin = true;                             // a bot got Administrator
   const f = ops.driftFindings(bad);
-  assert.ok(f.some(x => /#pt-schedule: athletes/.test(x)) && f.some(x => /#pt-schedule: the Staff role/.test(x)) && f.some(x => /Raid-Helper lost/.test(x)));
+  assert.ok(f.some(x => /#pt-schedule: athletes/.test(x)) && f.some(x => /#pt-schedule: the Staff role/.test(x)) && f.some(x => /Raid-Helper can't post/.test(x)));
   assert.ok(f.some(x => /"Apollo" has Administrator/.test(x)));
   assert.match(ops.driftFindings({ ...good, channels: { schedule: good.channels.schedule } }).join(), /#pt-schedule: Jarvis can't read it/);
 

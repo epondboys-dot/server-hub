@@ -52,39 +52,39 @@ function weekly(posts, today) {
   return lines.join('\n');
 }
 
-// Pure: findings from a snapshot. snap = { guildId, roles:[{id,name,managed,admin}], channels:{schedule|pt:{overwrites:[{id,allow,deny}]}}, bots:{schedule,pt} }
+// Pure: findings from a snapshot of EFFECTIVE permissions (Dec 7: checking only the bot's own override was a false
+// alarm; Discord usually grants a bot through its managed role, and Apollo was posting fine).
+// snap = { roles:[{name,managed,admin}], channels:{ schedule|pt: { everyoneCanPost, staffCanPost (null: no Staff role),
+//          bot: { name, canPost } | null } } }
 function driftFindings(snap) {
   const out = [];
-  const staff = snap.roles.filter(r => /^staff$/i.test(r.name));
   for (const [k, label] of [['schedule', '#schedule'], ['pt', '#pt-schedule']]) {
     const ch = snap.channels[k];
     if (!ch) { out.push(`${label}: Jarvis can't read it.`); continue; }
-    const ow = id => ch.overwrites.find(o => o.id === id);
-    const every = ow(snap.guildId);
-    if (!every || !every.deny.includes('SendMessages')) out.push(`${label}: athletes (@everyone) are no longer blocked from posting.`);
-    if (staff.length && !staff.some(r => (ow(r.id) || { allow: [] }).allow.includes('SendMessages'))) out.push(`${label}: the Staff role lost its "Send Messages" allow.`);
-    const bot = snap.bots[k];
-    if (bot && !((ow(bot.id) || { allow: [] }).allow.includes('SendMessages'))) out.push(`${label}: ${bot.name} lost its "Send Messages" allow.`);
+    if (ch.everyoneCanPost) out.push(`${label}: athletes (@everyone) can post there now.`);
+    if (ch.staffCanPost === false) out.push(`${label}: the Staff role can't post there.`);
+    if (ch.bot && ch.bot.canPost === false) out.push(`${label}: ${ch.bot.name} can't post there (needs View Channel, Send Messages and Embed Links).`);
   }
   for (const r of snap.roles.filter(r => r.managed && r.admin)) out.push(`Bot role "${r.name}" has Administrator (rule: no bot holds Administrator).`);
   return out;
 }
 
+const POST = ['ViewChannel', 'SendMessages'], BOT_POST = ['ViewChannel', 'SendMessages', 'EmbedLinks'];
 async function snapshot(client, cfg, posts) {
   const ids = { schedule: cfg.X3_SCHEDULE_CHANNEL || s.DEFAULTS.schedule, pt: cfg.X3_PT_CHANNEL || s.DEFAULTS.pt };
-  const snap = { guildId: null, roles: [], channels: {}, bots: {} };
+  const snap = { roles: [], channels: {} };
+  const author = list => list.find(x => x.authorId);
+  const bots = { schedule: author(posts.sessions) && { id: author(posts.sessions).authorId, name: 'Apollo' }, pt: author(posts.pt) && { id: author(posts.pt).authorId, name: 'Raid-Helper' } };
   for (const k of ['schedule', 'pt']) {
     try {
-      const ch = await client.channels.fetch(ids[k]);
-      snap.guildId = ch.guild.id;
-      snap.channels[k] = { overwrites: [...ch.permissionOverwrites.cache.values()].map(o => ({ id: o.id, allow: o.allow.toArray(), deny: o.deny.toArray() })) };
-      if (!snap.roles.length) snap.roles = [...(await ch.guild.roles.fetch()).values()].map(r => ({ id: r.id, name: r.name, managed: r.managed, admin: r.permissions.has('Administrator') }));
+      const ch = await client.channels.fetch(ids[k]), g = ch.guild;
+      if (!snap.roles.length) snap.roles = [...(await g.roles.fetch()).values()].map(r => ({ name: r.name, managed: r.managed, admin: r.permissions.has('Administrator') }));
+      const staff = g.roles.cache.find(r => /^staff$/i.test(r.name));
+      let bot = null;
+      if (bots[k]) { try { const m = await g.members.fetch(bots[k].id); bot = { name: bots[k].name, canPost: ch.permissionsFor(m).has(BOT_POST) }; } catch { bot = null; } }
+      snap.channels[k] = { everyoneCanPost: ch.permissionsFor(g.roles.everyone).has(POST), staffCanPost: staff ? ch.permissionsFor(staff).has(POST) : null, bot };
     } catch {}
   }
-  const author = list => list.find(x => x.authorId);
-  const a = author(posts.sessions), p = author(posts.pt);
-  if (a) snap.bots.schedule = { id: a.authorId, name: 'Apollo' };
-  if (p) snap.bots.pt = { id: p.authorId, name: 'Raid-Helper' };
   return snap;
 }
 
