@@ -161,4 +161,15 @@ async function nightly(client, cfg, now = Date.now()) {
   return `**X3: tomorrow (${dayName(tomorrow)}) is missing**\n${miss.map(m => `- ${m}`).join('\n')}\nApollo normally posts around 6:30 PM; PT posts are made by hand with Raid-Helper. \`x3 schedule\` shows what is up.`;
 }
 
-module.exports = { load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };
+// Owner diagnostic (Dec 8): show exactly what Raid-Helper's newest PT post looks like to Jarvis, so the PT reader can be
+// fixed against the real layout. Read-only; shows text only (no attachments), wrapped in a code block.
+async function rawPT(client, cfg = {}) {
+  const { msgs } = await readChannel(client, cfg.X3_PT_CHANNEL || DEFAULTS.pt, 30);
+  const m = msgs.map(plain).find(x => /raid.?helper/i.test(x.author) && x.embeds.length);
+  if (!m) return 'No Raid-Helper post found in the last 30 messages of #pt-schedule.';
+  const e = m.embeds[0];
+  const body = [`title: ${e.title}`, `description:\n${e.description}`, ...e.fields.map((f, i) => `field ${i + 1} name: ${f.name}\nvalue:\n${f.value}`), `footer: ${e.footer}`].join('\n---\n');
+  const parsed = parsePT(m, {});
+  return `Newest Raid-Helper PT post, as Jarvis reads it:\n\`\`\`\n${body.replace(/\`\`\`/g, "'''").slice(0, 1500)}\n\`\`\`\nParsed: ${parsed ? parsed.slots.map(s => `${s.time} [${s.who.join(' | ') || 'open'}]`).join(', ') : 'not recognised'}`;
+}
+module.exports = { rawPT, load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };
