@@ -425,7 +425,7 @@ function actionsFor(msg) {
 async function onText(msg, text) {
   // Dec 8: a misspelled read-only command ("capapbilities") runs as that command, and says so.
   const typo = require('./typos').correct(text);
-  if (typo) { await send(msg.channel, `-# Reading that as \`${typo}\`.`); text = typo; }
+  if (typo) { await send(msg.channel, `-# Reading that as \`${typo}\`.`); require('./spelling').record(text, typo, 'command'); text = typo; }
   if (/^imagine\b/i.test(text)) {
     if (msg.guild && msg.channelId!==channelId) return;
     const reply=t=>send(msg.channel,t);

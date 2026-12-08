@@ -1659,7 +1659,8 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
   return { ...main, revise: j.revise === true, corrects: j.corrects_previous === true,
     then: (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')).filter(x => x.intent !== 'chat'),
     orderMatters: j.order_matters === true,
-    clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '' };
+    clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '',
+    corrected: typeof j.corrected === 'string' ? j.corrected.trim().slice(0, 400) : '' };
 }
 
 // Returns true when the message was handled here (an agent task was started, approved, stopped or queued);
@@ -1796,6 +1797,11 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const prev = prior?.speaker === clarifyKey ? prior : null;
   if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
   else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev); } catch (e) { console.error('classify failed:', e.message); return false; } }
+  // Dec 8: show how a misspelled message was read, and keep the pair so the local model learns the owner's typing.
+  if (!known && c.corrected) {
+    const fixed = require('./spelling').check(t0, c.corrected);
+    if (fixed) { await reply(require('./spelling').line(fixed)); require('./spelling').record(t0, fixed); }
+  }
   // After the owner answered one question, only give up if the answer still left nothing to do; a clear route goes ahead
   // even when the model would like to ask again.
   if (c.clarify && !known && !(ctx.noClarify && (c.intent !== 'chat' || (c.then || []).length))) {

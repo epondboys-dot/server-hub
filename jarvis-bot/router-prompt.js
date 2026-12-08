@@ -48,8 +48,9 @@ function systemPrompt(actions = ACTIONS) {
     'then: further steps in the SAME message, in order, each {"intent","action","project","request","task"} (e.g. "check the desk, then plan what\'s next on retro" = action desk_report, then work retro). Empty list if one step.',
     'order_matters: true only if the owner made the order explicit ("then", "after that", "first ... then", "once that\'s done") or a later step depends on an earlier one; false for a plain list of separate things.',
     'urgent: true on a step the owner flags as most important / first / asap / urgent.',
+    'corrected: the owner\'s message exactly as written but with spelling, typos and grammar fixed (same words and meaning, no rewording, no added content); the same text if nothing needed fixing.',
     'clarify: ONLY if the message could reasonably mean clearly different things that lead to different actions (not just a missing project, which is asked separately), one short question to ask the owner; otherwise "".',
-    'Answer JSON only: {"intent":"action|work|look|task|undo|merge|discuss|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|bridges-test|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","urgent":false,"then":[],"order_matters":false,"clarify":""}',
+    'Answer JSON only: {"intent":"action|work|look|task|undo|merge|discuss|chat","action":"<name or none>","project":"trading|retro|crease|x3|sixes|bridges|bridges-test|hub|none","task":"T<n> or none","same_as":"T<n> or none","revise":false,"corrects_previous":false,"request":"...","urgent":false,"then":[],"order_matters":false,"clarify":"","corrected":"..."}',
   ].join('\n');
 }
 
@@ -63,7 +64,7 @@ function schema(actions = ACTIONS) {
   };
   return {type:'object', additionalProperties:false, required:['intent','action','project'], properties:{
     ...properties, revise:{type:'boolean'}, corrects_previous:{type:'boolean'}, order_matters:{type:'boolean'},
-    clarify:{type:'string'}, then:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,
+    clarify:{type:'string'}, corrected:{type:'string'}, then:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,
       required:['intent','action','project'],properties}},
   }};
 }

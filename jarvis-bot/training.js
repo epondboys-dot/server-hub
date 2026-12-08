@@ -18,6 +18,7 @@ const SYSTEM = {
   plan: "You are Jarvis's coding agent. Read the project and write a read-only plan for the owner's request.",
   look: "You are Jarvis's coding agent. Answer the owner's question about the project from its files.",
   do: "You are Jarvis's coding agent. Carry out the approved plan in the project, then summarise what changed and show the diff.",
+  spelling: "Fix the spelling, typos and grammar in the owner's message. Keep his words and meaning; change nothing else.",
   route: "You are Jarvis's router. Turn the owner's message into a JSON route: intent, action, project.",
 };
 
@@ -96,6 +97,9 @@ function collect() {
       assistant: JSON.stringify({ intent: p.route.intent || null, action: p.route.action || null, project: p.route.project || null }),
       meta: { verdict: p.source === 'correction' ? 'inferred correction' : 'owner taught', ...(p.source === 'voice' && {source:'voice'}), ...(p.training !== undefined && {training:p.training}), ...(p.profile && {profile:p.profile}) } });
   }
+  // Dec 8: spelling/grammar pairs (what the owner typed → what it meant), for learning how the owner types.
+  try { for (const s of require('./spelling').load()) fresh.push({ key: `spell:${String(s.typed).toLowerCase().trim()}`, kind: 'spelling', user: s.typed, assistant: s.corrected,
+    meta: { verdict: s.source === 'command' ? 'command typo' : 'inferred correction' } }); } catch {}
   const now = new Date().toISOString();
   for (const e of fresh) {
     if (!String(e.assistant || '').trim()) continue;
