@@ -1,6 +1,6 @@
 'use strict';
 // X3 schedule check (owner, Dec 7). Read-only: Jarvis reads Apollo's session posts in #schedule and Raid-Helper's PT
-// booking posts in #pt-schedule. He never posts, reacts or edits there (one RSVP system; athletes answer in one place).
+// booking posts in #pt-schedule, plus (Dec 8) the PT posts he makes himself with `pt posts` (x3-pt.js). He never posts, reacts or edits there (one RSVP system; athletes answer in one place).
 // `x3 schedule` shows today and tomorrow; every night at 20:00 he tells the owner if tomorrow's posts are missing:
 // Apollo sessions on weekdays only (they repeat on weekdays), the PT post every day.
 const TZ = 'America/New_York';
@@ -142,7 +142,10 @@ async function load(client, cfg = {}) {
     catch (e) { problems.push(`Can't read ${k === 'pt' ? '#pt-schedule' : '#schedule'} (${/Missing Access|Unknown Channel|Missing Permissions/i.test(e.message) ? 'give Jarvis\'s role View Channel and Read Message History there' : e.message.slice(0, 100)}).`); }
   }
   const known = guild ? await knownNames(guild, [...raw.schedule, ...raw.pt]) : {};
-  return { posts: collectPosts(raw.schedule.map(plain), raw.pt.map(plain), known), problems };
+  const posts = collectPosts(raw.schedule.map(plain), raw.pt.map(plain), known);
+  // Dec 8: PT posts Jarvis made himself (x3-pt.js) come from his booking store, names included.
+  try { posts.pt.push(...require('./x3-pt').posts()); } catch (e) { problems.push(`Couldn't read Jarvis's PT bookings (${e.message.slice(0, 80)}).`); }
+  return { posts, problems };
 }
 async function report(client, cfg, now = Date.now()) {
   const { posts, problems } = await load(client, cfg);

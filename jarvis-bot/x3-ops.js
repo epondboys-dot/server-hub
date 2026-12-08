@@ -21,7 +21,7 @@ function brief(posts, today, health = '') {
 function staffReminder(posts, tomorrow) {
   if (posts.pt.some(p => p.day === tomorrow)) return null;
   const name = new Date(tomorrow + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return `Reminder: tomorrow's PT booking post (${name}) isn't up yet. In <#1541625572998910042>, \`/create\` with Raid-Helper → template 24, the usual question line and slots, then check the "Selected:" time before Finish. (Routine pinned above.)`;
+  return `Reminder: tomorrow's PT booking post (${name}) isn't up yet. The owner can have Jarvis post it (\`pt post <day>\` in the X3 #jarvis channel), or in <#1541625572998910042> use \`/create\` with Raid-Helper → template 24 and check the "Selected:" time before Finish. (Routine pinned above.)`;
 }
 
 // Last 7 days ending `today` (inclusive of yesterday, not today: today's sessions haven't finished).
