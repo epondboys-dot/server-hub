@@ -12,7 +12,7 @@ const PRIVATE = /\b(injur(?:y|ies|ed)|diagnos\w*|surgery|surgical|medications?|m
 const SCHEDULE = /\b(schedule|sessions?|pt|physical therapy|slots?|book(?:ed|ing)?|rsvp|coming|attend\w*|today|tonight|tomorrow|this week|next week|week|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|who(?:'s| is)?|open|available|declined|late)\b/i;
 const ROUTINE = `Usual X3 routine (the posted schedule data below wins if it differs):
 - Weekday sessions are posted by the Apollo bot in #schedule the evening before (~6:30 PM): 10:30 Combine Interview Prep, 11:30 Fuel - Lunch, 12:30 Session 2 - Speed & Field. Athletes tap in, out, or "may be late". To move a session, staff hit Edit on its post.
-- PT: physical therapy staff post each day's booking in #pt-schedule with Raid-Helper (/create, template 24). Standard day 1:00-4:00 PM in 30-minute slots. Athletes tap ONE slot; the first name under a slot has it.
+- PT: each day's booking post goes up in #pt-schedule (the owner has Jarvis post it; Raid-Helper /create template 24 is the manual fallback). Standard day 1:00-4:00 PM in 30-minute slots. Athletes pick ONE slot; first pick has it, later picks join that slot's waitlist and move up on a cancel. The public post shows open/taken only; names are for staff.
 - #staff-chat is for all staff; #pt-team is PT only; #front-desk is reception only. Reception can post gym-wide updates in announcements.
 - Nothing medical or personal ever goes in Discord.
 - Channel, role and permission changes go through the owner.`;

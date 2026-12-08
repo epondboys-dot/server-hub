@@ -297,6 +297,13 @@ client.once(Events.ClientReady, async c => {
   }
 });
 
+// Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
+client.on(Events.InteractionCreate, async i => {
+  if (!i.isStringSelectMenu || !i.isStringSelectMenu() || i.customId !== require('./x3-pt').SELECT_ID) return;
+  try { await require('./x3-pt').onSelect(i); }
+  catch (e) { console.error('pt booking:', e.message); try { await i.reply({ content: 'Booking didn\'t go through. Try again in a moment.', flags: 64 }); } catch {} }
+});
+
 client.on(Events.MessageCreate, async msg => {
   const isDM = !msg.guild;
   const meta = {channel:msg.channelId,author:msg.author.id,owner:owners.includes(msg.author.id),bot:msg.author.bot,
@@ -343,6 +350,22 @@ client.on(Events.MessageCreate, async msg => {
     if (x3k) {
       const kind = /^brief/i.test(x3k[1]) ? 'brief' : /^week/i.test(x3k[1]) ? 'week' : 'permissions';
       try { await msg.channel.sendTyping(); return reply(await x3Job(kind)); } catch (e) { return reply(`X3 ${kind} failed: ${String(e.message).slice(0, 150)}`); }
+    }
+    // Dec 8 (owner): Jarvis's own PT booking posts. "pt posts thu-fri" -> preview -> "confirm". A bare confirm/cancel
+    // goes to whichever preview (PT or admin) was shown most recently.
+    if (policy.profile === 'x3-owner' && meta.owner) {
+      const ptp = require('./x3-pt'), adm0 = require('./x3-admin-run');
+      const bare = /^(confirm|cancel)[.!]*$/i.test(text);
+      if (/^pt\s+posts?\b/i.test(text) || (bare && ptp.pendingAt() && ptp.pendingAt() > (adm0._pending()?.at || 0))) {
+        try {
+          const sc = require('./x3-schedule'), ptId = cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt;
+          const existing = async () => new Set((await sc.load(client, cfg)).posts.pt.map(p => p.day));
+          let canPost = null;
+          try { const ch = await client.channels.fetch(ptId); canPost = ch.permissionsFor(client.user)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks']) ?? null; } catch {}
+          const r = await withTyping(msg.channel, () => ptp.command(text, { client, ptChannelId: ptId, by: msg.author.id, existing, canPost }));
+          if (r) return reply(r);
+        } catch (e) { return reply('PT posts failed: ' + String(e.message).slice(0, 150)); }
+      }
     }
     // Dec 8 (owner): X3 server admin. "admin <request>" -> preview -> "confirm". Owner only, this channel only.
     if (policy.profile === 'x3-owner' && meta.owner) {
