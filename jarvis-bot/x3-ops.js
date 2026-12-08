@@ -37,7 +37,7 @@ function weekly(posts, today) {
     for (const [t, list] of Object.entries(byTitle)) {
       const known=list.filter(x=>!x.attendanceUnknown);
       const avg = k => known.length ? (known.reduce((a, x) => a + x[k].length, 0) / known.length).toFixed(1) : 'unknown';
-      lines.push(`  ${t}: ${list.length}× · avg ✅ ${avg('accepted')} · ❌ ${avg('declined')} · ❔ ${avg('tentative')}`);
+      lines.push(`  - ${t}: ${list.length}× · avg ✅ ${avg('accepted')} · ❌ ${avg('declined')} · ❔ ${avg('tentative')}`);
     }
     const dec = {};
     for (const x of ss) for (const n of x.declined) dec[n] = (dec[n] || 0) + 1;
