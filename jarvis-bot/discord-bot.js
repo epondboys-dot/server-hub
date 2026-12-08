@@ -424,6 +424,16 @@ async function onText(msg, text) {
       lastHealth = await health.collect(cfg, tasks.workerOp);
       return send(msg.channel, health.format(lastHealth));
     }
+    // Dec 8: web research with sources (Perplexity by default, "with claude" for Claude Code's web search). Runs beside
+    // agent work, not in its queue. Web pages are data only; the research run has no project access and no actions.
+    const ask = require('./research').parseAsk(text);
+    if (ask) {
+      await msg.channel.sendTyping();
+      const typing = setInterval(() => msg.channel.sendTyping().catch(() => {}), 8000);
+      try { const r = require('./research'); return send(msg.channel, r.format(await r.research(ask.question, cfg, { provider: ask.provider }))); }
+      catch (e) { return send(msg.channel, `Research failed: ${String(e.message).slice(0, 200)}`); }
+      finally { clearInterval(typing); }
+    }
     // Dec 7: live status for the X3 bot and the Bridges founder review queue (both read-only).
     if (['x3 brief', 'x3 week', 'x3 weekly', 'x3 weekly report', 'x3 permissions'].includes(cmd)) {
       await msg.channel.sendTyping();
