@@ -1,59 +1,99 @@
-# Jarvis model plan (Dec 9, 2026)
+# Jarvis model plan (updated Dec 9, 2026)
 
 Owner goal: use the local models correctly now, and keep moving to better models as they come out.
-Jarvis (Mac mini M5 Pro, 48 GB) can give the GPU roughly three quarters of its memory, about 36 GB, unless the
-limit is raised. Every number below should be re-checked with `recovery check`, `health` and `bakeoff` on Jarvis.
+Jarvis (Mac mini M5 Pro, 48 GB) gives the GPU about three quarters of its memory, roughly 36 GB. That limit
+(`iogpu.wired_limit_mb`) has not been raised and doesn't need to be. Re-check every number here with `health` and
+`bakeoff` on Jarvis.
 
-## Today's roles (from `recovery check`, Dec 9)
+## Today's roles (owner switched to Qwen 4 on Dec 9)
 
-| Role | Model | Size loaded | Notes |
+| Role | Setting | Model | Notes |
 |---|---|---|---|
-| Main brain (answers, local agent), reviewer | qwen3.6:35b (35B MoE, ~3B active) | ~23 GB | Still the usual pick for 32-48 GB Macs. Keep. |
-| Fast helper (routing, quick chat) | qwen3:30b | ~19 GB | Router practice 3/4 (Dec 9 bake-off). |
-| Eyes (photos) | qwen3-vl:8b | ~6 GB | Loads when needed. |
-| Memory search | nomic-embed-text | 0.3 GB | Loads when needed. |
-| No job | qwen3.5:4b | 4 GB | Lost the Dec 9 bake-off 1/4 vs 3/4, slower. **Remove.** |
+| Main brain (answers, local agent), reviewer | `OLLAMA_AGENT_MODEL` | qwen4:35b-a3b | Reviewer falls back to the brain. |
+| Eyes (photos) | `OLLAMA_VISION_MODEL` | qwen4:35b-a3b | Qwen 4 reads images natively, so no second model. |
+| Fast helper (routing, quick chat), memory answers, X3 admin planning | `OLLAMA_MODEL` | qwen4:35b-a3b (trial) | Owner trial with 4 of 20 held-out examples. Undo: `OLLAMA_MODEL=qwen3:30b`, then `reload`. |
+| Memory search | `KB_EMBED_MODEL` | nomic-embed-text | 0.3 GB, loads when needed. |
 
-## The real problem: the two big models don't fit together
+One model does every job, so Jarvis keeps a single ~26 GB model loaded instead of swapping two.
 
-Main brain (~23 GB) + fast helper (~19 GB) = ~42 GB, more than the ~36 GB the GPU gets. The Dec 9 bake-off showed the
-main brain resident in 0 of 8 snapshots while the helper ran: Jarvis swaps them. Each swap costs load time on the
-first reply after switching between quick chat and real work.
+Kept installed for a week as a fallback, then remove (`ollama rm ...`): qwen3.6:35b (old brain), qwen3:30b (old
+helper), qwen3-vl:8b (old eyes). qwen3.5:4b has no job and can go now.
 
-Two ways to fix it (test both, pick by numbers):
+## Dec 9 measurements
 
-1. **Smaller fast helper that fits next to the main brain.** A dense 8B or 14B model (~5-9 GB) plus the main brain
-   (~23 GB) stays under ~36 GB, so both stay loaded. Candidates: `qwen3:8b`, `qwen3:14b` (both good at structured
-   JSON / tool calls; the router uses a JSON schema).
-2. **No separate helper: the main brain also routes.** qwen3.6:35b is a mixture-of-experts model (only ~3B active), so
-   it is fast. One model resident, no swaps. Test with `bakeoff fast qwen3.6:35b`.
+**Loading.** `ollama ps`: qwen4:35b-a3b at 24 GB, 100% GPU, runner `mlx`. `/api/show` reports
+family `qwen4_moe`, quantization `nvfp4`, 56.8B parameters. The download is 35 GB, but much less than that is
+loaded. The earlier plan said Qwen 4 would need ~37 GB and have to run alone; that was the download size.
 
-Do not raise the GPU memory limit (`iogpu.wired_limit_mb`) to squeeze both big models in without a test: macOS,
-backups, Discord and the agents need the rest.
+**Router (`bakeoff fast`, 4 held-out owner examples):**
+
+| Model | Pass | tok/s | First token (mean) | Peak VRAM |
+|---|---:|---:|---:|---:|
+| qwen3:30b (old helper) | 3/4 | 88.9 | 1253 ms | 19.4 GB |
+| qwen4:35b-a3b | 4/4 | 71.3 | 3735 ms (includes a cold load) | 26.4 GB |
+
+qwen3:30b missed "how's the battery" (project `hub` expected, `null` returned). The main brain was loaded in 0 of 9
+snapshots while qwen3:30b ran: the two old models never fit together, which is why Jarvis kept swapping.
+
+**Brain (`bakeoff agent qwen3.6:35b`, same 7 tests: 4 judged plans + 3 research checks):**
+
+| Model | Pass | tok/s | First token (mean) | Peak VRAM |
+|---|---:|---:|---:|---:|
+| qwen4:35b-a3b | 3/7 | 69.6 | 2320 ms | 26.5 GB |
+| qwen3.6:35b (old brain) | 3/7 | 110.0 | 1691 ms | 26.3 GB |
+
+A tie on quality; the old brain writes faster. Qwen 4 stays because it does every job alone (photos and routing
+included), won the router test, and is the newest line. These tests are small: treat them as screening, not proof.
+
+**Eyes.** One photo answered locally by Qwen 4. Keep checking accuracy on real photos.
+
+## Next tests
+
+1. **Light thinking.** Every bake-off above runs with thinking off. Qwen 4 accepts thinking levels per request
+   (off, low, medium, high), and one public test found it more accurate at `low` than off on code. Test
+   `low` for the local agent and compare scores and speed before turning it on.
+2. **More router examples.** Keep correcting Jarvis ("no, I meant ...") until `training` shows 20+ held-out
+   examples, then re-run `bakeoff fast` to confirm or end the helper trial.
+3. **Qwen 4 Flash** (~30B total, ~3B active, weights promised by Dec 20). Candidate for a faster helper or
+   brain once it's on Ollama.
+4. Re-run the bake-offs monthly and after any model change.
 
 ## How a model earns a job (unchanged rules)
 
-- Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model on
-  the same run, and the owner approves. Today there are 4 of 20. Every "no, I meant ..." correction adds one.
+- Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model
+  on the same run, and the owner approves. The Dec 9 helper switch is an owner-approved trial ahead of that bar.
 - Main brain: `bakeoff agent <model>` against paid-agent plans, judged per project; owner approves.
-- A bake-off only measures. It never changes `OLLAMA_MODEL` / `OLLAMA_FAST_MODEL`.
+- A bake-off only measures. It never changes a setting.
 
-## Next models to watch
+## Updating Ollama (the service doesn't update itself)
 
-- **Qwen4-35B-A3B** (open weights since Dec 3, 2026, Apache 2.0, natively multimodal, 1M context). Ollama's 4-bit build
-  is ~37 GB, so on Jarvis it would have to run alone (no helper, no vision model loaded) and is a trial, not a drop-in.
-  If it beats qwen3.6:35b in `bakeoff agent` it could replace both the main brain and the eyes. Wait for a smaller
-  quantization or test it only when Jarvis is idle.
-- **Qwen 4 Flash** (~30B total, ~3B active): weights promised by Dec 20, 2026. Candidate for the fast helper or main
-  brain once it's on Ollama.
-- Re-run the router bake-off monthly and after any model change (already the rule in jarvis-bot/README.md).
+Ollama runs as the `com.pondboys.ollama` service (see `jarvis-ollama/install.sh`), not the Ollama app, so it never
+auto-updates. New models often need a new Ollama (Qwen 4 needs 0.40.21+). What worked on Dec 9, from the admin
+account on Jarvis, while Jarvis is idle:
 
-## Owner steps, in order
+```
+cd /tmp && rm -rf ollama-new && mkdir ollama-new && cd ollama-new && curl -fL -o o.zip https://github.com/ollama/ollama/releases/latest/download/Ollama-darwin.zip && ditto -x -k o.zip . && spctl -a -vv Ollama.app
+```
 
-1. `ollama rm qwen3.5:4b` on Jarvis (frees 4 GB).
-2. Keep correcting Jarvis when he misreads you until `training` shows 20+ held-out examples.
-3. When idle: `ollama pull qwen3:8b`, `ollama pull qwen3:14b`, then `bakeoff fast qwen3:8b`, `bakeoff fast qwen3:14b`,
-   `bakeoff fast qwen3.6:35b`. Compare against qwen3:30b on the same run; look at pass rate, first-token time and
-   whether the main brain stays resident.
-4. Switch `OLLAMA_FAST_MODEL` only when a candidate wins on 20+ examples; remove the losers.
-5. Qwen 4: trial `qwen4:35b-a3b` with `bakeoff agent` on an idle evening; decide after the scores.
+Continue only if it says `accepted`, `Notarized Developer ID` and
+`Developer ID Application: Infra Technologies, Inc (3MU9H2V9Y9)` (Ollama's company and Apple team ID). Then:
+
+```
+sudo launchctl bootout system/com.pondboys.ollama; sudo rm -rf /Applications/Ollama.app && sudo ditto /tmp/ollama-new/Ollama.app /Applications/Ollama.app
+sudo launchctl enable system/com.pondboys.ollama; sudo launchctl bootstrap system /Library/LaunchDaemons/com.pondboys.ollama.plist 2>/dev/null || sudo launchctl kickstart -k system/com.pondboys.ollama; sleep 8; ollama -v
+```
+
+(Starting the service right after stopping it can fail with `Bootstrap failed: 5: Input/output error`; the
+kickstart fallback handles it.)
+
+## Switching models (settings file)
+
+Model names aren't secrets, so it's safe to print only the model lines:
+
+```
+sudo grep -E '^OLLAMA_[A-Z_]*MODEL=' /Users/jarvis/.jarvis-bot.env
+```
+
+Edit as the `jarvis` user so the file keeps its owner and private permissions, keep a backup, then send `reload`
+in Jarvis HQ. The Dec 9 backup is `/Users/jarvis/.jarvis-bot.env.before-qwen4`; restore it with
+`sudo -u jarvis cp -p /Users/jarvis/.jarvis-bot.env.before-qwen4 /Users/jarvis/.jarvis-bot.env`, then `reload`.
