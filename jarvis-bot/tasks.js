@@ -159,8 +159,13 @@ const restartRequests = new Map(); // owner + channel, kept separate from build/
 const restartDialogue = require('./restart-dialogue');
 const restartKey = (author, ctx) => JSON.stringify([ctx.userId || author, ctx.channel || 'dm']);
 async function declineRestart(text, author, reply, ctx = {}) {
-  const key = restartKey(author, ctx), pending = restartRequests.get(key);
-  if (!restartDialogue.refusal(text, ctx.history, pending && Date.now() - pending.at < 5 * 60000)) return false;
+  const key = restartKey(author, ctx);
+  let pending = restartRequests.get(key);
+  if (pending?.sent && Date.now() - pending.sentAt >= 5 * 60000) {
+    restartRequests.delete(key);
+    pending = null;
+  }
+  if (!restartDialogue.refusal(text, ctx.history, pending && (pending.queued || Date.now() - pending.at < 5 * 60000))) return false;
   if (pending?.sent) {
     await reply('I already sent the confirmed restart to Windows. I cannot claim it was cancelled; this worker has no remote abort command.');
     return true;
