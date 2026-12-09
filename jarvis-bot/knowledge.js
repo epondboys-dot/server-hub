@@ -17,9 +17,9 @@ const PROJECTS = process.env.KB_PROJECTS || path.join(HOME, 'projects');
 const KB_DIR = process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge');
 const TASKS_FILE = path.join(HOME, 'hub', 'tasks', 'tasks.json');
 const BRIEFINGS = path.join(HOME, 'hub', 'briefings');
-const OLLAMA = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
+let OLLAMA = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
 const EMBED_MODEL = process.env.KB_EMBED_MODEL || 'nomic-embed-text';
-const CHAT_MODEL = process.env.OLLAMA_MODEL || 'qwen3:30b';
+let CHAT_MODEL = process.env.OLLAMA_AGENT_MODEL || process.env.OLLAMA_MODEL || 'qwen3:30b';
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', 'dist', 'build', '__pycache__', '.next', 'coverage', 'vendor', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'qa', 'runtime', '.pytest_cache', '.mypy_cache']);
 const TEXT_EXT = new Set(['.md', '.txt']);
 const KEY_FILES = /^(AGENTS|CLAUDE|README|HANDOFF|BUILD_PLAN|PROJECT_BRIEF|CODEX_NEXT|OWNER_DECISIONS)\b/i;
@@ -47,7 +47,7 @@ function db() {
 }
 
 async function ollama(route, body, timeoutMs = 600000) {
-  const res = await fetch(OLLAMA + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetch(OLLAMA + route, { method: 'POST', redirect:'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`Ollama ${route} answered HTTP ${res.status}`);
   return res.json();
 }
@@ -64,9 +64,10 @@ async function embed(texts) {
   }
   return out;
 }
-async function generate(prompt, numCtx = 16384) {
+async function generate(prompt, numCtx = 16384, fromAsk = false) {
   const j = await ollama('/api/chat', { model: CHAT_MODEL, stream: false, think: false, options: { num_ctx: numCtx, temperature: 0.2 },
     messages: [{ role: 'system', content: 'You write short, accurate notes for a private engineering knowledge base. Use only the material given. Say "not in the material" rather than guess. Never include secrets.' }, { role: 'user', content: prompt }] });
+  if (fromAsk && j.message?.content) observedModel = j.model || null;
   let a = String(j.message?.content || ''); const c = a.lastIndexOf('</think>'); if (c !== -1) a = a.slice(c + 8);
   return a.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
 }
@@ -352,9 +353,20 @@ async function answer(question) {
   const hits = await search(question, 8);
   if (!hits.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
   const ctx = hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n');
-  const a = await generate(`Answer the question from these passages of our own project knowledge base. Cite passages like [2]. If they don't answer it, say so in one line.\n\nQuestion: ${question}\n\n${ctx}`, 16384);
+  const a = await generate(`Answer the question from these passages of our own project knowledge base. Cite passages like [2]. If they don't answer it, say so in one line.\n\nQuestion: ${question}\n\n${ctx}`, 16384, true);
   const sources = [...new Set(hits.slice(0, 5).map(h => `${h.project} · ${h.source}`))].map(s => `- ${s}`).join('\n');
   return `${a}\n\n_Sources:_\n${sources}`;
+}
+let observedModel = null;
+function configure(cfg) {
+  const url = cfg.OLLAMA_URL || OLLAMA;
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) throw Error('Knowledge requires local Ollama');
+  OLLAMA = url;
+  CHAT_MODEL = cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || CHAT_MODEL;
+  observedModel = null;
+}
+function modelStatus() {
+  return 'Knowledge generation: '+CHAT_MODEL+' · last ask reply this session: '+(observedModel || 'unobserved');
 }
 function stats() {
   const d = db(); const n = d.prepare('SELECT project, COUNT(*) n FROM chunks GROUP BY project ORDER BY n DESC').all();
@@ -378,7 +390,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
+module.exports = { configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

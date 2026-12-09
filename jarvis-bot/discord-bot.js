@@ -48,6 +48,7 @@ const cfg = {
   ...loadEnv(ENV_FILE),
 };
 
+knowledge.configure(cfg);
 try { require('./training').configure(cfg); } catch {} // separate Bridges / X3 learning spaces (BRIDGES_LEARNING, X3_LEARNING)
 const token = cfg.DISCORD_BOT_TOKEN || '';
 const owners = (cfg.OWNER_DISCORD_ID || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -354,6 +355,9 @@ client.on(Events.MessageCreate, async msg => {
       try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
       catch (e) { return reply('Schedule check failed: ' + String(e.message).slice(0, 150)); }
     }
+    if (policy.profile === 'x3-owner' && meta.owner && /^x3 acceptance[.!?]*$/i.test(text)) {
+      return withTyping(msg.channel, async () => reply(await require('./x3-acceptance').run(client,cfg,msg.guildId)));
+    }
     const x3k = policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?(brief|week|weekly(?: report)?|permissions|permission check)[.!?]*$/i.exec(text);
     if (x3k) {
       const kind = /^brief/i.test(x3k[1]) ? 'brief' : /^week/i.test(x3k[1]) ? 'week' : 'permissions';
@@ -563,9 +567,20 @@ async function onText(msg, text) {
       return send(msg.channel, cmd === 'learning' ? require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()) : require('./capabilities').status());
     }
     if (/^reviewer(?:\s|$)/.test(cmd)) return await reviewer.command(text.slice(8), message => send(msg.channel, message), os.homedir(), cfg);
+    const verify = /^verify phrase ([0-9a-f]{12})$/.exec(cmd);
+    if (verify) {
+      if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId !== channelId)) return;
+      const list = tasks.loadPhrases();
+      const p = list.find(item=>item.source==='correction' && tasks.phraseId(item)===verify[1]);
+      if (!p) return send(msg.channel,'That correction changed or was already verified. Send phrases for the current list.');
+      p.source='verified';
+      tasks.savePhrases(list);
+      require('./training').collect();
+      return send(msg.channel,'Recorded your verification for that route.');
+    }
     if (cmd === 'phrases') {
       const list = tasks.loadPhrases();
-      return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');
+      return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}${p.source==='correction' ? ' (verify phrase '+tasks.phraseId(p)+')' : ''}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');
     }
     const forget = /^forget phrase (\d+)$/.exec(cmd);
     if (forget) {

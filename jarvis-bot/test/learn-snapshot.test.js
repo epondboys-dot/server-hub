@@ -34,6 +34,16 @@ test('failed refresh keeps the published index and releases the cross-process le
     return { ok: true, json: async () => ({ embeddings: input.map(() => [0, 1]) }) };
   });
   await learn();
+  kb.configure({OLLAMA_AGENT_MODEL:'test-agent:1',OLLAMA_MODEL:'old:1'});
+  t.mock.method(global,'fetch',async (url,opts)=>{
+    const body=JSON.parse(opts.body);
+    if (url.endsWith('/api/embed')) return {ok:true,json:async()=>({embeddings:body.input.map(()=>[0,1])})};
+    assert.equal(body.model,'test-agent:1');
+    return {ok:true,json:async()=>({model:'observed-agent:1',message:{content:'fixture answer'}})};
+  });
+  await kb.answer('fixture');
+  assert.match(kb.modelStatus(),/last ask reply this session: observed-agent:1/);
+  global.fetch.mock.restore();
   const previous = kb.stats();
   put(Array.from({ length: 70 }, (_, i) => task(i + 1)));
   interrupt = true;

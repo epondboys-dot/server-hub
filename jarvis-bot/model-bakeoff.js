@@ -63,7 +63,7 @@ function heldOut(e) {
   return createHash('sha256').update(group.trim().toLowerCase().replace(/\s+/g,' ')).digest().readUInt32BE() % 5 === 0;
 }
 
-function casesFor(role, file = path.join(DIR, 'examples.jsonl')) {
+function examples(file = path.join(DIR, 'examples.jsonl')) {
   if (!fs.existsSync(file)) return [];
   const rows = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
   // The legacy plan template lists every project on its WRONG PROJECT instruction line.
@@ -72,9 +72,33 @@ function casesFor(role, file = path.join(DIR, 'examples.jsonl')) {
     if (e?.meta?.kind === 'plan' && typeof e.messages?.[1]?.content === 'string')
       e.messages[1].content = e.messages[1].content.replace(/^If what the owner asks for clearly lives in a different project than this one \([^\n]*\), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else\.$/gm,'');
   }
-  return rows.filter(e => eligible(e) && heldOut(e) && (role === 'fast'
-    ? e.meta.kind === 'route' && e.meta.verdict === 'owner taught'
-    : (e.meta.kind === 'plan' && ['claude','codex'].includes(e.meta.agent) && ['approved','rejected'].includes(e.meta.verdict)) ||
+  return rows.filter(eligible);
+}
+function verifiedRoutes(rows) {
+  const groups = new Map();
+  const fields = router.schema().properties;
+  for (const e of rows) {
+    if (e.meta.kind!=='route' || e.meta.verdict!=='owner taught') continue;
+    const phrase=e.messages[1].content.trim().toLowerCase().replace(/\s+/g,' ');
+    if (!phrase || e.meta.key.trim().toLowerCase().replace(/\s+/g,' ')!=='phrase:'+phrase) continue;
+    let route;
+    try { route=routeResult(e.messages[2].content); } catch { continue; }
+    if (!fields.intent.enum.includes(route.intent) || !fields.project.enum.includes(route.project) || (route.intent !== 'action' && route.action !== null) || (route.intent==='action' && !Object.hasOwn(router.ACTIONS,route.action))) continue;
+    const old=groups.get(phrase);
+    if (!old) groups.set(phrase,{e,route,conflict:false});
+    else if (!isDeepStrictEqual(route,old.route)) old.conflict=true;
+  }
+  return [...groups.values()].filter(g=>!g.conflict).map(g=>g.e);
+}
+function readiness(file) {
+  const routes=verifiedRoutes(examples(file));
+  const held=routes.filter(heldOut).length, training=routes.length-held;
+  return 'Verified router phrases: '+held+'/20 held out for evaluation, '+training+'/300 outside the holdout for training. Missing '+Math.max(0,20-held)+' evaluation and '+Math.max(0,300-training)+' training phrases. Fine-tuning requires owner approval.';
+}
+function casesFor(role,file) {
+  const rows=examples(file);
+  if (role==='fast') return verifiedRoutes(rows).filter(heldOut);
+  return rows.filter(e => heldOut(e) && ((e.meta.kind === 'plan' && ['claude','codex'].includes(e.meta.agent) && ['approved','rejected'].includes(e.meta.verdict)) ||
       (e.meta.kind === 'look' && ['accepted','approved'].includes(e.meta.verdict) && citations(e.messages[2].content).length)));
 }
 
@@ -86,7 +110,7 @@ async function generate(cfg, model, e) {
   const started = performance.now();
   const res = await request(cfg, 'chat', { model, messages: e.meta.kind === 'route'
       ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: none\nNew message: ' + e.messages[1].content}]
-      : e.messages.slice(0,2), stream: true, think: false,
+      : e.messages.slice(0,2), stream: true, think: cfg.benchmarkThinking || false,
     ...(e.meta.kind === 'route' && { format: router.schema() }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
   let pending = '', answer = '', first, end;
   function line(s) {
@@ -114,7 +138,7 @@ async function inventory(cfg) {
     const jobs = assigned.filter(([,name]) => name && tag(name) === tag(m.name)).map(([role]) => role);
     const used = uses.get(tag(m.name)) || 'unknown';
     return m.name + ' · ' + gb(m.size) + ' · ' + (jobs.join(', ') || 'unassigned') + ' · last observed ' + used;
-  }).join('\n');
+  }).join('\n')+'\n'+require('./knowledge').modelStatus();
 }
 
 function lastUses() {
@@ -228,19 +252,40 @@ async function memoryCheck(cfg,explicit,{dir=hub()}={}) {
   return report;
 }
 
+async function residencyBefore(cfg,name) {
+  try {
+    const ps = await (await request(cfg,'ps')).json();
+    return ps.models.some(m=>tag(m.name)===name) ? 'resident' : 'cold';
+  } catch { return 'unknown'; }
+}
+
 async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
+  const thinking = role === 'thinking';
+  const fresh = thinking && explicit[0] === 'fresh';
+  if (thinking && explicit.length && !(fresh && explicit.length === 1)) return 'Use bakeoff thinking or bakeoff thinking fresh.';
+  if (thinking) role = 'agent';
   if (!['fast','agent'].includes(role)) return 'Use bakeoff fast or bakeoff agent, optionally followed by installed model names.';
   const incumbent = roles(cfg)[role];
   const configured = (cfg['BAKEOFF_' + role.toUpperCase() + '_MODELS'] || '').split(',').map(s=>s.trim()).filter(Boolean);
-  const candidates = [...new Set([incumbent,...(explicit.length ? explicit : configured)].map(tag))];
+  const candidates = thinking ? [tag(incumbent)] : [...new Set([incumbent,...(explicit.length ? explicit : configured)].map(tag))];
   if (candidates.some(n=>!/^[a-z0-9][\w./:-]*$/i.test(n) || /cloud/i.test(n))) return 'Choose installed local model tags.';
   const tags = (await (await request(cfg,'tags')).json()).models;
   if (!candidates.every(n=>tags.some(m=>tag(m.name)===n))) return 'A requested candidate is missing. Run models to see installed tags.';
-  const cases = casesFor(role,file);
+  let cases = casesFor(role,file);
+  const ledger = path.join(dir,'thinking-seen.json');
+  const caseId = e => createHash('sha256').update(String(e.meta.task || e.meta.key)).digest('hex');
+  const caseLabel = e => /^T\d+$/.test(e.meta.task || '') ? e.meta.task : caseId(e).slice(0,10);
+  const seen = new Set(thinking && fs.existsSync(ledger) ? JSON.parse(fs.readFileSync(ledger,'utf8')) : []);
+  if (fresh && !seen.size) return 'Run bakeoff thinking on held-out owner examples first.';
+  if (fresh) cases = cases.filter(e => !seen.has(caseId(e)));
+  if (fresh && !cases.length) return 'No new held-out owner cases since the previous thinking comparison.';
+  const profiles = Array.from({length:2}, () => 'profile-'+randomUUID().slice(0,8));
   if (!cases.length && role === 'fast') return 'No held-out owner-taught routes yet. Collect examples with training.';
   const results = [];
-  for (const name of candidates) {
-    const row = { name, passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, totalPeak:null, samples:0, together:0, failures:[] };
+  const trials = thinking ? [false,'low'].map(mode=>({name:candidates[0], mode})) : candidates.map(name=>({name,mode:false}));
+  for (const {name,mode} of trials) {
+    const trialCfg = {...cfg, benchmarkThinking:mode};
+    const row = { name:thinking ? name+' ('+(mode || 'off')+')' : name, details:[], passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, totalPeak:null, samples:0, together:0, failures:[] };
     const model = await localTag(cfg,name);
     async function sample() {
       try {
@@ -261,10 +306,25 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
     let pending;
     const timer = setInterval(()=>{ pending ??= sample().finally(()=>{pending=null;}); },1000);
     try {
+      if (thinking) {
+        const before = await residencyBefore(cfg,name);
+        try {
+          const start = performance.now();
+          const probe = await generate(trialCfg,model,{meta:{kind:'probe'},messages:[{role:'user',content:'Reply OK.'}]});
+          row.details.push('startup probe '+before+', first '+Math.round(probe.first)+' ms, complete '+Math.round(performance.now()-start)+' ms');
+        } catch {
+          cfg.benchmarkSignal.throwIfAborted();
+          row.errors++;
+          row.details.push('Startup probe failed. Check whether this model accepts this thinking mode.');
+        }
+      }
       for (const e of cases) {
         cfg.benchmarkSignal.throwIfAborted();
         try {
-          const gen = await generate(cfg,model,e);
+          const residency = thinking ? await residencyBefore(cfg,name) : null;
+          const started = performance.now();
+          const gen = await generate(trialCfg,model,e);
+          const elapsed = Math.round(performance.now()-started);
           row.first.push(gen.first); row.tokens += gen.tokens; row.ns += gen.ns;
           await sample();
           const reference = e.messages[2].content;
@@ -278,18 +338,22 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           else if (e.meta.kind === 'look') pass = isDeepStrictEqual(citations(gen.answer),citations(reference));
           else pass = await judge(e,gen.answer);
           if (pass) row.passed++;
+          if (role==='agent') row.details.push(e.meta.kind+' '+caseLabel(e)+' '+(pass?'pass':'miss')+
+            (thinking ? ' ('+residency+', first '+Math.round(gen.first)+' ms, complete '+elapsed+' ms)' : ''));
         } catch {
           row.errors++;
+          if (role==='agent') row.details.push(e.meta.kind+' '+caseLabel(e)+' generation/scoring error');
           if (e.meta.kind === 'route') row.failures.push({phrase:e.messages[1].content,expected:e.messages[2].content,error:'Generation or scoring failed'});
         }
       }
       if (role === 'agent') {
         row.total += 3;
         try {
-          const check = await research.run({...cfg,OLLAMA_AGENT_MODEL:model},async()=>{});
+          const check = await research.run({...trialCfg,OLLAMA_AGENT_MODEL:model},async()=>{},profiles);
           row.passed += check.results.filter(r=>r.passed).length;
+          row.details.push(...check.results.map(r=>r.label+' - '+r.detail));
           row.researchPassed = check.results.every(r=>r.passed);
-        } catch { row.errors++; }
+        } catch { row.errors++; row.details.push('Research practice incomplete'); }
       }
       cfg.benchmarkSignal.throwIfAborted();
       await sample();
@@ -301,11 +365,12 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   const leaders = results.filter(r=>r.passed===best && !r.errors && (role!=='agent' || r.researchPassed));
   const enoughEvidence = role !== 'fast' || (cases.length >= MIN_FAST_CASES && best / cases.length >= MIN_FAST_ACCURACY);
   const pick = enoughEvidence && results.length>1 && leaders.length===1 && best>0 && cases.length && !results.some(r=>r.errors) ? leaders[0].name : null;
-  const report = ['Bake-off ' + role + ' · ' + cases.length + ' owner examples',
+  const report = ['Bake-off ' + (thinking?'thinking '+(fresh?'fresh':'baseline'):role) + ' · ' + cases.length + ' owner examples',
     '| Model | Pass | Errors | tok/s | First token ms (mean) | Peak sampled model VRAM |','|---|---:|---:|---:|---:|---:|',
     ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
       r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
     pick?'Recommendation: '+pick:'No decisive recommendation.',
+    ...results.flatMap(r=>r.details.map(d=>r.name+' '+d)),
     ...(role === 'fast' && cases.length < MIN_FAST_CASES
       ? ['Preliminary: ' + cases.length + '/' + MIN_FAST_CASES + ' held-out examples. No model recommendation from this small sample.'] : []),
     ...(role === 'fast' && cases.length >= MIN_FAST_CASES && best / cases.length < MIN_FAST_ACCURACY
@@ -319,8 +384,13 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
       'Routing failures (expected versus actual):',
       ...results.flatMap(r => r.failures.map(f => r.name + ': ' + diagnostic(f)))] : [])].join('\n');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  const dest=path.join(dir,new Date().toISOString().slice(0,10)+'-'+role+'.md');
+  const dest=path.join(dir,new Date().toISOString().slice(0,10)+'-'+(thinking?'thinking':role)+'.md');
   fs.appendFileSync(dest,report+'\n\n',{mode:0o600});
+  if (thinking && results.every(r=>!r.errors)) {
+    for (const e of cases) seen.add(caseId(e));
+    fs.writeFileSync(ledger+'.tmp',JSON.stringify([...seen]),{mode:0o600});
+    fs.renameSync(ledger+'.tmp',ledger);
+  }
   if (role === 'agent' && candidates.length > 1 && results.every(r=>!r.errors) && cfg.BAKEOFF_BACKGROUND !== 'off') {
     try { fs.writeFileSync(path.join(dir,'practice-start'),new Date().toISOString(),{flag:'wx',mode:0o600}); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
@@ -382,7 +452,7 @@ async function practice(cfg,tasks,judge,dir=hub()) {
   }
 }
 
-module.exports = { practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor };
+module.exports = { readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor };
 
 const feedback = require('./feedback');
 function routeSummary(cfg,phrases,dir=hub()) {
