@@ -38,7 +38,8 @@ async function run(client, cfg, guildId, load = schedule.load, answer = staff.an
   catch { return [...lines,'Live schedule read failed. Verify channel access on Jarvis.'].join('\n'); }
   const {posts,problems} = snapshot;
   lines.push('Live schedule read ('+(Date.now()-live)+' ms): '+posts.sessions.length+' sessions, '+posts.pt.length+' PT posts.');
-  if (problems.length) lines.push('Live read incomplete. Check schedule channel access and the local booking store.');
+  // Name the actual problem (owner channel only); the loader's messages say which channel or store failed and how to fix it.
+  if (problems.length) lines.push('Live read incomplete:', ...problems.map(p=>'- '+String(p).slice(0,200)));
   const channel = cfg.X3_PT_CHANNEL || schedule.DEFAULTS.pt;
   const today = schedule.dayKey(Date.now());
   const recent = [...posts.pt].sort((a,b)=>Math.abs(Date.parse(a.day)-Date.parse(today))-Math.abs(Date.parse(b.day)-Date.parse(today))).slice(0,3);
