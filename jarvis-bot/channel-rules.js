@@ -78,12 +78,18 @@ function parse(rule, text) {
   } else {
     if (/^(?:summary|use|think|build|commit|confirm|teach|when i say|forget|clear|abort|stop|local|push|status|details|retry|work on|agents|usage|ask hub|help|restore|backup|checkpoint|train|test|reviewer|research|briefing|attention|discard|switch|phrases|repo|kb|updates?)\b/i.test(text)) return null;
     // Unqualified conversation must have a project subject or be a follow-up.
-    const subject = spec.alias==='bridges' ? /\b(?:bridges|brilliance|btb|bridgemetric|base44|assessments?|scoring|founders?)\b/i :
+    const subject = spec.alias==='bridges' ? /\b(?:bridges?|brilliance|btb|bridgemetric|base44|assessments?|scoring|founders?)\b/i :
       /\b(?:x3|gym|discord|staff|roles?|athletes?)\b/i;
-    const projectTalk = /\b(?:app|bot|repo(?:sitory)?|project|code|functions?|files?|modules?|features?|screens?|forms?|bugs?|tests?|plans?|branches|tasks?|buttons?|interface|implementation|component|pages?|workflow|logic|commands?)\b/i;
+    const projectTalk = /\b(?:app|bot|repo(?:sitory)?|project|code|functions?|files?|modules?|features?|screens?|forms?|bugs?|tests?|plans?|branches|tasks?|buttons?|interface|implementation|component|pages?|workflow|logic|commands?|home|colou?rs?|text|words?|titles?|headings?|headers?|fonts?|logos?|menus?|icons?|images?|layout|styles?|labels?|links?|welcome)\b/i;
     const followup = /^(?:hi|hello|thanks|thank you|why|what about (?:it|that|this)|how (?:does|would) (?:it|that|this)|tell me more|explain (?:it|that|this)|what(?:'s| is) next)\b/i;
     if (!subject.test(text) && !projectTalk.test(text) && !followup.test(text)) return null;
-    cmd='chat'; arg=text;
+    // Dec 9 (founder test): "I want to plan changes to ..." and plain change requests ("change X to red") start a plan.
+    // A plan only reads the code; nothing changes until the requester sends `go`.
+    const planned=/^(?:(?:i|we)\s+(?:want|need|would like|'d like)\s+(?:to\s+)?|let'?s\s+|(?:can|could|would) you\s+|please\s+)?plan\b\s*(?:out\s+)?(?:(?:some\s+|a\s+)?changes?\s+(?:to|for|on)\s+)?([\s\S]*)$/i.exec(text);
+    const change=/^(?:(?:can|could|would) you\s+|please\s+|(?:i|we)\s+(?:want|need|would like|'d like)\s+(?:you\s+)?(?:to\s+)?|let'?s\s+)?(?:change|make|update|add|remove|delete|rename|move|replace|fix|recolou?r|swap)\b/i.test(text);
+    const request=planned ? planned[1].trim() : change ? text : '';
+    if (request && !/^(?:hub|jarvis|arcade|lax|gym|brilliance)\b/i.test(request)) { cmd='plan'; arg=request; }
+    else { cmd='chat'; arg=text; }
   }
   return rule.commands.includes(cmd) ? {cmd,arg,id} : null;
 }

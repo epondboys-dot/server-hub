@@ -334,6 +334,17 @@ client.on(Events.MessageCreate, async msg => {
           : require('./google-drive').command(body, scope, cfg)));
       } catch { return reply('Bridges Google is unavailable right now. The owner can check it with `bridges google status`.'); }
     }
+    // Dec 9 (founder test): "send an email to x@y.com saying ..." in plain words becomes a draft, never a sent email.
+    const nd = policy.profile === 'bridges-founders' && require('./training').mask(text) === text && require('./founder-mail').naturalDraft(text);
+    if (nd) {
+      if (!(policy.commands || []).includes('google')) return reply('I can\'t send email, and Google commands aren\'t turned on for this channel yet.');
+      if (!nd.subject) return reply(`I can't send email, but I can save a draft in the Bridges Gmail. Say what it's about: \`mail draft to ${nd.to} about <topic>\`.`);
+      try {
+        const out = await withTyping(msg.channel, () => require('./gmail').command(`bridges mail draft to ${nd.to} about ${nd.subject}`,
+          `${msg.author.id}/${msg.channelId}`, cfg, { label: cfg.BRIDGES_FOUNDERS_LABEL || 'Jarvis-Founders', ...(nd.body && { write: async () => nd.body }) }));
+        return reply(/draft saved/i.test(out) ? 'I can\'t send email, so I saved a draft in the Bridges Gmail for someone to review and send.\n' + out : out);
+      } catch { return reply('Bridges Google is unavailable right now. The owner can check it with `bridges google status`.'); }
+    }
     // Dec 8 (owner): Jarvis for X3 staff (#pt-team, #front-desk). Only when addressed; read-only; never reaches project work.
     if (policy.profile === 'x3-staff') {
       if (!require('./x3-staff').privateChannel(msg.channel)) return;
