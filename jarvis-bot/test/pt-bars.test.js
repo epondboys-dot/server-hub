@@ -16,3 +16,11 @@ test('a voted slot counts as booked; names under a slot still read', () => {
   const p = s.parsePT(mk(['**A** 1:00 PM', '▰▰▰▰▰▰ 100%', '**B** 1:30 PM', 'Mike Jones', '▰▰▰ 50%', '**C** 2:00 PM', '1 Votes', '▱▱▱ 0%']), {});
   assert.deepEqual(p.slots.map(x => x.who), [['booked (name in Web View)'], ['Mike Jones'], []]);
 });
+
+test('Raid-Helper :shortcodes: and the Web View/Gcal footer line are not people (real layout from pt raw, Dec 8)', () => {
+  const lines = ['1 Votes', ':A: **1:00 PM**', ':empty: :empty: :empty: 0%', ':B: **1:30 PM**', ':C: **2:00 PM**', ':D: **2:30 PM**', ':E: **3:00 PM**', ':F: **3:30 PM**',
+    '-# [Web View](https://raid-helper.xyz/event/1) | [Gcal](https://www.google.com/calendar/event?action=TEMPLATE&dates=20261211T180000Z%2F20261211T180000Z&text=Strawpoll) | [Premium](https://raid-helper.xyz/premium/) | :open2: until: <t:1797012000:f>'];
+  const p = s.parsePT(mk(lines), {});
+  assert.deepEqual(p.slots.map(x => [x.time, x.who]), [['1:00 PM', []], ['1:30 PM', []], ['2:00 PM', []], ['2:30 PM', []], ['3:00 PM', []], ['3:30 PM', []]]);
+  assert.match(s.formatDay({ sessions: [], pt: [p] }, p.day), /0 of 6 slots booked; open: 1:00 PM, 1:30 PM/);
+});
