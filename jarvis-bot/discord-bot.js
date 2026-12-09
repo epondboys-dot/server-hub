@@ -337,8 +337,15 @@ client.on(Events.MessageCreate, async msg => {
     // Dec 8 (owner): Jarvis for X3 staff (#pt-team, #front-desk). Only when addressed; read-only; never reaches project work.
     if (policy.profile === 'x3-staff') {
       if (!require('./x3-staff').privateChannel(msg.channel)) return;
-      try { const r = await require('./x3-staff').answer(text, meta.mentioned, client, cfg); return r ? reply(r) : undefined; }
+      const staff = require('./x3-staff');
+      if (staff.addressed(text,meta.mentioned)===null) return;
+      try { return reply(await withTyping(msg.channel,()=>staff.answer(text,meta.mentioned,client,cfg))); }
       catch (e) { console.error('x3 staff:', e.message); return reply('Sorry, I can\'t answer right now. Try again in a minute.'); }
+    }
+    if (policy.profile === 'x3-owner' && meta.owner) {
+      const staff = require('./x3-staff');
+      const direct = staff.ptRequest(staff.addressed(text,true));
+      if (direct) return reply(await withTyping(msg.channel,()=>staff.ptAnswer(direct,client,cfg)));
     }
     const staffSet = policy.profile === 'x3-owner' && meta.owner && /^staff\s+jarvis\s+(on|off)\s+<#(\d{17,20})>[.!]*$/i.exec(text);
     if (staffSet) {

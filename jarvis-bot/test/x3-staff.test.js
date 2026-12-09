@@ -23,10 +23,51 @@ test('refuses medical and personal questions before the model', async () => {
 test('schedule questions get the schedule data; general ones do not', async () => {
   const seen = [];
   const deps = { ask: async (q, data) => { seen.push(data); return 'ok'; }, schedule: async () => 'SCHEDULE DATA' };
-  await S.answer('Jarvis, which PT slots are open tomorrow?', false, null, {}, deps);
+  await S.answer('Jarvis, which PT slots are open tomorrow after two?', false, null, {}, deps);
   await S.answer('Jarvis, how do I pin a message?', false, null, {}, deps);
   assert.deepEqual(seen, ['SCHEDULE DATA', '']);
   assert.equal(await S.answer('Jarvis', false, null, {}, deps), S.HELP);
+});
+
+test('direct PT answers use Eastern dates, live occupancy and only future open slots',async()=>{
+  const deps = {now:Date.parse('2026-12-09T18:00:00Z'), ask:()=>assert.fail('no inference'),
+    ptDay:async(_client,_cfg,day)=>{
+      assert.equal(day,'2026-12-09');
+      return {guildId:'9',channelId:'8',posts:[{id:'7',slots:[
+        {time:'1:00 PM',who:[]},{time:'1:30 PM',who:['private']},{time:'2:00 PM',who:[]}
+      ]}]};
+    }};
+  const answer=q=>S.answer('Jarvis, '+q,false,null,{},deps);
+  const open=await answer('which PT slots are available today?');
+  assert.match(open,/still open \(Eastern\): 2:00 PM/);
+  assert.doesNotMatch(open,/1:00|1:30|private/);
+  assert.match(open,/discord.com\/channels\/9\/8\/7/);
+  assert.match(await answer('list booked PT slots today'),/booked \(Eastern\): 1:30 PM/);
+  deps.now=Date.parse('2026-12-10T02:00:00Z');
+  deps.ptDay=async(_client,_cfg,day)=>{assert.equal(day,'2026-12-10');return {posts:[]};};
+  assert.match(await answer("what's open for PT tomorrow?"),/no booking post/);
+  deps.ptDay=async()=>({posts:[{},{}]});
+  assert.match(await answer('what PT times are taken today?'),/multiple booking posts/);
+  deps.ptDay=async()=>{throw Error('offline');};
+  assert.match(await answer('what PT times are taken today?'),/unavailable/);
+  for (const q of ['book PT tomorrow','which PT slots are open tomorrow after two?', 'who is booked for PT today?']) assert.equal(S.ptRequest(q),null);
+});
+
+test('availability reader skips roster lookups and excludes deleted native posts',async t=>{
+  const sc=require('../x3-schedule');
+  t.mock.method(require('../x3-pt'),'posts',()=>['older','deleted'].map(id=>({id,day:'2026-12-10',slots:[]})));
+  let reads=0;
+  const channel={guild:{id:'guild'},messages:{fetch:async options=>{
+    reads++;
+    if (options.limit) return new Map();
+    if (options.message==='deleted') throw Object.assign(Error(),{code:10008});
+    assert.deepEqual(options,{message:'older',force:true});
+    return {id:'older'};
+  }}};
+  const client={channels:{fetch:async id=>{assert.equal(id,'pt');return channel;}}};
+  const snapshot=await sc.ptDay(client,{X3_PT_CHANNEL:'pt'},'2026-12-10');
+  assert.deepEqual(snapshot.posts.map(p=>p.id),['older']);
+  assert.equal(reads,3);
 });
 
 test('x3-staff rule loads, lets channel members ask, and setChannel edits the registry', () => {

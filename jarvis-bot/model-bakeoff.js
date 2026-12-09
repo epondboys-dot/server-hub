@@ -252,6 +252,29 @@ async function memoryCheck(cfg,explicit,{dir=hub()}={}) {
   return report;
 }
 
+function pairedSummary(off,low,total) {
+  let gained=0, lost=0, bothPassed=0, bothMissed=0;
+  const warm=[];
+  for (const [example,a] of off) {
+    const b=low.get(example);
+    if (!b) continue;
+    if (a.pass && b.pass) bothPassed++;
+    else if (a.pass) lost++;
+    else if (b.pass) gained++;
+    else bothMissed++;
+    if (a.residency==='resident' && b.residency==='resident') warm.push(b.elapsed-a.elapsed);
+  }
+  const count=gained+lost+bothPassed+bothMissed;
+  const lines=['Paired owner cases (low vs off): '+gained+' improved, '+lost+' regressed, '+bothPassed+' both passed, '+bothMissed+' both missed, '+(total-count)+' incomplete.'];
+  if (warm.length) {
+    warm.sort((a,b)=>a-b);
+    const middle=Math.floor(warm.length/2);
+    const median=warm.length%2 ? warm[middle] : (warm[middle-1]+warm[middle])/2;
+    lines.push('Median completion difference on '+warm.length+' paired resident cases (low minus off): '+Math.round(median)+' ms.');
+  }
+  return lines;
+}
+
 async function residencyBefore(cfg,name) {
   try {
     const ps = await (await request(cfg,'ps')).json();
@@ -285,7 +308,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   const trials = thinking ? [false,'low'].map(mode=>({name:candidates[0], mode})) : candidates.map(name=>({name,mode:false}));
   for (const {name,mode} of trials) {
     const trialCfg = {...cfg, benchmarkThinking:mode};
-    const row = { name:thinking ? name+' ('+(mode || 'off')+')' : name, details:[], passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, totalPeak:null, samples:0, together:0, failures:[] };
+    const row = { name:thinking ? name+' ('+(mode || 'off')+')' : name, details:[], outcomes:new Map(), passed:0, total:cases.length, errors:0, tokens:0, ns:0, first:[], peak:null, totalPeak:null, samples:0, together:0, failures:[] };
     const model = await localTag(cfg,name);
     async function sample() {
       try {
@@ -337,6 +360,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           }
           else if (e.meta.kind === 'look') pass = isDeepStrictEqual(citations(gen.answer),citations(reference));
           else pass = await judge(e,gen.answer);
+          if (thinking) row.outcomes.set(e,{pass,residency,elapsed});
           if (pass) row.passed++;
           if (role==='agent') row.details.push(e.meta.kind+' '+caseLabel(e)+' '+(pass?'pass':'miss')+
             (thinking ? ' ('+residency+', first '+Math.round(gen.first)+' ms, complete '+elapsed+' ms)' : ''));
@@ -370,6 +394,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
     ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
       r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
     pick?'Recommendation: '+pick:'No decisive recommendation.',
+    ...(thinking ? pairedSummary(results[0].outcomes,results[1].outcomes,cases.length) : []),
     ...results.flatMap(r=>r.details.map(d=>r.name+' '+d)),
     ...(role === 'fast' && cases.length < MIN_FAST_CASES
       ? ['Preliminary: ' + cases.length + '/' + MIN_FAST_CASES + ' held-out examples. No model recommendation from this small sample.'] : []),

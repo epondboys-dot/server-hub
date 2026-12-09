@@ -350,11 +350,23 @@ async function channelContext(question, project) {
   return hits.filter(h => h.score>=0.55 && /^[\w./-]+\.(?:md|txt)$/i.test(h.source)).map(h=>h.source+'\n'+h.text).join('\n').slice(0,6000);
 }
 async function answer(question) {
-  const hits = await search(question, 8);
-  if (!hits.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
+  const retrieved = await search(question, 8);
+  if (!retrieved.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
+  const hits = retrieved.filter(h=>h.score>=0.55);
+  if (!hits.length) return 'I could not find a relevant passage in the knowledge index.';
   const ctx = hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n');
-  const a = await generate(`Answer the question from these passages of our own project knowledge base. Cite passages like [2]. If they don't answer it, say so in one line.\n\nQuestion: ${question}\n\n${ctx}`, 16384, true);
-  const sources = [...new Set(hits.slice(0, 5).map(h => `${h.project} · ${h.source}`))].map(s => `- ${s}`).join('\n');
+  const a = await generate(`Answer the question from these passages of our own project knowledge base. Cite each answer with its passage numbers, such as [2]. If the passages do not answer the question, reply INSUFFICIENT_EVIDENCE.\n\nQuestion: ${question}\n\n${ctx}`, 16384, true);
+  return citedAnswer(a,hits);
+}
+function citedAnswer(a,hits) {
+  const refs = [...new Set([...a.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1])))];
+  if (/INSUFFICIENT_EVIDENCE/i.test(a) || !refs.length || refs.some(n=>n<1 || n>hits.length)) {
+    return 'I could not verify an answer from the retrieved passages.';
+  }
+  const sources = refs.map(n => {
+    const h = hits[n-1];
+    return `- [${n}] ${h.project} · ${h.source}`;
+  }).join('\n');
   return `${a}\n\n_Sources:_\n${sources}`;
 }
 let observedModel = null;
@@ -390,7 +402,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
+module.exports = { citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

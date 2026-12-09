@@ -220,6 +220,12 @@ In the private X3 owner channel, check `schedule`, `pt raw`, `permissions` and `
 
 Only enable staff replies in channels restricted to authorized staff. Jarvis refuses public channels but cannot certify every custom role or member override. Check Discord's role view separately. Staff and admin model requests require installed loopback weights. Tasks marked training off are excluded from all example exports. Eligible structural admin patterns may guide X3 alone. Explicitly saved routines and the private admin audit are operational records, separate from training. X3_LEARNING=off disables automatic examples.
 
+## X3 availability and knowledge answers
+
+In a private X3 staff channel, ask `Jarvis, which PT slots are open tomorrow?` or `Jarvis, list booked PT slots today`. The private X3 owner channel accepts the same questions. These specific lookups read the PT schedule directly and link to the booking post. Open times exclude slots that have started in Eastern time. Duplicate posts need a staff check. The bot still handles more detailed schedule questions through the existing local assistant.
+
+In HQ, `ask` applies the same similarity threshold as chat context. It lists the passages the model cited and withholds answers with missing or out-of-range citation numbers. A valid passage number identifies a source for human review.
+
 ## Model and X3 acceptance checks
 
 In the private X3 owner channel, run `x3 acceptance` and cross-check the displayed PT times with the linked originals. In HQ, run an `ask` question and then `models` to see which model answered. Use `bakeoff thinking` for the paired agent evaluation, then `bakeoff thinking fresh` after collecting new held-out tasks. Review inferred routes with `phrases` and track the evaluation and fine-tuning counts with `training`. See the [model plan](../docs/MODEL_PLAN.md#owner-acceptance-on-the-mac) for scoring and timing details.

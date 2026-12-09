@@ -19,6 +19,10 @@ async function run(client, cfg, guildId, load = schedule.load, answer = staff.an
   });
   const checks = {'PT date':date,'occupied and open slots':slots,'waitlist promotion':promoted,'missing schedule refusal':/unavailable/i.test(refusal)};
   const lines = ['X3 fixture checks ('+(Date.now()-started)+' ms)',...Object.entries(checks).map(([k,v])=>k+' '+(v?'PASS':'FAIL'))];
+  const direct = await staff.answer('Jarvis, which PT slots are open tomorrow?',false,null,cfg,{
+    now:Date.UTC(2026,11,8,18), ptDay:async()=>({posts:[parsed].filter(Boolean),guildId:'fixture',channelId:'fixture'})
+  });
+  lines.push('Direct PT availability on fixture: '+(direct.includes('1:30 PM') && !direct.includes('1:00 PM')?'PASS':'FAIL'));
   const modelStart = Date.now();
   try {
     const answerText = await answer('Jarvis, which PT slot is open? Reply with only the open time.',false,null,cfg,{

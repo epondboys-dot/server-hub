@@ -134,7 +134,23 @@ function formatDay(posts, day) {
 async function readChannel(client, id, limit = 100) {
   const ch = await client.channels.fetch(id);
   const got = await ch.messages.fetch({ limit });
-  return { guild: ch.guild, msgs: [...got.values()] };
+  return { channel: ch, guild: ch.guild, msgs: [...got.values()] };
+}
+// Availability only needs occupancy. Skip Discord display-name lookups and read PT alone.
+async function ptDay(client, cfg, day) {
+  const channelId = cfg.X3_PT_CHANNEL || DEFAULTS.pt;
+  const {channel, guild, msgs} = await readChannel(client, channelId);
+  const posts = msgs.map(m=>parsePT(plain(m), {})).filter(p=>p?.day===day);
+  const recent = new Set(msgs.map(m=>m.id));
+  for (const post of require('./x3-pt').posts(channelId).filter(p=>p.day===day)) {
+    if (!recent.has(post.id)) {
+      // A saved booking may have scrolled out of history or its message may have been deleted.
+      try { await channel.messages.fetch({message:post.id,force:true}); }
+      catch (e) { if (e.code===10008) continue; throw e; }
+    }
+    posts.push(post);
+  }
+  return {posts, channelId, guildId:guild.id};
 }
 async function knownNames(guild, msgs) {
   const ids = new Set();
@@ -190,4 +206,4 @@ async function rawPT(client, cfg = {}) {
   const parsed = parsePT(m, {});
   return `Newest Raid-Helper PT post, as Jarvis reads it:\n\`\`\`\n${body.replace(/\`\`\`/g, "'''").slice(0, 1500)}\n\`\`\`\nParsed: ${parsed ? parsed.slots.map(s => `${s.time} [${s.who.join(' | ') || 'open'}]`).join(', ') : 'not recognised'}`;
 }
-module.exports = { knownNames, rawPT, load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };
+module.exports = { ptDay, knownNames, rawPT, load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };

@@ -79,6 +79,8 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   fs.writeFileSync(diagnosticFile,JSON.stringify(plan));
   const offset=prompts.length;
   const paired=await bench.run(cfg,'thinking',[],async()=>false,{dir,file:diagnosticFile});
+  assert.match(paired,/0 improved, 0 regressed, 0 both passed, 1 both missed, 0 incomplete/);
+  assert.match(paired,/1 paired resident cases/);
   assert.match(paired,/plan T\d+ miss/);
   assert.match(paired,/resident, first \d+ ms, complete \d+ ms/);
   const requests=prompts.slice(offset);
