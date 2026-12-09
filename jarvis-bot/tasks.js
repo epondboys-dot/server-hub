@@ -689,7 +689,11 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true)
     child.on('close', code => {
       clearTimeout(timer); if (running?.child === child) running = null;
       if (code === 0) resolve(out.trim());
-      else reject(new Error(`${label} stopped (code ${code}). ${(err || out).trim().slice(-600)}`));
+      else {
+        const failure = new Error(`${label} stopped (code ${code}). ${(err || out).trim().slice(-600)}`);
+        if (id === 'sixes-build') failure.buildReport = require('./build-failure').buildFailure(out,err);
+        reject(failure);
+      }
     });
   });
 }
@@ -853,7 +857,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const go = async () => {
         if (startMsg) await reply(startMsg);
         try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '')); }
-        catch (e) { return reply(`${label} ${op} on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
+        catch (e) { return reply(e.buildReport || `${label} ${op} on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
       };
       return op === 'status' ? go() : exclusive(`${op} ${word}`, reply, go);
     };
