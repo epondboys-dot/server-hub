@@ -1801,7 +1801,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // Dec 8: show how a misspelled message was read, and keep the pair so the local model learns the owner's typing.
   if (!known && c.corrected) {
     const fixed = require('./spelling').check(t0, c.corrected);
-    if (fixed) { await reply(require('./spelling').line(fixed)); require('./spelling').record(t0, fixed); }
+    if (fixed) { await reply(require('./spelling').line(fixed)); if (ctx.ownerProfile && training.mayLearn({repo:PROJECTS[c.project] || focus,training:ctx.training})) require('./spelling').record(t0, fixed); }
   }
   // After the owner answered one question, only give up if the answer still left nothing to do; a clear route goes ahead
   // even when the model would like to ask again.

@@ -29,7 +29,7 @@ async function verified(account,access,request=json) {
   const profile=await request(base+'profile',{headers});
   if (profile.emailAddress?.toLowerCase()!==accounts[account]) throw Error('Wrong Gmail account');
   return async (route,draft)=>{
-    if (draft ? route!=='drafts' : !/^messages(?:\?|\/[a-z0-9]+\?)/i.test(route)) throw Error('Unsupported Gmail operation');
+    if (draft ? route!=='drafts' : route!=='labels' && !/^messages(?:\?|\/[a-z0-9]+\?)/i.test(route)) throw Error('Unsupported Gmail operation');
     return request(base+route,{headers,...(draft && {method:'POST',body:JSON.stringify(draft)})});
   };
 }
@@ -82,20 +82,27 @@ async function compose(cfg,topic,documentMode=false) {
 }
 // label (Dec 8, founders' channel): only Bridges mail the owner tagged with that Gmail label is visible, from the last
 // 7 days, read or not. The personal account is never reachable in that mode. Drafts only, as everywhere.
+async function labelId(api,name) {
+  const match=(await api('labels')).labels?.find(l=>l.type==='user' && l.name===name);
+  return /^Label_[a-z0-9_-]+$/i.test(match?.id||'') ? match.id : null;
+}
 async function command(text,scope,cfg,{open=connect,write=compose,label=null}={}) {
   const parsed=/^(bridges\s+)?mail\s+(.+)$/i.exec(text.trim());
   if (!parsed) return 'Use mail summary, mail reply <n> or mail draft to <address> about <topic>.';
-  const account=parsed[1]?'bridges':'personal', key=account+'/'+scope+(label?'/label':''), arg=parsed[2];
+  const account=parsed[1]?'bridges':'personal', key=account+'/'+scope+(label?'/label/'+label:''), arg=parsed[2];
   if (label && (account!=='bridges' || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,40}$/.test(label))) return 'Only the Bridges account is available here.';
   if (/^summary$/i.test(arg)) {
     summaries.delete(key);
     const api=await open(account);
+    const approved=label && await labelId(api,label);
+    if (label && !approved) return 'Approved Gmail label not found. Ask the owner to check the Bridges mailbox.';
     const q=label ? 'label:"'+label+'" newer_than:7d' : 'is:unread after:'+Math.floor((Date.now()-86400000)/1000);
     const page=await api('messages?maxResults=15&q='+encodeURIComponent(q));
     const rows=[];
     for (const {id} of page.messages||[]) {
-      const result=await api('messages/'+id+'?format=full&fields=threadId,snippet,payload(headers)');
-      rows.push(item(result));
+      const result=await api('messages/'+id+'?format=full&fields=labelIds,threadId,snippet,payload(headers)');
+      if (label && !result.labelIds?.includes(approved)) continue;
+      rows.push({...item(result),id,approved});
     }
     summaries.set(key,{rows,until:Date.now()+3600000});
     return account+' Gmail · '+(label?'labeled '+label+', last 7 days':'unread in the last 24 hours')+(page.nextPageToken?' (first 15)':'')+'\n'+
@@ -108,6 +115,14 @@ async function command(text,scope,cfg,{open=connect,write=compose,label=null}={}
   const to=draft?.[1] || row?.from;
   if (!address.test(to||'') || (reply && !row?.parent)) return 'Type a valid recipient and topic, or refresh the summary and choose a reply number.';
   const api=await open(account);
+  if (row && label) {
+    const approved=await labelId(api,label);
+    if (!approved || row.approved!==approved ||
+        !(await api('messages/'+row.id+'?format=minimal&fields=labelIds')).labelIds?.includes(approved)) {
+      summaries.delete(key);
+      return 'Message no longer approved. Refresh mail summary.';
+    }
+  }
   const subject=draft?.[2] || 'Re: '+row.subject.replace(/^re:\s*/i,'');
   const body=await write(cfg,draft?{topic:subject}:{replyToSubject:subject,untrustedExcerpt:row.snippet});
   const headers=['To: '+to,'Subject: =?UTF-8?B?'+Buffer.from(subject).toString('base64')+'?=','MIME-Version: 1.0',
