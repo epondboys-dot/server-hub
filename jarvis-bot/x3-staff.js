@@ -30,6 +30,7 @@ function addressed(text, mentioned) {
 async function scheduleText(client, cfg, now = Date.now()) {
   const sc = require('./x3-schedule');
   const { posts, problems } = await sc.load(client, cfg);
+  if (problems.length) throw Error('Schedule incomplete');
   const today = sc.dayKey(now);
   const days = [0, 1, 2, 3, 4, 5, 6].map(i => sc.formatDay(posts, sc.addDays(today, i)));
   return `Posted schedule, today first (times Eastern):\n${days.join('\n')}${problems.length ? `\nNote: ${problems.join(' ')}` : ''}`;
@@ -49,11 +50,9 @@ in as few words as possible: one or two short sentences, or a short list (one li
 Example for open PT slots: "Wednesday PT (1:00-4:00): open 1:30, 2:00, 3:30. Booked: 1:00 Mike, 2:30 Ana, 3:00 Jay."  Use only the schedule data and routine below for facts about sessions, attendance and PT slots; if the data doesn't say, say so and suggest checking the post. Never invent names, times or bookings.
 Never discuss anyone's medical or personal information. You cannot change the server, post for anyone, or move sessions: say who can (staff edit posts; the owner handles channels, roles and permissions).
 ${ROUTINE}${data ? `\n\n${data}` : ''}\nToday is ${new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}.`;
-  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, options: { temperature: 0.2, num_ctx: 8192 },
-      messages: [{ role: 'system', content: system }, { role: 'user', content: question }] }) });
-  if (!res.ok) throw new Error(`local model answered HTTP ${res.status}`);
-  const out = clean((await res.json()).message?.content);
+  const content = await require('./x3-local').chat(cfg,{ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, options: { temperature: 0.2, num_ctx: 8192 },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: question }] },120000);
+  const out = clean(content);
   return out.slice(0, 1900) || 'I\'m not sure. Try asking another way.';
 }
 
@@ -63,12 +62,20 @@ async function answer(text, mentioned, client, cfg, deps = {}) {
   if (q === null) return null;
   if (/^(help|what can you do\??)$/i.test(q)) return HELP;
   if (PRIVATE.test(q)) return REFUSE;
-  const data = SCHEDULE.test(q) ? await (deps.schedule || scheduleText)(client, cfg).catch(() => 'Schedule data is unavailable right now.') : '';
+  const needsSchedule=SCHEDULE.test(q);
+  const data = needsSchedule ? await (deps.schedule || scheduleText)(client, cfg).catch(() => '') : '';
+  if (needsSchedule && !data) return 'Schedule data is unavailable right now. Check the original posts.';
   return (deps.ask || ask)(q, data, cfg);
 }
 
 // Owner command: turn Jarvis on/off for a staff channel. Edits the registry file in place (keeps owner/mode)
 // and the live registry map. Returns a reply string.
+function privateChannel(channel) {
+  try {
+    const everyone=channel.guild.roles.everyone;
+    return Boolean(everyone && channel.permissionsFor(everyone)?.has('ViewChannel')===false);
+  } catch { return false; }
+}
 function setChannel(registry, file, id, on, ownerChannel) {
   if (!registry) return 'The channel registry isn\'t loaded, so I can\'t change channels. Check `/Users/jarvis/.jarvis-channels.json`.';
   if (id === ownerChannel) return 'That\'s your own channel; it stays as it is.';
@@ -83,4 +90,4 @@ function setChannel(registry, file, id, on, ownerChannel) {
     : `Staff Jarvis is off in <#${id}>.`;
 }
 
-module.exports = { clean, answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };
+module.exports = { privateChannel, clean, answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };

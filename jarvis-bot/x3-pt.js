@@ -54,6 +54,8 @@ function parseDays(spec, today) {
     const mon = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[1]) + 1;
     let y = +today.slice(0, 4); let k = `${y}-${String(mon).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
     if (k < today) k = `${y + 1}${k.slice(4)}`;
+    const date = new Date(k+'T12:00:00Z');
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10)!==k) return [];
     out.push(k);
   }
   return [...new Set(out.filter(k => k && k >= today))].sort().slice(0, 7);
@@ -62,21 +64,47 @@ function parseDays(spec, today) {
 function parseSlots(spec) {
   const s = String(spec || '').toLowerCase();
   const step = /\bhourly\b|\b60\s*min/.test(s) ? 60 : 30;
-  let from = 13, to = 16;
-  const w = /\b(\d{1,2})(?::00)?\s*(am|pm)?\s*(?:-|to)\s*(\d{1,2})(?::00)?\s*(am|pm)?\b/.exec(s.replace(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s*-\s*(sun|mon|tue|wed|thu|fri|sat)[a-z]*/g, ''));
+  let from = 13*60, to = 16*60;
+  const w = /\b(\d{1,2})(?::(\d\d))?\s*(am|pm)?\s*(?:-|to|–)\s*(\d{1,2})(?::(\d\d))?\s*(am|pm)?\b/.exec(s);
   if (w) {
-    const to24 = (h, ap, other) => { h = +h; const a = ap || other || (h < 8 ? 'pm' : 'am'); return (h % 12) + (a === 'pm' ? 12 : 0); };
-    from = to24(w[1], w[2], w[4]); to = to24(w[3], w[4], w[2]);
-  }
-  if (!(to > from) || to - from > 10) { from = 13; to = 16; }
+    const minutes=(h,m,ap)=>{
+      if (+h<1 || +h>12 || (m && !['00','30'].includes(m))) return NaN;
+      const pm = ap ? ap==='pm' : +h<8 || +h===12;
+      return ((+h%12)+(pm?12:0))*60+Number(m||0);
+    };
+    from=minutes(w[1],w[2],w[3]); to=minutes(w[4],w[5],w[6]);
+  } else if (/\d\s*(?:am|pm)\b|\d:\d/.test(s)) return [];
+  if (!(to>from) || to-from>600 || (to-from)%step || /\b(?!30\b|60\b)\d+\s*min/.test(s)) return [];
   const out = [];
-  for (let t = from * 60; t < to * 60 && out.length < 24; t += step) out.push(label(Math.floor(t / 60), t % 60));
+  for (let t=from;t<to;t+=step) out.push(label(Math.floor(t/60),t%60));
   return out;
 }
-const note = spec => { const m = /\bwith\s+([^,.;]{2,40})/i.exec(spec || ''); return m ? `with ${m[1].trim()}` : ''; };
+const note = spec => { const m = /\bwith\s+([^,;\r\n]{2,40})/i.exec(spec || ''); return m ? `with ${m[1].trim()}` : ''; };
 
-function load() { try { return JSON.parse(fs.readFileSync(STORE(), 'utf8')); } catch { return { posts: {} }; } }
-function save(db) { fs.mkdirSync(path.dirname(STORE()), { recursive: true }); fs.writeFileSync(STORE(), JSON.stringify(db, null, 1)); }
+function load() {
+  let raw;
+  try { raw = fs.readFileSync(STORE(), 'utf8'); }
+  catch (e) { if (e.code === 'ENOENT') return {posts:{}}; throw Error('Booking storage unavailable.'); }
+  let db;
+  try { db = JSON.parse(raw); } catch {}
+  if (!db?.posts || typeof db.posts !== 'object' || Array.isArray(db.posts)) throw Error('Booking storage invalid. Check the backup before posting.');
+  return db;
+}
+function save(db) {
+  fs.mkdirSync(path.dirname(STORE()), {recursive:true,mode:0o700});
+  const tmp=STORE()+'.'+require('node:crypto').randomUUID();
+  fs.writeFileSync(tmp,JSON.stringify(db,null,1),{flag:'wx',mode:0o600,flush:true});
+  fs.renameSync(tmp,STORE());
+}
+const edits=new Map();
+function refresh(message) {
+  const job=(edits.get(message.id) || Promise.resolve()).then(async()=>{
+    const latest=load().posts[message.id];
+    if (latest) await message.edit(render(latest));
+  }).catch(()=>console.error('PT post refresh failed. Booking records preserved.'));
+  edits.set(message.id,job);
+  return job.finally(()=>{ if (edits.get(message.id)===job) edits.delete(message.id); });
+}
 
 function render(post) {
   const fields = post.slots.map(s => ({ name: s.time, inline: true,
@@ -103,6 +131,8 @@ function choose(post, user, choice, now = Date.now()) {
     remove();
     return `Cancelled your ${post.slots[mine].time} booking.${promoted ? ' The next person on the waitlist has it now.' : ''}`;
   }
+  if (mine >= 0 && started(post.slots[mine])) return 'Your current slot has already started. Contact the front desk to change it.';
+  if (!/^(0|[1-9]\d?)$/.test(choice)) return 'Invalid slot. Pick again.';
   const i = +choice, slot = post.slots[i];
   if (!slot) return 'That slot doesn\'t exist anymore. Pick again.';
   if (started(slot)) return `${slot.time} has already started. Pick a later slot.`;
@@ -116,18 +146,19 @@ function choose(post, user, choice, now = Date.now()) {
 async function onSelect(interaction) {
   const db = load(), post = db.posts[interaction.message.id];
   const reply = content => interaction.reply({ content, flags: 64 });
-  if (!post) return reply('This booking post is no longer active. Pick from the newest PT post.');
+  if (!post || interaction.channelId!==post.channelId) return reply('This booking post is no longer active. Pick from the newest PT post.');
   if (interaction.user.bot) return;
   const name = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
   const text = choose(post, { id: interaction.user.id, name }, interaction.values[0]);
   save(db);
-  await reply(text);
-  try { await interaction.message.edit(render(post)); } catch (e) { console.error('pt post refresh:', e.message); }
+  try { await reply(text); }
+  catch { console.error('PT private acknowledgement failed after save.'); }
+  await refresh(interaction.message);
 }
 
 // Posts for the schedule reader (names for the owner / staff only).
-function posts() {
-  return Object.entries(load().posts).map(([id, p]) => ({ kind: 'pt', id, authorId: 'jarvis', title: `PT — ${dayName(p.day)}`, day: p.day,
+function posts(channelId) {
+  return Object.entries(load().posts).filter(([,p])=>!channelId || p.channelId===channelId).map(([id, p]) => ({ kind: 'pt', id, authorId: 'jarvis', title: `PT — ${dayName(p.day)}`, day: p.day,
     start: (() => { const t = parseLabel(p.slots[0]?.time || ''); return t ? etMs(p.day, ...t) : null; })(),
     slots: p.slots.map(s => ({ time: s.time, who: s.who.map(w => w.name) })) }));
 }
@@ -136,28 +167,38 @@ function posts() {
 async function command(text, ctx, now = Date.now()) {
   const t = text.trim();
   if (pending && /^(confirm|cancel)[.!]*$/i.test(t)) {
+    if (pending.by!==ctx.by || pending.channelId!==ctx.ptChannelId) return 'That preview belongs to another owner or channel.';
     const p = pending; pending = null;
     if (/^cancel/i.test(t)) return 'Cancelled. Nothing posted.';
     if (Date.now() - p.at > PENDING_MS || p.by !== ctx.by) return 'That preview expired. Send the `pt posts` command again.';
-    const ch = await ctx.client.channels.fetch(ctx.ptChannelId), db = load(), done = [];
+    const ch = await ctx.client.channels.fetch(ctx.ptChannelId), done = [];
+    const existing=ctx.existing ? await ctx.existing(p.posts.map(post=>post.day)) : new Set();
     for (const post of p.posts) {
-      try { const m = await ch.send(render(post)); db.posts[m.id] = { ...post, channelId: ch.id, createdAt: new Date().toISOString() }; save(db); done.push(`✅ Posted ${dayName(post.day)} (${post.slots.length} slots).`); }
+      if (existing.has(post.day) || Object.values(load().posts).some(x=>x.day===post.day && x.channelId===ch.id)) {
+        done.push('Skipped '+dayName(post.day)+': already posted.'); continue;
+      }
+      if (etMs(post.day,...parseLabel(post.slots[0].time))<=now) {
+        done.push('Skipped '+dayName(post.day)+': first slot has started.'); continue;
+      }
+      try { const m = await ch.send(render(post)); const db=load(); db.posts[m.id] = { ...post, channelId: ch.id, createdAt: new Date().toISOString() }; save(db); done.push(`✅ Posted ${dayName(post.day)} (${post.slots.length} slots).`); }
       catch (e) { done.push(`❌ ${dayName(post.day)}: ${/Missing Permissions|50013|Missing Access/.test(e.message) ? 'I can\'t post in #pt-schedule. Send `admin let the Jarvis role send messages and embed links in #pt-schedule`, confirm, then try again.' : String(e.message).slice(0, 120)}`); break; }
     }
     return done.join('\n');
   }
   const m = /^pt\s+posts?\b\s*([\s\S]*)$/i.exec(t);
   if (!m) return null;
+  pending=null;
   if (!m[1].trim() || /^help$/i.test(m[1].trim())) return 'PT posts: `pt posts thu-fri`, `pt post wed`, `pt posts next week`, `pt post fri hourly with Dr. Andrew`, `pt post sat 10am-12pm`. Default slots 1:00-4:00 PM every 30 min. I show a preview; reply `confirm` to post.';
   const today = dayKey(now), days = parseDays(m[1], today);
   if (!days.length) return 'Which days? Try `pt posts thu-fri`, `pt post wed` or `pt posts next week`.';
   const slots = parseSlots(m[1]), extra = note(m[1]);
+  if (!slots.length) return 'Use a valid time range such as 10am-1pm or 1:30pm-4pm (30 or 60 minute slots).';
   const have = ctx.existing ? await ctx.existing(days) : new Set();
+  if (ctx.canPost===false) return 'Cannot post in #pt-schedule. Check View Channel, Send Messages and Embed Links before creating a preview.';
   const fresh = days.filter(d => !have.has(d)), skipped = days.filter(d => have.has(d));
   if (!fresh.length) return `Those days already have a PT post (${skipped.map(dayName).join(', ')}). Nothing to do.`;
-  pending = { at: Date.now(), by: ctx.by, posts: fresh.map(day => ({ day, note: extra, slots: slots.map(time => ({ time, who: [] })) })) };
-  const perm = ctx.canPost === false ? '\n⚠️ I can\'t post in #pt-schedule yet. First: `admin let the Jarvis role send messages and embed links in #pt-schedule`, then `confirm` that.' : '';
-  return `**PT posts preview** — reply \`confirm\` within 10 minutes, or \`cancel\`:\n${fresh.map(d => `- ${dayName(d)}${extra ? ` · ${extra}` : ''}: ${slots.join(', ')}`).join('\n')}${skipped.length ? `\n-# Skipping ${skipped.map(dayName).join(', ')}: already posted.` : ''}\n-# Athletes see open/taken only, never names. Names show up for you in \`schedule\` and for staff Jarvis.${perm}`;
+  pending = { at: Date.now(), by: ctx.by, channelId:ctx.ptChannelId, posts: fresh.map(day => ({ day, note: extra, slots: slots.map(time => ({ time, who: [] })) })) };
+  return `**PT posts preview** — reply \`confirm\` within 10 minutes, or \`cancel\`:\n${fresh.map(d => `- ${dayName(d)}${extra ? ` · ${extra}` : ''}: ${slots.join(', ')}`).join('\n')}${skipped.length ? `\n-# Skipping ${skipped.map(dayName).join(', ')}: already posted.` : ''}\n-# Athletes see open/taken only, never names. Names show up for you in \`schedule\` and for staff Jarvis.`;
 }
 
-module.exports = { command, onSelect, choose, render, posts, parseDays, parseSlots, etMs, SELECT_ID, STORE, pendingAt: () => pending?.at || 0, _reset: () => { pending = null; } };
+module.exports = { clearPending:()=>{ pending=null; }, command, onSelect, choose, render, posts, parseDays, parseSlots, etMs, SELECT_ID, STORE, pendingAt: () => pending?.at || 0, _reset: () => { pending = null; } };

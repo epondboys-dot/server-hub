@@ -33,11 +33,9 @@ const schema = {
       color: { type: 'string' }, hoist: { type: 'boolean' }, mentionable: { type: 'boolean' } } } } }
 };
 async function plan(request, ctx, cfg, hint = '') {
-  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(180000),
-    body: JSON.stringify({ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: schema, options: { temperature: 0, num_ctx: 16384 },
-      messages: [{ role: 'system', content: system(ctx) + (hint ? `\n\n${hint}` : '') }, { role: 'user', content: request }] }) });
-  if (!res.ok) throw new Error(`local model answered HTTP ${res.status}`);
-  return JSON.parse((await res.json()).message.content);
+  const content = await require('./x3-local').chat(cfg,{ model: cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: schema, options: { temperature: 0, num_ctx: 16384 },
+      messages: [{ role: 'system', content: system(ctx) + (hint ? `\n\n${hint}` : '') }, { role: 'user', content: request }] },180000);
+  return JSON.parse(content);
 }
 
 async function context(guild, ownerIds, protect) {
@@ -100,10 +98,15 @@ async function runStep(client, guild, s) {
     case 'role.create': { const r = await guild.roles.create({ name: s.name, color: s.color || undefined, hoist: s.hoist, mentionable: s.mentionable, permissions: [], reason: 'X3 admin (owner confirmed)' }); return { done: `Created role ${r.name}.`, undo: { kind: 'delete-role', id: r.id, name: r.name } }; }
     case 'role.rename': { const old = s.role.name; await s.role.raw.setName(s.name); return { done: `Renamed role ${old} to ${s.name}.`, undo: { kind: 'rename-role', id: s.role.id, name: old } }; }
     case 'role.delete': { await s.role.raw.delete('X3 admin (owner confirmed)'); return { done: `Deleted role ${s.role.name}.` }; }
-    case 'role.add': case 'role.remove': { const add = s.op === 'role.add'; await s.member.raw.roles[add ? 'add' : 'remove'](s.role.id); return { done: `${add ? 'Gave' : 'Removed'} ${s.role.name} ${add ? 'to' : 'from'} ${s.member.name}.`, undo: { kind: 'member-role', memberId: s.member.id, roleId: s.role.id, add: !add } }; }
+    case 'role.add': case 'role.remove': { const add = s.op === 'role.add';
+      const member=await guild.members.fetch({user:s.member.id,force:true});
+      const role=await guild.roles.fetch(s.role.id,{force:true});
+      if (!role || role.managed || role.permissions.has('Administrator') || member.user.bot) throw Error('Role or member changed. Review again.');
+      if (member.roles.cache.has(s.role.id)===add) return {done:'Role already in requested state. No change.'};
+      await member.roles[add ? 'add' : 'remove'](s.role.id); return { done: `${add ? 'Gave' : 'Removed'} ${s.role.name} ${add ? 'to' : 'from'} ${s.member.name}.`, undo: { kind: 'member-role', memberId: s.member.id, roleId: s.role.id, add: !add } }; }
     case 'msg.post': { const m = await ch.send({ content: s.text, allowedMentions: { parse: [] } }); return { done: `Posted in #${ch.name}.`, undo: { kind: 'delete-message', channelId: ch.id, messageId: m.id } }; }
     case 'msg.edit': { const m = await findMessage(client, ch, s.message); if (m.author.id !== client.user.id) throw new Error('I can only edit my own messages'); const old = m.content; await m.edit({ content: s.text, allowedMentions: { parse: [] } }); return { done: `Edited my message in #${ch.name}.`, undo: { kind: 'edit-message', channelId: ch.id, messageId: m.id, text: old } }; }
-    case 'msg.pin': case 'msg.unpin': { const m = await findMessage(client, ch, s.message), pin = s.op === 'msg.pin'; await (pin ? m.pin() : m.unpin()); return { done: `${pin ? 'Pinned' : 'Unpinned'} the message in #${ch.name}.`, undo: { kind: 'pin', channelId: ch.id, messageId: m.id, pin: !pin } }; }
+    case 'msg.pin': case 'msg.unpin': { const m = await findMessage(client, ch, s.message), pin = s.op === 'msg.pin'; if (m.pinned===pin) return {done:'Pin already in requested state. No change.'}; await (pin ? m.pin() : m.unpin()); return { done: `${pin ? 'Pinned' : 'Unpinned'} the message in #${ch.name}.`, undo: { kind: 'pin', channelId: ch.id, messageId: m.id, pin: !pin } }; }
     case 'msg.delete': { const m = await findMessage(client, ch, s.message); await m.delete(); return { done: `Deleted the message in #${ch.name}.` }; }
     case 'msg.clear': { const gone = await ch.bulkDelete(s.count, true); return { done: `Deleted ${gone.size} message(s) in #${ch.name}.` }; }
     case 'member.nick': { const old = s.member.raw.nickname; await s.member.raw.setNickname(s.nick || null); return { done: `Updated ${s.member.name}'s nickname.`, undo: { kind: 'nick', memberId: s.member.id, nick: old } }; }
@@ -143,7 +146,11 @@ async function runUndo(client, guild, u) {
     case 'overwrite': return (await ch(u.channelId)).permissionOverwrites.edit(u.targetId, u.flags, { type: u.type });
     case 'delete-role': return (await guild.roles.fetch(u.id)).delete('X3 admin undo');
     case 'rename-role': return (await guild.roles.fetch(u.id)).setName(u.name);
-    case 'member-role': return (await mem(u.memberId)).roles[u.add ? 'add' : 'remove'](u.roleId);
+    case 'member-role': {
+      const role=await guild.roles.fetch(u.roleId,{force:true});
+      if (!role || role.managed || role.permissions.has('Administrator')) throw Error('Role changed. Review manually.');
+      return (await mem(u.memberId)).roles[u.add ? 'add' : 'remove'](u.roleId);
+    }
     case 'delete-message': return (await (await ch(u.channelId)).messages.fetch(u.messageId)).delete();
     case 'edit-message': return (await (await ch(u.channelId)).messages.fetch(u.messageId)).edit({ content: u.text, allowedMentions: { parse: [] } });
     case 'pin': { const m = await (await ch(u.channelId)).messages.fetch(u.messageId); return u.pin ? m.pin() : m.unpin(); }
@@ -181,7 +188,7 @@ async function info(client, guild, s, ctx) {
 }
 
 function audit(entry) {
-  try { fs.mkdirSync(path.dirname(A.AUDIT()), { recursive: true }); fs.appendFileSync(A.AUDIT(), JSON.stringify(entry) + '\n'); } catch (e) { console.error('x3 admin audit:', e.message); }
+  try { fs.mkdirSync(path.dirname(A.AUDIT()), { recursive: true }); fs.appendFileSync(A.AUDIT(), JSON.stringify(entry) + '\n',{mode:0o600}); fs.chmodSync(A.AUDIT(),0o600); } catch (e) { console.error('x3 admin audit:', e.message); }
 }
 function lastUndoable() {
   let lines = []; try { lines = fs.readFileSync(A.AUDIT(), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch { return null; }
@@ -198,12 +205,18 @@ function confirmed() {
   const lines = auditLines(), undone = new Set(lines.filter(e => e.undoOf && !e.failed).map(e => e.undoOf));
   return lines.filter(e => !e.undoOf && !e.failed && !undone.has(e.id) && Array.isArray(e.ops) && e.ops.length);
 }
+// Only structural operations can become reusable automatic examples. No member or message content.
+function learnable(entry) {
+  const raw=JSON.stringify([entry.request,entry.ops]);
+  return entry.learning!=='off' && entry.ops.every(o=>['channel.lock','channel.unlock','channel.create','channel.rename','channel.move','role.create','role.rename'].includes(o.op) &&
+    !o.member && !o.text && !o.topic && !o.reason) && !/\d{17,20}|@|https?:|\[masked\]/i.test(raw) && require('./training').mask(raw)===raw;
+}
 function examples(n = 6) {
-  const list = confirmed().slice(-n);
+  const list = confirmed().filter(learnable).slice(-n);
   return list.length ? 'Requests the owner confirmed before (copy this style and these choices):\n' + list.map(e => `Request: ${String(e.request).slice(0, 300)}\nSteps: ${JSON.stringify(e.ops).slice(0, 1200)}`).join('\n\n') : '';
 }
 function routines() { try { return JSON.parse(fs.readFileSync(ROUTINES(), 'utf8')); } catch { return {}; } }
-function saveRoutines(r) { fs.mkdirSync(path.dirname(ROUTINES()), { recursive: true }); fs.writeFileSync(ROUTINES(), JSON.stringify(r, null, 1)); }
+function saveRoutines(r) { fs.mkdirSync(path.dirname(ROUTINES()), { recursive: true }); fs.writeFileSync(ROUTINES(), JSON.stringify(r, null, 1),{mode:0o600}); fs.chmodSync(ROUTINES(),0o600); }
 const routineName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function routineCommand(t) {
   let m = /^admin\s+save\s+(?:last|that)\s+as\s+(.+?)[.!]*$/i.exec(t);
@@ -231,6 +244,7 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
   const t = text.trim();
   if (/^(?:x3\s+)?admin(?:\s+help)?[.!?]*$/i.test(t)) return helpText;
   if (pending && /^(confirm|cancel)[.!]*$/i.test(t)) {
+    if (pending.by!==by || pending.guildId!==guild.id) return 'That preview belongs to another owner or server.';
     const p = pending; pending = null;
     if (/^cancel/i.test(t)) return 'Cancelled. Nothing changed.';
     if (Date.now() - p.at > A.PENDING_MS || p.by !== by) return 'That plan expired. Send the admin request again.';
@@ -239,16 +253,17 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
       if (p.undoOf) { for (const u of [...p.undo].reverse()) { await runUndo(client, guild, u); done.push(describeUndo(u)); } }
       else for (const s of p.steps) { const r = await runStep(client, guild, s); done.push(r.done); if (r.undo) undo.push(r.undo); }
     } catch (e) {
-      audit({ id, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf, failed: e.message });
+      audit({ id, learning:cfg.X3_LEARNING, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf, failed: e.message });
       return `${done.length ? 'Done:\n' + done.map(d => '✅ ' + d).join('\n') + '\n' : ''}❌ Stopped: ${friendly(e)}${undo.length ? '\n-# `undo admin` reverses the finished steps.' : ''}`;
     }
-    audit({ id, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf });
+    audit({ id, learning:cfg.X3_LEARNING, at: new Date().toISOString(), by, request: p.request, ops: p.ops, routine: p.routine, steps: (p.steps || []).map(A.describe), done, undo, undoOf: p.undoOf });
     return done.map(d => '✅ ' + d).join('\n') + (undo.length ? '\n-# `undo admin` reverses this.' : '');
   }
   if (/^undo\s+admin[.!]*$/i.test(t)) {
+    pending=null;
     const last = lastUndoable();
     if (!last) return 'Nothing I can undo.';
-    pending = { undoOf: last.id, undo: last.undo, request: `undo ${last.id}`, by, at: Date.now() };
+    pending = { guildId:guild.id, undoOf: last.id, undo: last.undo, request: `undo ${last.id}`, by, at: Date.now() };
     return `**Undo plan** for "${String(last.request).slice(0, 120)}" — reply \`confirm\` within 10 minutes, or \`cancel\`:\n${[...last.undo].reverse().map((u, i) => `${i + 1}. ${describeUndo(u)}`).join('\n')}`;
   }
   const rc = routineCommand(t);
@@ -264,12 +279,13 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
   }
   const m = run ? [t, routine.changes || routine.request] : /^(?:x3\s+)?admin\s+([\s\S]+)$/i.exec(t);
   if (!m) return null;
+  pending=null;
   const ctx = await context(guild, opts.ownerIds || [], opts.protect || []);
   let raw;
   // Discord turns picked channels/roles into <#id>/<@&id>; the model only knows names, so swap them back (Dec 8 fix).
   const request = m[1].replace(/<#(\d{17,20})>/g, (all, id) => { const c = ctx.channels.find(x => x.id === id); return c ? '#' + c.name : all; })
     .replace(/<@&(\d{17,20})>/g, (all, id) => { const r = ctx.roles.find(x => x.id === id); return r ? r.name : id === guild.id ? '@everyone' : all; });
-  const hint = routine ? `Base the steps on the owner's saved routine "${routine.name}" (originally: "${String(routine.request).slice(0, 200)}"): ${JSON.stringify(routine.ops).slice(0, 2000)}\nApply only the changes the owner asks for now; keep everything else the same.` : examples();
+  const hint = routine ? `Base the steps on the owner's saved routine "${routine.name}" (originally: "${String(routine.request).slice(0, 200)}"): ${JSON.stringify(routine.ops).slice(0, 2000)}\nApply only the changes the owner asks for now; keep everything else the same.` : cfg.X3_LEARNING==='off' ? '' : examples();
   try { raw = routine && !routine.changes ? { question: '', steps: routine.ops } : await (opts.plan || plan)(request, ctx, cfg, hint); } catch (e) { return `Couldn't plan that (${String(e.message).slice(0, 120)}). Try simpler wording.`; }
   const ops = Array.isArray(raw.steps) ? raw.steps : [];
   if (!ops.length) return raw.question ? `❓ ${raw.question}` : 'I couldn\'t turn that into admin steps. Try `admin help`.';
@@ -278,9 +294,9 @@ async function handle(client, guild, text, by, cfg, opts = {}) {
   const reads = steps.filter(s => A.READ_ONLY.has(s.op)), writes = steps.filter(s => !A.READ_ONLY.has(s.op));
   const out = [];
   for (const s of reads) { try { out.push(await info(client, guild, s, ctx)); } catch (e) { out.push(friendly(e)); } }
-  if (writes.length) { pending = { steps: writes, ops, request: routine ? `${routine.name}${routine.changes ? ': ' + routine.changes : ''}` : request, routine: routine?.name, by, at: Date.now() }; out.push((routine ? `-# Routine **${routine.name}**\n` : '') + A.preview(writes, errors)); }
+  if (writes.length) { pending = { guildId:guild.id, steps: writes, ops: errors.length || reads.length || ops.length!==writes.length ? [] : ops, request: routine ? `${routine.name}${routine.changes ? ': ' + routine.changes : ''}` : request, routine: routine?.name, by, at: Date.now() }; out.push((routine ? `-# Routine **${routine.name}**\n` : '') + A.preview(writes, errors)); }
   else if (errors.length) out.push(`Couldn't do:\n${errors.join('\n')}`);
   return out.join('\n\n');
 }
 
-module.exports = { handle, runStep, runUndo, describeUndo, schema, system, examples, confirmed, ROUTINES, _reset: () => { pending = null; }, _pending: () => pending };
+module.exports = { clearPending:()=>{ pending=null; }, handle, runStep, runUndo, describeUndo, schema, system, examples, learnable, confirmed, ROUTINES, _reset: () => { pending = null; }, _pending: () => pending };

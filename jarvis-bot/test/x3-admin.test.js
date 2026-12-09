@@ -131,7 +131,7 @@ test('learning: confirmed requests become examples; save/run/list/forget routine
   const plan = async (q, ctx, cfg, hint) => { hints.push(hint || ''); return { question: '', steps: [{ op: 'msg.post', channel: 'announcements', text: q.includes('Friday') ? 'Closed Friday' : 'Open Saturday' }] }; };
   await R.handle(client, g, 'admin announce closed Friday', by, {}, { plan, ownerIds: [by] });
   await R.handle(client, g, 'confirm', by, {});
-  assert.match(R.examples(), /announce closed Friday/);
+  assert.doesNotMatch(R.examples(), /announce closed Friday/, "announcement content stays out of automatic learning");
   assert.match(await R.handle(client, g, 'admin save last as Closure Notice', by, {}), /Saved routine \*\*closure-notice\*\*/);
   assert.match(await R.handle(client, g, 'admin routines', by, {}), /closure-notice/);
   const again = await R.handle(client, g, 'admin run closure-notice', by, {}, { plan, ownerIds: [by] });
@@ -145,4 +145,23 @@ test('learning: confirmed requests become examples; save/run/list/forget routine
   assert.equal(R.confirmed().length, 0, 'undone work is not an example');
   assert.match(await R.handle(client, g, 'admin forget closure notice', by, {}), /Forgot/);
   assert.equal(sent.length, 0);
+});
+
+test('a role already assigned is not removed by undo; administrator grants rejected at execution',async()=>{
+  const {g}=fakeGuild();
+  const role=ctx().roles[0];
+  g.members.fetch=async()=>({user:{bot:false},roles:{cache:new Set([role.id])}});
+  const step={op:'role.add',member:{id:'m'},role};
+  assert.equal((await R.runStep({},g,step)).undo,undefined);
+  g.roles.fetch=async()=>({permissions:{has:()=>true}});
+  await assert.rejects(R.runStep({},g,step),/changed/);
+});
+test('admin confirmation is bound to initiator and server',async()=>{
+  R._reset();
+  const {g,sent}=fakeGuild(), client={user:{id:'9'}};
+  await R.handle(client,g,'admin post notice','1',{}, {plan:async()=>({steps:[{op:'msg.post',channel:'announcements',text:'notice'}]})});
+  assert.match(await R.handle(client,g,'confirm','2',{}),/another owner/);
+  assert.match(await R.handle(client,{...g,id:'other'},'confirm','1',{}),/another owner/);
+  assert.equal(sent.length,0);
+  await R.handle(client,g,'cancel','1',{});
 });

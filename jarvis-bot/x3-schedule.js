@@ -52,7 +52,11 @@ function parsePT(msg, known) {
   if (!/raid.?helper/i.test(msg.author) || !msg.embeds.length) return null;
   const e = msg.embeds[0], text = allText(e);
   if (!/\bPT\b/.test(text)) return null;
-  const start = firstStamp(text), day = start ? dayKey(start) : textDate(e.title || text, msg.at);
+  // Raid-Helper's "until" timestamp closes voting; it is not a session time.
+  const body=text.split('\n').filter(line=>!/(?:until\s*:|web view|gcal|premium)/i.test(line)).join('\n');
+  const stamp=firstStamp(body);
+  const day=textDate(e.title,msg.at) || (stamp ? dayKey(stamp) : textDate(body,msg.at));
+  const start=stamp && dayKey(stamp)===day ? stamp : null;
   if (!day) return null;
   // Slots: a line with a time starts a slot; the lines under it (until the next time) are the names.
   const slots = []; let cur = null;
@@ -113,8 +117,10 @@ function formatDay(posts, day) {
     if (s.declined.length) lines.push(`  - ❌ follow up: ${s.declined.slice(0, 15).join(', ')}`);
     if (s.tentative.length) lines.push(`  - ❔ ${s.tentative.slice(0, 15).join(', ')}`);
   }
-  const p = posts.pt.filter(x => x.day === day).pop();
-  if (!p) lines.push('- PT: no booking post yet.');
+  const matches=posts.pt.filter(x=>x.day===day);
+  const p=matches[0];
+  if (matches.length>1) lines.push('- PT: multiple booking posts for this day. Verify the active post before offering slots.');
+  else if (!p) lines.push('- PT: no booking post yet.');
   else if (!p.slots.length) lines.push('- PT: booking post is up (open it to see who booked).');
   else {
     const open = p.slots.filter(s => !s.who.length).map(s => s.time), taken = p.slots.filter(s => s.who.length);
@@ -134,10 +140,16 @@ async function knownNames(guild, msgs) {
   const ids = new Set();
   for (const m of msgs) for (const e of m.embeds || []) for (const s of [e.description, ...(e.fields || []).map(f => f.value)]) for (const x of String(s || '').matchAll(/<@!?(\d+)>/g)) ids.add(x[1]);
   const known = {};
-  for (const id of [...ids].slice(0, 60)) {
-    try { const mem = await guild.members.fetch(id); known[id] = mem.displayName; }
-    catch { try { const u = await guild.client.users.fetch(id); known[id] = u.globalName || u.username; } catch {} }
+  const pending=[...ids].slice(0,60);
+  // Reuse cached display names and bound parallel Discord lookups.
+  async function worker() {
+    while (pending.length) {
+      const id=pending.shift();
+      try { const mem = guild.members.cache?.get(id) || await guild.members.fetch(id); known[id] = mem.displayName; }
+      catch { try { const u = await guild.client.users.fetch(id); known[id] = u.globalName || u.username; } catch {} }
+    }
   }
+  await Promise.all(Array.from({length:Math.min(4,pending.length)},worker));
   return known;
 }
 async function load(client, cfg = {}) {
@@ -150,7 +162,7 @@ async function load(client, cfg = {}) {
   const known = guild ? await knownNames(guild, [...raw.schedule, ...raw.pt]) : {};
   const posts = collectPosts(raw.schedule.map(plain), raw.pt.map(plain), known);
   // Dec 8: PT posts Jarvis made himself (x3-pt.js) come from his booking store, names included.
-  try { posts.pt.push(...require('./x3-pt').posts()); } catch (e) { problems.push(`Couldn't read Jarvis's PT bookings (${e.message.slice(0, 80)}).`); }
+  try { posts.pt.push(...require('./x3-pt').posts(ids.pt)); } catch (e) { problems.push(`Couldn't read Jarvis's PT bookings (${e.message.slice(0, 80)}).`); }
   return { posts, problems };
 }
 async function report(client, cfg, now = Date.now()) {
@@ -178,4 +190,4 @@ async function rawPT(client, cfg = {}) {
   const parsed = parsePT(m, {});
   return `Newest Raid-Helper PT post, as Jarvis reads it:\n\`\`\`\n${body.replace(/\`\`\`/g, "'''").slice(0, 1500)}\n\`\`\`\nParsed: ${parsed ? parsed.slots.map(s => `${s.time} [${s.who.join(' | ') || 'open'}]`).join(', ') : 'not recognised'}`;
 }
-module.exports = { rawPT, load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };
+module.exports = { knownNames, rawPT, load, plain, parseApollo, parsePT, collectPosts, missingFor, formatDay, expectedSessions, report, nightly, dayKey, addDays, textDate, names, DEFAULTS };

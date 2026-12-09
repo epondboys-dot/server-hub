@@ -305,6 +305,7 @@ client.on(Events.InteractionCreate, async i => {
   catch (e) { console.error('pt booking:', e.message); try { await i.reply({ content: 'Booking didn\'t go through. Try again in a moment.', flags: 64 }); } catch {} }
 });
 
+let x3PreviewBusy=false;
 client.on(Events.MessageCreate, async msg => {
   const isDM = !msg.guild;
   const meta = {channel:msg.channelId,author:msg.author.id,owner:owners.includes(msg.author.id),bot:msg.author.bot,
@@ -330,6 +331,7 @@ client.on(Events.MessageCreate, async msg => {
     }
     // Dec 8 (owner): Jarvis for X3 staff (#pt-team, #front-desk). Only when addressed; read-only; never reaches project work.
     if (policy.profile === 'x3-staff') {
+      if (!require('./x3-staff').privateChannel(msg.channel)) return;
       try { const r = await require('./x3-staff').answer(text, meta.mentioned, client, cfg); return r ? reply(r) : undefined; }
       catch (e) { console.error('x3 staff:', e.message); return reply('Sorry, I can\'t answer right now. Try again in a minute.'); }
     }
@@ -339,6 +341,7 @@ client.on(Events.MessageCreate, async msg => {
         const sc = require('./x3-schedule'), x3 = (await client.channels.fetch(cfg.X3_SCHEDULE_CHANNEL || sc.DEFAULTS.schedule)).guild;
         const ch = await client.channels.fetch(staffSet[2]);
         if (!ch || !ch.guild || ch.guild.id !== x3.id) return reply('That channel isn\'t in the X3 server.');
+        if (/^on$/i.test(staffSet[1]) && !require('./x3-staff').privateChannel(ch)) return reply('Staff Jarvis requires a private channel. Check View Channel for everyone first.');
         return reply(require('./x3-staff').setChannel(registry, path.join(os.homedir(), '.jarvis-channels.json'), staffSet[2], /on/i.test(staffSet[1]), msg.channelId));
       } catch (e) { return reply('Couldn\'t change that channel: ' + String(e.message).slice(0, 120)); }
     }
@@ -354,32 +357,42 @@ client.on(Events.MessageCreate, async msg => {
     }
     // Dec 8 (owner): Jarvis's own PT booking posts. "pt posts thu-fri" -> preview -> "confirm". A bare confirm/cancel
     // goes to whichever preview (PT or admin) was shown most recently.
-    if (policy.profile === 'x3-owner' && meta.owner) {
-      const ptp = require('./x3-pt'), adm0 = require('./x3-admin-run');
-      const bare = /^(confirm|cancel)[.!]*$/i.test(text);
-      if (/^pt\s+posts?\b/i.test(text) || (bare && ptp.pendingAt() && ptp.pendingAt() > (adm0._pending()?.at || 0))) {
-        try {
-          const sc = require('./x3-schedule'), ptId = cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt;
-          const existing = async () => new Set((await sc.load(client, cfg)).posts.pt.map(p => p.day));
-          let canPost = null;
-          try { const ch = await client.channels.fetch(ptId); canPost = ch.permissionsFor(client.user)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks']) ?? null; } catch {}
-          const r = await withTyping(msg.channel, () => ptp.command(text, { client, ptChannelId: ptId, by: msg.author.id, existing, canPost }));
-          if (r) return reply(r);
-        } catch (e) { return reply('PT posts failed: ' + String(e.message).slice(0, 150)); }
-      }
-    }
-    // Dec 8 (owner): X3 server admin. "admin <request>" -> preview -> "confirm". Owner only, this channel only.
-    if (policy.profile === 'x3-owner' && meta.owner) {
-      const adm = require('./x3-admin-run');
-      if (/^(?:x3\s+)?admin\b|^undo\s+admin\b/i.test(text) || (adm._pending() && /^(confirm|cancel)[.!]*$/i.test(text))) {
-        try {
-          const sc = require('./x3-schedule'), sched = cfg.X3_SCHEDULE_CHANNEL || sc.DEFAULTS.schedule;
-          const guild = (await client.channels.fetch(sched)).guild;
-          const r = await withTyping(msg.channel, () => adm.handle(client, guild, text, msg.author.id, cfg,
-            { ownerIds: owners, protect: [msg.channelId, sched, cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt, cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT] }));
-          if (r) return reply(r);
-        } catch (e) { return reply('X3 admin failed: ' + String(e.message).slice(0, 150)); }
-      }
+    if (policy.profile === 'x3-owner' && meta.owner && /^(?:pt\s+posts?\b|(?:x3\s+)?admin\b|undo\s+admin\b|(?:confirm|cancel)[.!]*$)/i.test(text)) {
+      if (x3PreviewBusy) return reply('Wait for the current X3 request to finish, then retry.');
+      x3PreviewBusy=true;
+      try {
+        const ptp = require('./x3-pt'), adm0 = require('./x3-admin-run');
+        const bare = /^(confirm|cancel)[.!]*$/i.test(text);
+        // A new request supersedes any older preview, including one of the other kind.
+        if (!bare) { ptp.clearPending(); adm0.clearPending(); }
+        if (/^pt\s+posts?\b/i.test(text) || (bare && ptp.pendingAt() && ptp.pendingAt() > (adm0._pending()?.at || 0))) {
+          try {
+            const sc = require('./x3-schedule'), ptId = cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt;
+            const existing = async () => {
+              const {posts,problems}=await sc.load(client,cfg);
+              if (problems.some(p=>/pt-schedule|PT bookings/i.test(p))) throw Error('Cannot verify existing PT posts. Check access and booking storage.');
+              return new Set(posts.pt.map(p=>p.day));
+            };
+            const ch = await client.channels.fetch(ptId);
+            if (ch.guild?.id!==msg.guild.id) return reply('X3 server mismatch. Check PT settings.');
+            const canPost = ch.permissionsFor(client.user)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks']) ?? null;
+            const r = await withTyping(msg.channel, () => ptp.command(text, { client, ptChannelId: ptId, by: msg.author.id, existing, canPost }));
+            if (r) return reply(r);
+          } catch (e) { return reply('PT posts failed: ' + String(e.message).slice(0, 150)); }
+        }
+        // Server admin shares the PT preview lock and confirmation window.
+        const adm = require('./x3-admin-run');
+        if (/^(?:x3\s+)?admin\b|^undo\s+admin\b/i.test(text) || (adm._pending() && /^(confirm|cancel)[.!]*$/i.test(text))) {
+          try {
+            const sc = require('./x3-schedule'), sched = cfg.X3_SCHEDULE_CHANNEL || sc.DEFAULTS.schedule;
+            const guild = (await client.channels.fetch(sched)).guild;
+            if (guild.id!==msg.guild.id) return reply('X3 server mismatch. Check schedule settings.');
+            const r = await withTyping(msg.channel, () => adm.handle(client, guild, text, msg.author.id, cfg,
+              { ownerIds: owners, protect: [msg.channelId, sched, cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt, cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT] }));
+            if (r) return reply(r);
+          } catch (e) { return reply('X3 admin failed: ' + String(e.message).slice(0, 150)); }
+        }
+      } finally { x3PreviewBusy=false; }
     }
     if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?pt\s+raw[.!?]*$/i.test(text)) {
       try { return reply(await require('./x3-schedule').rawPT(client, cfg)); } catch (e) { return reply('Couldn\'t read #pt-schedule: ' + String(e.message).slice(0, 120)); }
