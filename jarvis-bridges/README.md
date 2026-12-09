@@ -89,6 +89,11 @@ sudo launchctl kickstart -k system/com.pondboys.jarvis-bot
 4. In the Bridges channel have a founder send `look bridges What does the app do?`, then `health`. Expect a project answer and a one-line refusal respectively. A founder DM receives no reply. Test that X3 ignores a staff account. Alerts and daily posts go to the owner channel or owner DM.
 5. Use `plan bridges <request>`, `revise T<n> <change>`, `go T<n>`, then `push T<n>`. Only the original requester may act on their task, including retry or cancel. Everyone admitted to the channel can see its status. The channel runner gives the local model a bounded snapshot of committed project source and relevant project documents. Approved edits become a review branch. No project code or tests execute on the shared bot account. Review the diff and run checks before a founder merges on GitHub. A read-only deploy key allows local work. A project-scoped write-enabled deploy key is required for branch publishing.
 
+Since Dec 9 (first live founder test), founders can also talk plainly: "I want to plan changes to ..." or "change the
+word X on the home screen to red" starts a plan (read-only until `go`), and "send an email to x@y.com saying ..." saves a
+Bridges Gmail draft (never sent). Plans search the code for words named in the request. Files over 20 KB are shown to
+the model only as read-only excerpts, so an edit that needs one is refused in the channel and goes to an owner-run agent.
+
 ## How agent work reaches the app (Nov 27)
 
 Agent finishes a Bridges task -> Jarvis pushes it to branch `jarvis/T<n>` on the nonprofit repo and posts a review link ->
