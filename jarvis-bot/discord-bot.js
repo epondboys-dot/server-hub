@@ -270,6 +270,7 @@ const HELP = [
   '- **Per project:** `use sixes codex model astra 6 medium effort` (or "for sixes use codex astra 6 on medium"); `use retro plans codex low effort` + `use retro builds claude high effort` to split; `use sixes default` clears. `models` shows all. Words in a request still win.',
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- `merge pr <n> [project]` does the same for a pull request someone else opened, like Codex (hub by default); `confirm merge pr <n>`.',
+  '- `prs` lists open pull requests; `pr <n>` (or `show pr <n>`) shows one without merging. `clear tasks` empties the `tasks` list (nothing deleted; `tasks all` shows past ones).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers',
