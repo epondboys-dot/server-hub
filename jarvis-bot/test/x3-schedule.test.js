@@ -48,3 +48,13 @@ test('names and dates helpers', () => {
   assert.equal(s.textDate('PT — Fri Jan 1', Date.parse('2026-12-30T12:00:00Z')), '2027-01-01');
   assert.equal(s.dayKey(Date.parse('2026-12-08T03:00:00Z')), '2026-12-07'); // 10 PM Eastern is still the 7th
 });
+
+test('schedule display names reuse cached members and bound outstanding lookups',async()=>{
+  let current=0,peak=0,calls=0;
+  const members={cache:new Map([['1',{displayName:'cached'}]]),fetch:async id=>{
+    calls++;peak=Math.max(peak,++current);await new Promise(r=>setImmediate(r));current--;return {displayName:id};
+  }};
+  const description=Array.from({length:12},(_,i)=>'<@'+(i+1)+'>').join(' ');
+  const result=await require('../x3-schedule').knownNames({members},[{embeds:[{description}]}]);
+  assert.equal(calls,11);assert.equal(result['1'],'cached');assert.equal(peak,4);
+});

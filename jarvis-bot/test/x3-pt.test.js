@@ -69,3 +69,37 @@ test('owner flow: preview, skip already-posted days, confirm posts and stores; r
   assert.equal(await P.command('confirm', ctx, now), null, 'nothing pending');
   assert.match(await P.command('pt posts', ctx, now), /PT posts: `pt posts thu-fri`/);
 });
+
+test('invalid dates and times never silently switch to default slots',()=>{
+  assert.deepEqual(P.parseDays('Feb 30','2026-12-08'),[]);
+  assert.deepEqual(P.parseSlots('fri 10-12'),['10:00 AM','10:30 AM','11:00 AM','11:30 AM']);
+  assert.deepEqual(P.parseSlots('wed 1:30pm-3pm'),['1:30 PM','2:00 PM','2:30 PM']);
+  for(const s of ['wed 5pm-1pm','fri 13pm-4pm','wed 1:45pm-3pm','wed 15 minutes']) assert.deepEqual(P.parseSlots(s),[]);
+});
+test('a started booking cannot be moved and the waitlist cannot inherit a past slot',()=>{
+  const post={day:'2026-12-09',slots:[{time:'1:00 PM',who:[{id:'a'},{id:'b'}]},{time:'2:00 PM',who:[]}]};
+  const before=JSON.stringify(post);
+  assert.match(P.choose(post,{id:'a'},'1',Date.parse('2026-12-09T18:10Z')),/started/);
+  assert.equal(JSON.stringify(post),before);
+});
+test('confirm rechecks duplicates, binds owner and preserves bookings arriving during send',async()=>{
+  fs.mkdirSync(path.dirname(P.STORE()),{recursive:true});
+  fs.writeFileSync(P.STORE(),JSON.stringify({posts:{m1:{channelId:'ch',day:'2026-12-11',slots:[{time:'1:00 PM',who:[]},{time:'1:30 PM',who:[]}]}}}));
+  const now=Date.parse('2026-12-08T22:00Z');
+  const client={channels:{fetch:async()=>({id:'ch',send:async()=>{
+    const db=JSON.parse(fs.readFileSync(P.STORE()));
+    db.posts.m1.slots[1].who.push({name:'new',id:'2'});
+    fs.writeFileSync(P.STORE(),JSON.stringify(db));
+    return {id:'next'};
+  }})}};
+  let existing=new Set();
+  const ctx={client,ptChannelId:'ch',by:'owner',existing:async()=>existing};
+  await P.command('pt posts wed-thu',ctx,now);
+  existing=new Set(['2026-12-10']);
+  assert.match(await P.command('confirm',{...ctx,by:'other'},now),/another owner/);
+  assert.match(await P.command('confirm',ctx,now),/Skipped Thu/);
+  assert.deepEqual(P.posts('ch').find(p=>p.id==='m1').slots[1].who,['new']);
+  assert.deepEqual(P.posts('other'),[]);
+  fs.writeFileSync(P.STORE(),'{');
+  assert.throws(()=>P.posts(),/storage invalid/);
+});

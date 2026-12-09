@@ -209,3 +209,9 @@ Use `google status` and `bridges google status` in an owner DM to verify live ac
 ### Bridges Google for founders (Dec 8)
 
 In the Bridges founders' channel, founders can use `drive search <title>`, `drive ask <n> <question>`, `mail summary`, `mail reply <n>` and `mail draft to <address> about <topic>`. These always use the **Bridges** account. Drive only searches the approved `BRIDGES_DRIVE_FOLDER_ID` folder. Gmail only shows mail **you labeled `Jarvis-Founders`** in the Bridges Gmail (from the last 7 days). Drafts only, never send. The owner's personal account can't be reached from that channel. It's off until you add `"google"` to that channel's `commands` in `/Users/jarvis/.jarvis-channels.json`. Reply numbers belong to the founder who listed them.
+
+### X3 operator checks
+
+In the private X3 owner channel, check `schedule`, `pt raw`, `permissions` and `admin routines`. Compare a real open and occupied slot with the PT post. Try `pt post tomorrow` and `cancel` before a live posting. New PT or admin requests supersede earlier previews. The owner and server must match. Bookings persist in ~/hub/x3-pt-bookings.json. If the store is unreadable, resolve it from a verified backup before retrying. A private response failure does not reverse a saved booking. Check the schedule before reposting.
+
+Only enable staff replies in channels restricted to authorized staff. Jarvis refuses public channels but cannot certify every custom role or member override. Check Discord's role view separately. Staff and admin model requests require installed loopback weights. Tasks marked training off are excluded from all example exports. Eligible structural admin patterns may guide X3 alone. Explicitly saved routines and the private admin audit are operational records, separate from training. X3_LEARNING=off disables automatic examples.

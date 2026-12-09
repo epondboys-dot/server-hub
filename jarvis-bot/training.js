@@ -137,16 +137,19 @@ function collectSegments(state) {
     const file = path.join(SEGMENT_DIR(name), 'examples.jsonl');
     if (!seg.on()) { out[name] = 'off'; continue; }
     const rows = [];
-    for (const t of Object.values(state.tasks || {})) if (seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
+    for (const t of Object.values(state.tasks || {})) if (t.training === 'on' && seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
     if (name === 'x3') {
       // X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
-      try { for (const a of require('./x3-admin-run').confirmed()) rows.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request, system: SYSTEM.admin,
+      try { for (const a of require('./x3-admin-run').confirmed().filter(require('./x3-admin-run').learnable)) rows.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request, system: SYSTEM.admin,
         assistant: JSON.stringify({ steps: a.ops }), meta: { verdict: 'owner confirmed', ...(a.routine && { routine: a.routine }) } }); } catch {}
     }
     const prev = new Map();
     for (const l of String(readOr(file, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); prev.set(e.meta.key, e); } catch {} }
+    const active = new Set(rows.filter(r=>![r.user,r.assistant].some(v=>mask(v)!==v || /\[masked\]/i.test(v))).map(r=>r.key));
+    for (const k of prev.keys()) if (!active.has(k)) prev.delete(k);
     const now = new Date().toISOString();
     for (const r of rows) {
+      if (!active.has(r.key)) continue;
       if (!String(r.assistant || '').trim()) continue;
       const p = prev.get(r.key);
       prev.set(r.key, { messages: [{ role: 'system', content: r.system || seg.system }, { role: 'user', content: mask(r.user).slice(0, MAX_PROMPT) },

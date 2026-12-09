@@ -51,3 +51,22 @@ test('model reasoning is never shown', () => {
   assert.equal(S.clean('<think>hmm</think>Open: 1:30, 2:00.'), 'Open: 1:30, 2:00.');
   assert.equal(S.clean('Open: 1:30.'), 'Open: 1:30.');
 });
+
+test('staff channel must deny public viewing and local models must prove local weights',async()=>{
+  const guild={roles:{everyone:{}}};
+  assert.equal(S.privateChannel({guild}),false);
+  for (const visible of [true,false]) assert.equal(S.privateChannel({guild,permissionsFor:()=>({has:()=>visible})}),!visible);
+  const {chat}=require('../x3-local');
+  const sent=[];
+  const mock=async(url,opt)=>{sent.push(opt.body);return Response.json({remote_host:'remote',details:{family:'a'}});};
+  const data={model:'a',messages:['private']};
+  await assert.rejects(chat({OLLAMA_URL:'http://example.org'},data,500,mock));
+  await assert.rejects(chat({},data,500,mock));
+  assert.deepEqual(sent,['{"model":"a"}']);
+});
+
+test('unavailable schedule is reported directly without asking the model to guess',async()=>{
+  const out=await S.answer('Jarvis, which PT slots are open?',false,null,{},{
+    schedule:async()=>{throw Error('offline');},ask:()=>assert.fail('no inference')});
+  assert.match(out,/unavailable/);
+});
