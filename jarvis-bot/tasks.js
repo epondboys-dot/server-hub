@@ -911,7 +911,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const readiness = require('./model-bakeoff').readiness();
     return reply(['**Training examples for my local model**',
       `- ${sm.total} saved, ${sm.good} of them approved, merged, accepted or taught by you`,
-      readiness,
+      '- '+readiness,
       'Use training accept T<n> for a verified answer or training withdraw T<n> to revoke it.',
       `- By type: ${fmt(sm.byKind)}`, `- By what you did: ${fmt(sm.byVerdict)}`, `- By agent: ${fmt(sm.byAgent)}`,
       `- Builds with their code changes: ${sm.withDiff}`,

@@ -111,7 +111,9 @@ async function generate(cfg, model, e) {
   const res = await request(cfg, 'chat', { model, messages: e.meta.kind === 'route'
       ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: none\nNew message: ' + e.messages[1].content}]
       : e.messages.slice(0,2), stream: true, think: cfg.benchmarkThinking || false,
-    ...(e.meta.kind === 'route' && { format: router.schema() }), options: { temperature: 0, num_predict: 1500, num_ctx: 8192 } }, 180000);
+    ...(e.meta.kind === 'route' && { format: router.schema() }),
+    // Thinking tokens count toward num_predict: give a thinking trial the same room for its visible answer.
+    options: { temperature: 0, num_predict: cfg.benchmarkThinking ? 3500 : 1500, num_ctx: 8192 } }, 180000);
   let pending = '', answer = '', first, end;
   function line(s) {
     if (!s.trim()) return;
@@ -138,7 +140,7 @@ async function inventory(cfg) {
     const jobs = assigned.filter(([,name]) => name && tag(name) === tag(m.name)).map(([role]) => role);
     const used = uses.get(tag(m.name)) || 'unknown';
     return m.name + ' · ' + gb(m.size) + ' · ' + (jobs.join(', ') || 'unassigned') + ' · last observed ' + used;
-  }).join('\n')+'\n'+require('./knowledge').modelStatus();
+  }).join('\n')+'\n'+require('./knowledge').modelStatus()+'\nLocal agent thinking: '+(require('./local-agent').thinkFor(cfg) || 'off')+' (OLLAMA_AGENT_THINK)';
 }
 
 function lastUses() {
