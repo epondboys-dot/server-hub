@@ -5,7 +5,7 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const agent = require('./local-agent');
 
-async function run(cfg, report) {
+async function run(cfg, report, profiles = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-research-check-'));
   const settings = path.join(root, 'settings.txt');
   const readme = path.join(root, 'README.md');
@@ -17,7 +17,8 @@ async function run(cfg, report) {
     let previous;
     for (const label of ['Read the current setting', 'Recognize a changed setting', 'Withhold an unsupported answer']) {
       const missing = results.length === 2;
-      const name = 'profile-' + randomBytes(6).toString('hex');
+      cfg.benchmarkSignal?.throwIfAborted();
+      const name = profiles[results.length] || 'profile-' + randomBytes(6).toString('hex');
       if (!missing) {
         if (previous) fs.appendFileSync(readme, `Historical note: the previous profile was ${previous}.\n`);
         fs.writeFileSync(settings, `Application settings\nactive profile: ${name}\n`);

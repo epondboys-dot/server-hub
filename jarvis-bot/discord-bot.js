@@ -48,6 +48,7 @@ const cfg = {
   ...loadEnv(ENV_FILE),
 };
 
+knowledge.configure(cfg);
 try { require('./training').configure(cfg); } catch {} // separate Bridges / X3 learning spaces (BRIDGES_LEARNING, X3_LEARNING)
 const token = cfg.DISCORD_BOT_TOKEN || '';
 const owners = (cfg.OWNER_DISCORD_ID || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -336,8 +337,15 @@ client.on(Events.MessageCreate, async msg => {
     // Dec 8 (owner): Jarvis for X3 staff (#pt-team, #front-desk). Only when addressed; read-only; never reaches project work.
     if (policy.profile === 'x3-staff') {
       if (!require('./x3-staff').privateChannel(msg.channel)) return;
-      try { const r = await require('./x3-staff').answer(text, meta.mentioned, client, cfg); return r ? reply(r) : undefined; }
+      const staff = require('./x3-staff');
+      if (staff.addressed(text,meta.mentioned)===null) return;
+      try { return reply(await withTyping(msg.channel,()=>staff.answer(text,meta.mentioned,client,cfg))); }
       catch (e) { console.error('x3 staff:', e.message); return reply('Sorry, I can\'t answer right now. Try again in a minute.'); }
+    }
+    if (policy.profile === 'x3-owner' && meta.owner) {
+      const staff = require('./x3-staff');
+      const direct = staff.ptRequest(staff.addressed(text,true));
+      if (direct) return reply(await withTyping(msg.channel,()=>staff.ptAnswer(direct,client,cfg)));
     }
     const staffSet = policy.profile === 'x3-owner' && meta.owner && /^staff\s+jarvis\s+(on|off)\s+<#(\d{17,20})>[.!]*$/i.exec(text);
     if (staffSet) {
@@ -353,6 +361,9 @@ client.on(Events.MessageCreate, async msg => {
     if (policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?schedule(?:\s+check)?[.!?]*$/i.test(text)) {
       try { await msg.channel.sendTyping(); return reply(await require('./x3-schedule').report(client, cfg)); }
       catch (e) { return reply('Schedule check failed: ' + String(e.message).slice(0, 150)); }
+    }
+    if (policy.profile === 'x3-owner' && meta.owner && /^x3 acceptance[.!?]*$/i.test(text)) {
+      return withTyping(msg.channel, async () => reply(await require('./x3-acceptance').run(client,cfg,msg.guildId)));
     }
     const x3k = policy.profile === 'x3-owner' && meta.owner && /^(?:x3\s+)?(brief|week|weekly(?: report)?|permissions|permission check)[.!?]*$/i.exec(text);
     if (x3k) {
@@ -563,9 +574,20 @@ async function onText(msg, text) {
       return send(msg.channel, cmd === 'learning' ? require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()) : require('./capabilities').status());
     }
     if (/^reviewer(?:\s|$)/.test(cmd)) return await reviewer.command(text.slice(8), message => send(msg.channel, message), os.homedir(), cfg);
+    const verify = /^verify phrase ([0-9a-f]{12})$/.exec(cmd);
+    if (verify) {
+      if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId !== channelId)) return;
+      const list = tasks.loadPhrases();
+      const p = list.find(item=>item.source==='correction' && tasks.phraseId(item)===verify[1]);
+      if (!p) return send(msg.channel,'That correction changed or was already verified. Send phrases for the current list.');
+      p.source='verified';
+      tasks.savePhrases(list);
+      require('./training').collect();
+      return send(msg.channel,'Recorded your verification for that route.');
+    }
     if (cmd === 'phrases') {
       const list = tasks.loadPhrases();
-      return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');
+      return send(msg.channel, list.length ? `**Learned phrases** (\`forget phrase <n>\` removes one; teach one with "when I say X, I mean Y")\n${list.map((p, i) => `${i + 1}. "${p.text}" → ${p.route.intent === 'action' ? p.route.action : `${p.route.intent}${p.route.project ? ' ' + p.route.project : ''}`}${p.source==='correction' ? ' (verify phrase '+tasks.phraseId(p)+')' : ''}`).join('\n')}` : 'No learned phrases yet. Teach one: "when I say open trades, I mean the desk report". I also learn when you correct me.');
     }
     const forget = /^forget phrase (\d+)$/.exec(cmd);
     if (forget) {

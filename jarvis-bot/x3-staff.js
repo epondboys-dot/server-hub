@@ -17,7 +17,7 @@ const ROUTINE = `Usual X3 routine (the posted schedule data below wins if it dif
 - Nothing medical or personal ever goes in Discord.
 - Channel, role and permission changes go through the owner.`;
 const REFUSE = 'I keep medical and personal details out of Discord, so I can\'t help with that here. Please handle it in person or in the clinic\'s own system.';
-const HELP = 'Ask me by starting with "Jarvis," or @mentioning me. I can tell you what\'s on the schedule (today, tomorrow, this week), who\'s coming to a session, which PT slots are open or booked, and answer how-to questions about the gym routine and this Discord. I don\'t handle anything medical or personal, and I can\'t change the server; ask the owner for that.';
+const HELP = 'Ask me by starting with "Jarvis," or @mentioning me. Try "Jarvis, which PT slots are open tomorrow?" for posted times and the booking link. I can tell you what\'s on the schedule (today, tomorrow, this week), who\'s coming to a session, which PT slots are open or booked, and answer how-to questions about the gym routine and this Discord. I don\'t handle anything medical or personal, and I can\'t change the server; ask the owner for that.';
 
 // Returns the question if this message is addressed to Jarvis, else null.
 function addressed(text, mentioned) {
@@ -25,6 +25,38 @@ function addressed(text, mentioned) {
   const m = /^(?:hey\s+|hi\s+|ok\s+)?jarvis\b[\s,:!?-]*([\s\S]*)$/i.exec(t);
   if (m) return m[1].trim() || 'help';
   return mentioned ? (t || 'help') : null;
+}
+
+// Match only a single, unqualified availability request. A name, time limit or second
+// question changes its meaning and belongs in the regular staff question path.
+function ptRequest(q) {
+  const match = /^(?:(?:which|what)\s+PT\s+(?:slots?|times?)\s+(?:is|are)\s+(open|available|booked|taken)|(?:what(?:'s| is)\s+(open|available|booked|taken)\s+for\s+PT)|(?:show|list)\s+(?:the\s+)?(open|available|booked|taken)\s+PT\s+(?:slots?|times?))\s+(today|tomorrow)[?!.]*$/i.exec(q.trim());
+  if (!match) return null;
+  return {occupied:/^(booked|taken)$/i.test(match[1] || match[2] || match[3]), tomorrow:match[4].toLowerCase()==='tomorrow'};
+}
+
+async function ptAnswer(request, client, cfg, deps = {}) {
+  const sc = require('./x3-schedule');
+  const now = deps.now ?? Date.now();
+  const day = sc.addDays(sc.dayKey(now), request.tomorrow ? 1 : 0);
+  let snapshot;
+  try { snapshot = await (deps.ptDay || sc.ptDay)(client,cfg,day); }
+  catch { return 'PT schedule data is unavailable. Check the original booking post.'; }
+  const {posts,guildId,channelId} = snapshot;
+  if (!posts.length) return day+' PT: no booking post found in the available history.';
+  if (posts.length>1) return day+' PT: multiple booking posts found. Confirm the active post before offering slots.';
+  const post = posts[0];
+  const source = '<https://discord.com/channels/'+guildId+'/'+channelId+'/'+post.id+'>';
+  if (!post.slots.length) return day+' PT: slot details unavailable. '+source;
+  const times = [];
+  for (const slot of post.slots) {
+    const match = /^(1[0-2]|[1-9]):([0-5]\d)\s*(AM|PM)$/i.exec(slot.time);
+    if (!match) return day+' PT: unclear slot time. Check the booking post. '+source;
+    const hour = (+match[1]%12)+(match[3].toUpperCase()==='PM'?12:0);
+    if (!request.occupied && require('./x3-pt').etMs(day,hour,+match[2])<=now) continue;
+    if (Boolean(slot.who.length)===request.occupied) times.push(slot.time);
+  }
+  return day+' PT '+(request.occupied?'booked':'still open')+' (Eastern): '+(times.join(', ') || 'none')+'. '+source;
 }
 
 async function scheduleText(client, cfg, now = Date.now()) {
@@ -62,6 +94,8 @@ async function answer(text, mentioned, client, cfg, deps = {}) {
   if (q === null) return null;
   if (/^(help|what can you do\??)$/i.test(q)) return HELP;
   if (PRIVATE.test(q)) return REFUSE;
+  const direct = ptRequest(q);
+  if (direct) return ptAnswer(direct,client,cfg,deps);
   const needsSchedule=SCHEDULE.test(q);
   const data = needsSchedule ? await (deps.schedule || scheduleText)(client, cfg).catch(() => '') : '';
   if (needsSchedule && !data) return 'Schedule data is unavailable right now. Check the original posts.';
@@ -90,4 +124,4 @@ function setChannel(registry, file, id, on, ownerChannel) {
     : `Staff Jarvis is off in <#${id}>.`;
 }
 
-module.exports = { privateChannel, clean, answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };
+module.exports = { ptRequest, ptAnswer, privateChannel, clean, answer, addressed, setChannel, scheduleText, RULE, PRIVATE, SCHEDULE, HELP, REFUSE };

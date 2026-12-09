@@ -76,9 +76,22 @@ const TOOLS = [
   { type: 'function', function: { name: 'search', description: 'Search the project files for a word or regular expression; returns file:line matches.', parameters: { type: 'object', properties: { pattern: { type: 'string' } }, required: ['pattern'] } } },
 ];
 
+// Thinking level for the local agent. Bake-offs set their own (off or the trial level) so runs stay comparable;
+// otherwise the owner's OLLAMA_AGENT_THINK setting (low, medium or high) applies, and anything else means off.
+function thinkFor(cfg) {
+  if (cfg.benchmarkSignal) return cfg.benchmarkThinking || false;
+  const level = String(cfg.OLLAMA_AGENT_THINK || '').trim().toLowerCase();
+  return ['low', 'medium', 'high'].includes(level) ? level : false;
+}
+
 async function chat(cfg, messages, timeoutMs, mode = { tools: TOOLS }) {
-  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, signal: cfg.benchmarkSignal ? AbortSignal.any([cfg.benchmarkSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify({ model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, ...mode, options: { temperature: 0.2, num_ctx: 32768 }, messages }) });
+  const signal = cfg.benchmarkSignal ? AbortSignal.any([cfg.benchmarkSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  const call = think => fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think, ...mode, options: { temperature: 0.2, num_ctx: 32768 }, messages }) });
+  const think = thinkFor(cfg);
+  let res = await call(think);
+  // A brain swapped back to a model without thinking levels rejects the owner's setting; answer without thinking.
+  if (res.status === 400 && think && !cfg.benchmarkSignal) res = await call(false);
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   return (await res.json()).message || {};
 }
@@ -165,4 +178,4 @@ async function ask(cfg, { root, project, question, knowledge, note, checks, dead
   return { text: '', confident: false, rounds: MAX_ROUNDS, ms: Date.now() - started, model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b' };
 }
 
-module.exports = { ask, draftChecklist, _test: { inside, listFiles, readFile, searchFiles } };
+module.exports = { ask, draftChecklist, thinkFor, _test: { inside, listFiles, readFile, searchFiles, chat } };

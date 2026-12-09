@@ -47,11 +47,24 @@ included), won the router test, and is the newest line. These tests are small: t
 
 **Eyes.** One photo answered locally by Qwen 4. Keep checking accuracy on real photos.
 
+## Owner acceptance on the Mac
+
+1. In the private X3 owner channel, run `x3 acceptance`. Compare the reported dates, occupied times and open times with the linked PT posts. The waitlist test uses an in-memory booking. The model answers one synthetic staff question and the report includes elapsed time.
+2. In HQ, send `ask What is the purpose of the server hub?` and then `models`. The last ask model comes from the Ollama reply. It resets when the bot restarts. An empty knowledge index produces no inference.
+3. Run `bakeoff thinking` while idle. The agent runs each held-out case with thinking off and low, including the same randomized research fixtures. Each mode gets a startup probe. Residency is sampled immediately before generation. First visible token and completion times exclude scoring. The paired summary reports which mode gained or lost passes and the median completion-time difference on cases where both requests found the model resident. A resident sample can still include context initialization. Plan scoring uses Claude. The local report retains case identifiers and results. Older aggregate reports cannot identify individual misses.
+4. After accepting more answers or reviewing new plans, run `bakeoff thinking fresh`. It excludes task families seen in completed paired runs. Compare misses on fresh evidence before changing production.
+   To turn light thinking on for the local agent (project questions and research), add `OLLAMA_AGENT_THINK=low` to
+   `/Users/jarvis/.jarvis-bot.env` and send `reload`; delete the line to turn it off. `models` shows the current
+   level. Bake-offs ignore this setting, so later comparisons stay off versus low. If the brain is switched to a
+   model without thinking levels, the agent answers without thinking instead of failing.
+5. Review `phrases` in HQ. Use the displayed `verify phrase` command only when the interpretation is correct. `training` counts distinct eligible routing phrases on each side of the permanent split. Collect at least 20 held-out and 300 eligible non-held-out examples before considering an owner-approved fast adapter.
+
 ## Next tests
 
 1. **Light thinking.** Every bake-off above runs with thinking off. Qwen 4 accepts thinking levels per request
    (off, low, medium, high), and one public test found it more accurate at `low` than off on code. Test
-   `low` for the local agent and compare scores and speed before turning it on.
+   `low` for the local agent with `bakeoff thinking` and compare scores and speed before turning it on
+   (`OLLAMA_AGENT_THINK=low`, see owner acceptance step 4).
 2. **More router examples.** Keep correcting Jarvis ("no, I meant ...") until `training` shows 20+ held-out
    examples, then re-run `bakeoff fast` to confirm or end the helper trial.
 3. **Qwen 4 Flash** (~30B total, ~3B active, weights promised by Dec 20). Candidate for a faster helper or

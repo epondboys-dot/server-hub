@@ -729,7 +729,7 @@ const USAGE = [
   '- `approve <id>`: carry out that plan in a separate copy on branch `jarvis/<id>`; commits there, never pushes',
   '- `T49: <your answers>`: answer or change a waiting plan; I bring back a revised plan to approve',
   '- `retry <id>`: run a failed, interrupted or stopped task again (also a build that changed nothing)',
-  '- `bakeoff fast|agent [tags...] · bakeoff memory <helper-tag>`: compare installed models on held-out examples. Agent plans use the paid Claude judge.',
+  '- `bakeoff fast|agent [tags...] · bakeoff memory <helper-tag> · bakeoff thinking [fresh]`: compare installed models on held-out examples. Agent plans use the paid Claude judge.',
   '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch',
@@ -906,12 +906,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'training') {
     if (!training) return reply('Jarvis could not load its training module.');
     let sm; try { sm = training.collect(); } catch (e) { return reply(`Couldn't read the training examples: ${plainError(e)}.`); }
-    if (!sm.total) return reply('No training examples yet. Teach a phrase or review an eligible task to start collecting examples.');
+    if (!sm.total) return reply('No training examples yet. '+require('./model-bakeoff').readiness());
     const fmt = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(' · ');
-    const held = require('./model-bakeoff').casesFor('fast').length;
+    const readiness = require('./model-bakeoff').readiness();
     return reply(['**Training examples for my local model**',
       `- ${sm.total} saved, ${sm.good} of them approved, merged, accepted or taught by you`,
-      `- Router: ${held} held out for testing (minimum 20 and 90% accuracy for a recommendation). Phrases guide routing immediately. Model weights unchanged.`,
+      '- '+readiness,
       'Use training accept T<n> for a verified answer or training withdraw T<n> to revoke it.',
       `- By type: ${fmt(sm.byKind)}`, `- By what you did: ${fmt(sm.byVerdict)}`, `- By agent: ${fmt(sm.byAgent)}`,
       `- Builds with their code changes: ${sm.withDiff}`,
@@ -1687,6 +1687,9 @@ function phrasesFor(text, list, max = 40, newest = 10) {
   for (let i = list.length - 1; i >= 0 && keep.size < max; i--) keep.add(i);
   return [...keep].sort((a, b) => a - b).map(i => list[i]);
 }
+function phraseId(p) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([p.text,p.route.intent,p.route.action,p.route.project])).digest('hex').slice(0,12);
+}
 function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list, null, 1), { mode: 0o600 }); }
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 function learnPhrase(text, route, meta = {}) {
@@ -2177,5 +2180,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

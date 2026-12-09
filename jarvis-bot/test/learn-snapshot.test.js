@@ -34,6 +34,24 @@ test('failed refresh keeps the published index and releases the cross-process le
     return { ok: true, json: async () => ({ embeddings: input.map(() => [0, 1]) }) };
   });
   await learn();
+  kb.configure({OLLAMA_AGENT_MODEL:'test-agent:1',OLLAMA_MODEL:'old:1'});
+  t.mock.method(global,'fetch',async (url,opts)=>{
+    const body=JSON.parse(opts.body);
+    if (url.endsWith('/api/embed')) return {ok:true,json:async()=>({embeddings:body.input.map(text=>text==='irrelevant' ? [1,0] : [0,1])})};
+    assert.equal(body.model,'test-agent:1');
+    return {ok:true,json:async()=>({model:'observed-agent:1',message:{content:'fixture answer [1]'}})};
+  });
+  assert.match(await kb.answer('irrelevant'),/could not find a relevant passage/);
+  assert.match(kb.modelStatus(),/unobserved/);
+  const chunks=['one','two','three'].map(source=>({source,project:'fixture'}));
+  assert.match(kb.citedAnswer('Answer [3].',chunks),/\[3\] fixture .* three/);
+  assert.doesNotMatch(kb.citedAnswer('Answer [3].',chunks),/one|two/);
+  for (const text of ['Unknown','Guess [4].','Guess [1] [0].','INSUFFICIENT_EVIDENCE [2]']) {
+    assert.match(kb.citedAnswer(text,chunks),/could not verify/);
+  }
+  assert.match(await kb.answer('fixture'),/fixture answer \[1\]/);
+  assert.match(kb.modelStatus(),/last ask reply this session: observed-agent:1/);
+  global.fetch.mock.restore();
   const previous = kb.stats();
   put(Array.from({ length: 70 }, (_, i) => task(i + 1)));
   interrupt = true;
