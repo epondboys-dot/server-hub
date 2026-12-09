@@ -135,7 +135,7 @@ switch ($action) {
     Note 'reboot requested by Jarvis'
     & shutdown.exe /r /t 60 /c 'Jarvis: restart requested by the owner (autologin will sign back in).' 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "Windows refused the restart (code $LASTEXITCODE)." }
-    Write-Output 'PA PC restarting in 60 seconds; it signs back in by itself. `health` shows it again in about 3 minutes.'; exit 0
+    Write-Output 'Windows accepted the restart (60 seconds notice). Automatic sign-in is intended to restore desktop access; updates may take longer. Check `recovery check` after it returns.'; exit 0
   }
   'health' {
     # Read-only machine readings for Jarvis's health checks (Nov 29). One JSON line; every part is best-effort.
@@ -152,6 +152,10 @@ switch ($action) {
     # Who is signed in at the desktop: Codex jobs run there (codex-runner.ps1). Empty = sitting at the sign-in screen.
     try { $h.desktopUser = "$((Get-CimInstance Win32_ComputerSystem).UserName)" } catch {}
     $h.codexRunner = [bool](Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction SilentlyContinue)
+    try { $h.codexRunnerState = [string](Get-ScheduledTask -TaskName 'JarvisCodexRunner' -ErrorAction Stop).State } catch {}
+    # Read only the enable flag, never the stored automatic-login password.
+    try { $h.autoLogonEnabled = (Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoAdminLogon -ErrorAction Stop) -eq '1' } catch {}
+    try { $ss = Get-CimInstance Win32_Service -Filter "Name='sshd'" -ErrorAction Stop; if ($ss) { $h.sshStartMode = [string]$ss.StartMode; $h.sshState = [string]$ss.State } } catch {}
     # Dec 3: Codex is the main agent for Sixes and Crease; check it starts at all (Jarvis's own copies hung Dec 1-2).
     $cx = Join-Path $env:APPDATA 'npm\codex.cmd'
     if (Test-Path -LiteralPath $cx) {

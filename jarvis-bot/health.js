@@ -79,6 +79,11 @@ async function jarvisReadings(cfg, t) {
   try { r.push(...await require('./model-bakeoff').health(cfg)); }
   catch { r.push({ key: 'jarvis.ollama', label: 'Local AI', value: 'not answering', level: BAD }); }
   const h = os.uptime() / 3600;
+  const power = await run('/usr/bin/pmset', ['-g', 'custom']);
+  const restart = /autorestart\s+(\d+)/.exec(power.out);
+  r.push({ key: 'jarvis.autorestart', label: 'Power-return startup', value: restart ? (restart[1] === '1' ? 'enabled (not a power-cut test)' : 'disabled') : 'not verified', level: restart && restart[1] !== '1' ? WARN : INFO });
+  const schedule = await run('/usr/bin/pmset', ['-g', 'sched']);
+  r.push({ key: 'jarvis.powerSchedule', label: 'Power schedule', value: schedule.ok ? schedule.out.trim().replace(/\s*\n\s*/g, '; ').slice(0, 500) || 'none reported' : 'not verified', level: INFO });
   r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });
   return { name: 'Jarvis', online: true, readings: r };
 }
@@ -155,15 +160,17 @@ async function paPcReadings(cfg, t, workerOp) {
   if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(degF).join('/')} (motherboard, not the CPU)`, level: INFO });
   if ('desktopUser' in j) r.push(j.desktopUser
     ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
-    : { key: 'pa.desktop', label: 'Signed in', value: 'NO: sitting at the sign-in screen, so Codex can\'t read files. Send `restart pa pc` (autologin signs back in)', level: WARN });
+    : { key: 'pa.desktop', label: 'Signed in', value: 'no desktop user reported; desktop-dependent Codex work is unavailable. Check automatic sign-in or verified remote desktop access.', level: WARN });
   if ('codexVersion' in j) {
     const v = String(j.codexVersion || ''), ver = (/(\d+\.\d+[\w.-]*)/.exec(v) || [])[1];
     r.push(ver ? { key: 'pa.codex', label: 'Codex', value: `answering (${ver})`, level: OK }
       : { key: 'pa.codex', label: 'Codex', value: `${v === 'missing' ? 'NOT FOUND' : v === 'HUNG' ? 'HUNG on startup' : `not starting (${v.slice(0, 80)})`}: Sixes and Crease plans will fail. Fix on the PA PC desktop: \`npm install -g @openai/codex\``, level: BAD });
   }
   if ('codexRunner' in j) r.push(j.codexRunner
-    ? { key: 'pa.codexRunner', label: 'Codex runner', value: 'ready (Codex reads files in the desktop session)', level: OK }
+    ? { key: 'pa.codexRunner', label: 'Codex runner', value: j.codexRunnerState === 'Disabled' ? 'DISABLED' : 'registered (file access not tested)', level: j.codexRunnerState === 'Disabled' ? BAD : INFO }
     : { key: 'pa.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });
+  r.push({ key: 'pa.autologon', label: 'Automatic sign-in', value: j.autoLogonEnabled === true ? 'enabled (next boot not tested)' : j.autoLogonEnabled === false ? 'disabled' : 'not reported by this worker', level: j.autoLogonEnabled === false ? WARN : INFO });
+  r.push({ key: 'pa.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
   if (j.rebootPending) r.push({ key: 'pa.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
   if (j.uptimeHours != null) r.push({ key: 'pa.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return { name: 'PA PC', online: true, readings: r };
@@ -253,10 +260,11 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000) {
 const HELP = [
   '**Health checks**: Jarvis reads every machine every 10 minutes and posts only when something is off (and when it is back to normal).',
   '- `health`: full readings now. `status` shows a one-line summary.',
+  '- `recovery check`: fresh readings and recovery settings; does not restart anything or certify end-to-end recovery.',
   '- Jarvis (Mac): real temperatures need `macmon` once, from your admin account: `brew install macmon`. Without it Jarvis still sees heat throttling, memory, disk, Local AI.',
   '- tradingserver: one-time install of the updated desk script, at Jarvis from your admin account, after `update`: `sudo bash /Users/jarvis/projects/server-hub/desk-remote/setup-desk-remote.sh` (safe to rerun).',
   '- PA PC: updates itself after `update`. Real CPU temperature on Windows needs a sensor driver (e.g. LibreHardwareMonitor); GPU, drives and memory work without it.',
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { collect, format, oneLine, alerts, HELP, _test: { parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { collect, format, oneLine, alerts, HELP, _test: { paPcReadings, parseHealth, tempLevel, degF, diskLevel, T } };

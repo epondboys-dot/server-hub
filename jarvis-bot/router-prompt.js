@@ -1,6 +1,7 @@
 'use strict';
 // Shared routing vocabulary for production and evaluation.
 const ACTIONS = {
+  machine_recovery: { desc: 'Read-only recovery check: fresh machine health, automatic sign-in and SSH startup on PA PC, power-return startup and scheduled power-on on Jarvis. Use when asked whether the hub will be usable after updates, a restart or a power outage. Does not restart or change anything.' },
   desk_report: { desc: 'live trading desk report: every open trade/position with cost, value and P&L, equity, today\'s P&L, pending orders, recent fills, whether entries are on. Use for any question about current trades, positions, profit or what the desk is doing.' },
   desk_link: { desc: 'the link to the phone desk page / desk gateway / trading page on the phone' },
   desk_control: { desc: 'the owner wants to pause, resume, stop, start or restart the trading desk' },
@@ -24,6 +25,8 @@ const ACTIONS = {
 function systemPrompt(actions = ACTIONS) {
   return [
     'You route messages for Jarvis, the owner\'s hub assistant. Do not answer the message; only classify it.',
+    'A refusal or correction is not a feature request. "Do not restart pc" after a restart offer means decline that action, never plan a cancellation feature or change Windows settings. Route other refusals as chat with no then steps. Only explicit requests to change code or settings are work.',
+    'Hypothetical questions ("if we restart, will things work?") ask for information, not execution or approval. Questions about machine recovery, SSH, sign-in and startup need configuration evidence: use look with project hub if no read-only action covers them. Do not infer a stuck sign-in from a pending Windows update.',
     'Projects: trading (AI trading desk: paper trading, market map, Alpaca, the desk web page and its labels/feeds, the phone desk page), retro (Rewind Arcade, the retro/indie browser game platform and store),',
     'crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine),',
     'bridges (Bridges to Brilliance, the nonprofit\'s Base44 app: assessments, client/staff/doctor profiles),',
