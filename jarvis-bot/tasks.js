@@ -155,6 +155,21 @@ async function exclusive(label, reply, fn) {
   }
 }
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
+const restartRequests = new Map(); // owner + channel, kept separate from build/push approvals
+const restartDialogue = require('./restart-dialogue');
+const restartKey = (author, ctx) => JSON.stringify([ctx.userId || author, ctx.channel || 'dm']);
+async function declineRestart(text, author, reply, ctx = {}) {
+  const key = restartKey(author, ctx), pending = restartRequests.get(key);
+  if (!restartDialogue.refusal(text, ctx.history, pending && Date.now() - pending.at < 5 * 60000)) return false;
+  if (pending?.sent) {
+    await reply('I already sent the confirmed restart to Windows. I cannot claim it was cancelled; this worker has no remote abort command.');
+    return true;
+  }
+  if (pending) pending.cancelled = true;
+  restartRequests.delete(key);
+  await reply('Understood. I will not restart PA PC. Any pending restart request here is cleared.');
+  return true;
+}
 
 function git(cwd, args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -742,6 +757,7 @@ async function routeProject(text, cfg) {
 const testHooks = { handle: null };
 function handle(...args) { return (testHooks.handle || handleCommand)(...args); }
 async function handleCommand(text, author, cfg, reply, ctx = {}) {
+  if (await declineRestart(text, author, reply, ctx)) return;
   const [verb, ...rest] = text.trim().split(/\s+/);
   let v = verb.toLowerCase();
   if ((v === 'stop' || v === 'abort') && /^T\d+$/i.test(rest[0] || '')) v = 'cancel'; // owner, Dec 3: "stop t53"
@@ -801,15 +817,20 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // `restart pa pc` (Dec 1): when the PA PC is stuck at the sign-in screen, a restart lets autologin sign back in.
   // Confirmed like build/push, and queued so it never interrupts an agent job or build on the PA PC.
   if (/^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(text.trim())) {
-    pendingConfirm.set(author, { action: 'restart', word: 'sixes', at: Date.now() });
-    return reply('Restart the PA PC? It waits for any running PA PC job to finish, gives Windows one minute\'s notice, and autologin signs back in after about 3 minutes. Type `confirm restart` within 5 minutes.');
+    const key = restartKey(author, ctx), previous = restartRequests.get(key);
+    if (previous && !previous.cancelled && ((previous.queued && !previous.sent) || (previous.sent && Date.now() - previous.sentAt < 5 * 60000))) return reply('A restart was already confirmed. Send `health` to check PA PC.');
+    restartRequests.set(key, { at: Date.now() });
+    return reply('Restart PA PC? It waits for running work, then gives Windows one minute\'s notice. Automatic sign-in is intended to restore desktop access, but updates can take longer and recovery is not guaranteed. Type `confirm restart` within 5 minutes, or say `do not restart pc`.');
   }
   if (/^confirm\s+restart$/i.test(text.trim())) {
-    const pend = pendingConfirm.get(author);
-    if (!pend || pend.action !== 'restart' || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `restart pa pc` first.');
-    pendingConfirm.delete(author);
+    const pend = restartRequests.get(restartKey(author, ctx));
+    if (!pend || pend.cancelled || pend.queued || pend.sent || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `restart pa pc` first.');
+    pend.queued = true;
     const m = machineFor('lax-sixes', cfg);
     return exclusive('restart pa pc', reply, async () => {
+      if (pend.cancelled) return;
+      pend.sent = true; // An SSH failure may occur after Windows received the command; never promise cancellation.
+      pend.sentAt = Date.now();
       try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, 'reboot T0 lax-sixes -'), 60000, 'pa-reboot', 'the PA PC worker', '')); }
       catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
     });
@@ -1669,6 +1690,16 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
 async function converse(text, author, cfg, reply, ctx = {}) {
   const channel = ctx.channel || 'dm';
   const t0 = text.trim();
+  if (await declineRestart(t0, author, reply, ctx)) {
+    pendingClarify.delete(JSON.stringify([channel, ctx.userId || author]));
+    return true;
+  }
+  if (restartDialogue.question(t0)) {
+    const out = await (testHooks.workerOp || workerOp)('health', cfg, 60000);
+    const h = require('./health')._test.parseHealth(out);
+    await reply(restartDialogue.answer(h));
+    return true;
+  }
   state.focus = state.focus || {};
 
   const clarifyKey = JSON.stringify([channel, ctx.userId || author]);

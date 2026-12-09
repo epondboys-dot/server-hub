@@ -1,5 +1,9 @@
 # Jarvis Discord bot
 
+Restart questions now read current PA PC health without requesting a restart. `Do not restart pc`, `cancel restart`, and a contextual `no` decline the owner's pending restart in that channel before the language router runs. A queued restart can be withdrawn before dispatch; a command already sent to Windows is explicitly reported as not cancelled. Questions and refusals never authorize a restart.
+
+`recovery check` reads fresh health and recovery settings, including PA automatic sign-in/SSH startup and Jarvis's power-on schedule. It does not reboot machines or claim that runner registration proves project access. See [remote recovery evidence and verification](../docs/REMOTE_RECOVERY.md).
+
 Jarvis's private phone channel. Written November 20, 2026. It runs on the Mac mini `jarvis` as the standard user `jarvis`, starts at boot, and:
 
 - answers **only the owner accounts** listed in `OWNER_DISCORD_ID` (BDev and epondboys, comma-separated); everyone else, and every other bot, is ignored
