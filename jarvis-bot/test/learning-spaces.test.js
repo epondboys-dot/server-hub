@@ -12,7 +12,9 @@ test('Bridges and X3 work goes to separate learning spaces, never the main one; 
   fs.mkdirSync(path.join(home, 'hub', 'tasks'), { recursive: true });
   fs.writeFileSync(path.join(home, 'hub', 'tasks', 'tasks.json'), JSON.stringify({ tasks: {
     T1: { id: 'T1', repo: 'server-hub', kind: 'look', status: 'answered', agent: 'claude', plan: 'hub answer' },
-    T2: { id: 'T2', repo: 'bridges-app', profile: 'bridges-founders', training: 'off', status: 'done', agent: 'claude', plan: 'founder plan token=abcdefghijklmnop1234', merged: true },
+    T2: { id: 'T2', repo: 'bridges-app', profile: 'bridges-founders', training: 'off', status: 'done', agent: 'claude', plan: 'founder plan', merged: true },
+    T4: { id: 'T4', repo: 'bridges-app', profile: 'bridges-founders', training: 'off', status: 'done', agent: 'claude', plan: 'secret plan token=abcdefghijklmnop1234', merged: true },
+    T5: { id: 'T5', repo: 'bridges-app', training: 'never', status: 'done', agent: 'claude', plan: 'opted out plan', merged: true },
     T3: { id: 'T3', repo: 'x3-discord-admin-ai', profile: 'x3-owner', training: 'off', kind: 'look', status: 'answered', agent: 'claude', plan: 'x3 answer' } } }));
   fs.mkdirSync(path.join(home, 'hub'), { recursive: true });
   fs.writeFileSync(path.join(home, 'hub', 'x3-admin.jsonl'), JSON.stringify({ id: 'A1', request: 'lock general', ops: [{ op: 'channel.lock', channel: 'general' }], done: ['Locked'] }) + '\n');
@@ -23,16 +25,16 @@ test('Bridges and X3 work goes to separate learning spaces, never the main one; 
   assert.doesNotMatch(main, /founder plan|x3 answer|lock general/, 'main space stays clean');
   const bridges = fs.readFileSync(path.join(tr.SEGMENT_DIR('bridges'), 'examples.jsonl'), 'utf8');
   const x3 = fs.readFileSync(path.join(tr.SEGMENT_DIR('x3'), 'examples.jsonl'), 'utf8');
-  assert.doesNotMatch(bridges, /founder plan/); assert.doesNotMatch(bridges, /x3 answer|hub answer|abcdefghijklmnop1234/);
-  assert.doesNotMatch(x3, /x3 answer/); assert.match(x3, /lock general/); assert.doesNotMatch(x3, /founder plan|hub answer/);
-  assert.deepEqual(s.segments, { bridges: 0, x3: 1 });
+  assert.match(bridges, /founder plan/); assert.doesNotMatch(bridges, /x3 answer|hub answer|abcdefghijklmnop1234|secret plan|opted out/);
+  assert.match(x3, /x3 answer/); assert.match(x3, /lock general/); assert.doesNotMatch(x3, /founder plan|hub answer/);
+  assert.deepEqual(s.segments, { bridges: 1, x3: 2 });
   tr.configure({ BRIDGES_LEARNING: 'off', X3_LEARNING: 'off' });
   assert.deepEqual(tr.collect().segments, { bridges: 'off', x3: 'off' });
   assert.equal(tr.mayLearn({ repo: 'bridges-app' }), false, 'still never in the main space');
   // Undo retires an admin example. Member and message actions never become automatic examples.
   tr.configure({});
   fs.appendFileSync(path.join(os.homedir(),'hub','x3-admin.jsonl'),JSON.stringify({undoOf:'A1'})+'\n');
-  assert.equal(tr.collect().segments.x3,0);
+  assert.equal(tr.collect().segments.x3,1, 'the undone admin change leaves; the X3 task stays');
   const {learnable}=require('../x3-admin-run');
   for(const op of ['role.add','msg.post','member.timeout']) assert.equal(learnable({ops:[{op}]}),false);
 });

@@ -137,7 +137,9 @@ function collectSegments(state) {
     const file = path.join(SEGMENT_DIR(name), 'examples.jsonl');
     if (!seg.on()) { out[name] = 'off'; continue; }
     const rows = [];
-    for (const t of Object.values(state.tasks || {})) if (t.training === 'on' && seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
+    // Owner decision (Dec 8): founders' and X3 tasks DO feed their own space. Their training:'off' flag means "never in
+    // Jarvis's main space" (mayLearn), not "never learned". Only an explicit training:'never' keeps a task out here too.
+    for (const t of Object.values(state.tasks || {})) if (t.training !== 'never' && seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
     if (name === 'x3') {
       // X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
       try { for (const a of require('./x3-admin-run').confirmed().filter(require('./x3-admin-run').learnable)) rows.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request, system: SYSTEM.admin,
