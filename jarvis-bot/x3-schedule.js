@@ -56,7 +56,13 @@ function parsePT(msg, known) {
   if (!day) return null;
   // Slots: a line with a time starts a slot; the lines under it (until the next time) are the names.
   const slots = []; let cur = null;
-  for (const line of [e.description, ...e.fields.map(f => `${f.name}\n${f.value}`)].join('\n').split('\n')) {
+  // Dec 8 (from `pt raw`): Raid-Helper writes emoji as :shortcodes: (":A:" before each slot, ":open2:" in the footer
+  // line) and ends the embed with a "-# [Web View](…) | [Gcal](…) | … until: <t:…>" links line. Strip shortcodes and skip
+  // that line, or they're read as people (an empty post looked fully booked with a waitlist).
+  const clean = s => String(s || '').replace(/<a?:\w+:\d+>/g, '').replace(/:[A-Za-z0-9_~-]+:/g, '').replace(/\[[^\]]*\]\([^)]*\)/g, '').replace(/https?:\/\/\S+/g, '');
+  const lines = [e.description, ...e.fields.map(f => `${f.name}\n${f.value}`)].join('\n').split('\n')
+    .filter(l => !/^\s*-#/.test(l) && !/\b(?:web view|gcal|premium)\b|until:\s*<t:/i.test(l)).map(clean);
+  for (const line of lines) {
     const t = /\b(\d{1,2}:\d{2}\s*[AP]M)\b/i.exec(line);
     if (t && !/tap one|=/.test(line)) { cur = { time: t[1].toUpperCase().replace(/\s+/, ' '), who: names(line.replace(t[0], '').replace(/\*\*|\(\d+\)/g, '').replace(/^\s*(?:[A-Z](?![a-z]))?\s*[).:\-—–]?\s*/, ''), known) }; slots.push(cur); }
     else if (cur) {
