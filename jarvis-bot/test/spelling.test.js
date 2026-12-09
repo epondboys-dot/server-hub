@@ -25,6 +25,9 @@ test('pairs are kept for training, never Bridges or secrets, and show up as spel
   assert.equal(s.record('chek bridges status', 'check bridges status', 'router', file), false, 'Bridges never kept');
   assert.equal(s.record('token=abcdefgh12345678', 'token=abcdefgh12345678', 'router', file), false, 'secrets never kept');
   assert.equal(s.record('waht trades r opne', 'what trades are open', 'router', file), true);
+  assert.equal(s.record('x3 scheduel','x3 schedule','router',file),false);
+  assert.equal(s.record('typo','[masked]','router',file),false);
+  fs.appendFileSync(file,JSON.stringify({typed:'x3 old',corrected:'x3 old'})+'\n');
   assert.equal(s.load(file).length, 1, 'repeats collapse to one example');
   assert.equal(s.load(file)[0].corrected, 'what trades are open');
 });

@@ -8,6 +8,12 @@ test('reload refuses broken settings or channels, allows good ones',()=>{
   assert.match(check(dir,env,null),/not readable/);
   fs.writeFileSync(env,'DISCORD_BOT_TOKEN=\n');
   assert.match(check(dir,env,null),/missing/);
+  for(const blank of ['', '""', "''"]) {
+    fs.writeFileSync(env,'DISCORD_BOT_TOKEN='+blank+'\nOWNER_DISCORD_ID=635179172918067200\n');
+    assert.match(check(dir,env,null),/missing/);
+  }
+  fs.writeFileSync(env,'DISCORD_BOT_TOKEN=abc\nOWNER_DISCORD_ID=oops\n');
+  assert.match(check(dir,env,null),/Invalid owner/);
   fs.writeFileSync(env,'DISCORD_BOT_TOKEN=abc\nOWNER_DISCORD_ID=635179172918067200\n');
   assert.equal(check(dir,env,null),null);
   const ch=path.join(dir,'.jarvis-channels.json');

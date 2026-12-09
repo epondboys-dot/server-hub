@@ -82,7 +82,7 @@ function mayLearn(row) {
 function collect() {
   let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
   const old = new Map();
-  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.meta.kind !== 'route' && mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
+  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.meta.kind !== 'route' && e.meta.kind !== 'spelling' && mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
   const fresh = [];
   for (const t of Object.values(state.tasks || {})) {
     if (mayLearn(t)) fresh.push(...fromTask(t));

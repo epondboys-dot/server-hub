@@ -22,9 +22,13 @@ function check(typed, corrected) {
   return String(corrected).trim().slice(0, 300);
 }
 
+function eligible(typed,corrected) {
+  return typeof typed==='string' && typeof corrected==='string' &&
+    !/bridges|\b(?:btb|brilliance)\b|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(typed+' '+corrected) &&
+    mask(typed)===typed && mask(corrected)===corrected;
+}
 function record(typed, corrected, source = 'router', file = FILE) {
-  if (/\b(bridges|btb|brilliance)\b/i.test(typed + ' ' + corrected)) return false; // Bridges is never used for training
-  if (mask(typed) !== typed || mask(corrected) !== corrected) return false;
+  if (!eligible(typed,corrected)) return false;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), typed: String(typed).slice(0, 400), corrected: String(corrected).slice(0, 400), source }) + '\n', { mode: 0o600 });
@@ -34,7 +38,7 @@ function record(typed, corrected, source = 'router', file = FILE) {
 
 function load(file = FILE) {
   const out = new Map();
-  try { for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.typed && e.corrected) out.set(norm(e.typed), e); } catch {} } } catch {}
+  try { for (const l of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (eligible(e.typed,e.corrected)) out.set(norm(e.typed), e); } catch {} } } catch {}
   return [...out.values()];
 }
 
