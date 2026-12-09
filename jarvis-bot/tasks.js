@@ -1001,11 +1001,23 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (page === 1) await reconcileMerged(cfg).catch(() => 0);
     return reply(attention(ctx.channel || 'dm', page));
   }
+  // `clear tasks` / `tasks clear` (owner, Dec 9): "we're definitely past those" - hide every finished task from the
+  // `tasks` list. List-only: nothing is deleted, dismissed or un-merged, and commit/what-needs-me are unaffected.
+  // `tasks all` shows everything again, cleared ones marked.
+  if ((v === 'clear' && /^tasks$/i.test(rest[0] || '') && rest.length === 1) || (v === 'tasks' && /^clear$/i.test(rest[0] || '') && rest.length === 1)) {
+    const done = Object.values(state.tasks).filter(x => !x.cleared && !x.queued && !['working', 'planning'].includes(x.status));
+    for (const x of done) x.cleared = true;
+    if (done.length) save();
+    const busy = Object.values(state.tasks).filter(x => !x.cleared).length;
+    return reply(done.length ? `Cleared ${done.length} task(s) from the list (${done.map(x => x.id).sort((a, b) => +a.slice(1) - +b.slice(1)).join(', ')}). Nothing was deleted; \`tasks all\` still shows them.${busy ? ` ${busy} still running or queued stay listed.` : ''}`
+      : 'The tasks list is already clear.');
+  }
   if (v === 'tasks') {
+    const showAll = /^all$/i.test(rest[0] || '');
     if (queue.length) await reply(`Waiting in line: ${queue.map(q => q.label).join(', ')}`);
-    const list = Object.values(state.tasks).sort((a, b) => b.n - a.n).slice(0, 8);
-    if (!list.length) return reply('No tasks yet.\n\n' + USAGE);
-    return reply(list.map(t => `- **${t.id}** [${t.merged ? 'merged' : t.dismissed ? `dismissed, was ${t.status}` : t.status}] ${t.agent || 'claude'} · ${t.repo}: ${short(t.request)}`).join('\n'));
+    const list = Object.values(state.tasks).filter(x => showAll || !x.cleared).sort((a, b) => b.n - a.n).slice(0, showAll ? 15 : 8);
+    if (!list.length) return reply(Object.keys(state.tasks).length ? 'No tasks on the list. `tasks all` shows past ones.' : 'No tasks yet.\n\n' + USAGE);
+    return reply(list.map(t => `- **${t.id}** [${t.merged ? 'merged' : t.dismissed ? `dismissed, was ${t.status}` : t.status}${showAll && t.cleared ? ', cleared' : ''}] ${t.agent || 'claude'} · ${t.repo}: ${short(t.request)}`).join('\n'));
   }
 
   if (v === 'plan' || v === 'look') {
@@ -1376,6 +1388,37 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token || '\u0000', '***').slice(0, 300);
       return reply(`Couldn't push ${t.id}: ${msg}`);
     }
+  }
+
+  // `pr 68`, `show pr 68`, `view pr 68`, `pull pr 68` (owner, Dec 9: "I wanted Jarvis to show it to me"): read-only look
+  // at a pull request - what it says, who opened it, what it changes, whether it merges. `prs` lists the open ones.
+  // Never merges; `merge pr <n>` is still the way to merge.
+  const showPr = /^(?:(?:show|view|see|pull|open|check)\s+)?pr\s*#?(\d+)(?:\s+([a-z0-9-]+))?[.!?]*$/i.exec(text.trim());
+  const listPrs = /^(?:(?:open|show|list)\s+)?(?:prs|pull requests)[.!?]*$|^what prs\b.*$/i.test(text.trim());
+  if (showPr || listPrs) {
+    const repo = showPr && showPr[2] ? PROJECTS[showPr[2].toLowerCase()] : 'server-hub';
+    if (!repo) return reply(`I don't know the project "${showPr[2]}". Try: ${PROJECT_LIST}.`);
+    const slug = repoSlug(repo, cfg);
+    try {
+      if (listPrs) {
+        const open = await gh(cfg, 'GET', `${slug}/pulls?state=open&per_page=20`);
+        if (!open || !open.length) return reply(`No open pull requests on ${slug}.`);
+        return reply([`**Open pull requests on ${slug}** (\`pr <n>\` shows one, \`merge pr <n>\` merges)`,
+          ...open.map(pr => `- **#${pr.number}** ${short(pr.title, 90)} · ${pr.user?.login || '?'}${pr.draft ? ' · draft' : ''}`)].join('\n'));
+      }
+      const num = Number(showPr[1]);
+      const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
+      const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
+      const names = (files || []).map(f => `${f.filename} (+${f.additions}/-${f.deletions})`);
+      const status = pr.merged ? '✅ Already merged.' : pr.state !== 'open' ? `It's ${pr.state} (not merged).`
+        : pr.mergeable === false ? '⚠️ Conflicts with main; it can\'t be merged as is.' : pr.mergeable === null ? 'GitHub is still checking whether it merges cleanly.' : 'Merges cleanly.';
+      const body = String(pr.body || '').replace(/🤖 Generated with[\s\S]*$/, '').replace(/https:\/\/claude\.ai\/code\/\S+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      return reply([`**PR #${num}**: ${short(pr.title, 140)}`,
+        `By ${pr.user?.login || '?'} · branch \`${pr.head?.ref}\` → \`${pr.base?.ref}\` · +${pr.additions}/-${pr.deletions} in ${pr.changed_files} file(s)${pr.draft ? ' · draft' : ''}`,
+        body ? `\n${short(body, 1100)}\n` : '',
+        names.length ? `Files: ${short(names.slice(0, 12).join(', '), 600)}` : '',
+        status + (pr.state === 'open' && !pr.merged ? ` To merge: \`merge pr ${num}${showPr[2] ? ' ' + showPr[2] : ''}\`.` : '')].filter(Boolean).join('\n'));
+    } catch (e) { return reply(`Couldn't read that from GitHub: ${plainError(e, 'GitHub')}`); }
   }
 
   // `merge pr 19 [project]` (owner, Dec 3): merge a pull request someone else opened (Codex's branches), after a preview
@@ -1896,6 +1939,9 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   lastRoute.set(channel, origin);
   if (c.intent === 'chat' && !(c.then || []).length) return false;
   let steps = [...(c.intent !== 'chat' ? [{ ...c, repo, first: true }] : []), ...(c.then || []).map(st => ({ ...st, repo: PROJECTS[st.project] || null }))];
+  // Dec 9: the router sometimes repeats the main request as a follow-up ("Got 2 things: 1. plan sixes: pull pr 69
+  // 2. plan sixes: pull pr 69"). Identical steps run once.
+  { const seen = new Set(); steps = steps.filter(st => { const k = [st.intent, st.action, st.repo, st.task, String(st.request || '').toLowerCase().replace(/\W+/g, ' ').trim()].join('|'); if (seen.has(k)) return false; seen.add(k); return true; }); }
   if (steps.length > 1) {
     // Several things in one message: quick things first (instant reports, questions about earlier tasks), then research,
     // then plans, unless the owner set the order. Anything marked urgent goes to the front. Agent jobs run one at a
@@ -2132,4 +2178,4 @@ function allocateChannelId() {
   return id;
 }
 module.exports = { b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
+  isTaskCommand: t => ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
