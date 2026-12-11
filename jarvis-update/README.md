@@ -3,7 +3,7 @@
 | What | How it updates | When |
 |---|---|---|
 | Jarvis bot, knowledge job, this updater | root updater installs newest `server-hub` main, waits 45 s, rolls back if the bot didn't stay up; a commit that failed is skipped until a newer one arrives | `update` in Discord, nightly 03:15 when idle; 04:20 fallback restarts Jarvis if he's down |
-| X3 bot | newest `x3-discord-admin-ai` main, packages refreshed, tests must pass, then restart | with every hub update |
+| X3 bot | Clean main checkout, successful package refresh, passing tests with at least one non-skipped case and a revision recheck before restart | with every hub update |
 | Claude Code, Codex, Ollama, Node 24 (Jarvis) | Homebrew upgrade as the admin account | `update tools`, nightly when idle |
 | PA PC worker | the PC fetches `pa-pc-worker/jarvis-worker.ps1` from GitHub itself (Jarvis only asks), syntax check, old copy kept as `.prev` | after each Jarvis update, nightly |
 | PA PC Claude Code / Codex | `claude update`, `npm i -g @openai/codex@latest` | nightly, `update everything` |
