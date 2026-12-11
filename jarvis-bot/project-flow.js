@@ -76,8 +76,9 @@ async function verify(task, execute, save) {
       const counts=output.match(/(?:^|\s)(\d+) passed\b/i) || output.match(/(?:^|\s)pass\s+(\d+)\b/i);
       const ran=output.match(/Ran (\d+) tests?/i);
       const skipped=output.match(/(?:^|\s)skipped\s+(\d+)/i) || output.match(/(\d+) skipped/i);
-      const missingCount=task.autopilot && ['x3','hub'].includes(key) && !counts && !ran;
-      if (missingCount || counts?.[1]==='0' || ran?.[1]==='0' || /\b0 tests\b/i.test(output) && !counts) {
+      const missingCount=task.autopilot && ['x3','hub','unit','browser','firefox'].includes(key) && !counts && !ran;
+      const allSkipped=ran && Number(output.match(/skipped=(\d+)/)?.[1])>=Number(ran[1]);
+      if (missingCount || allSkipped || counts?.[1]==='0' || ran?.[1]==='0' || /\b0 tests\b/i.test(output) && !counts) {
         result.status='unverified';
         result.reason='no passing tests reported';
       } else result.reason=[info?.installed?'Firefox installed':'',counts ? counts[1]+' passed' : ran ? ran[1]+' ran' : '',Number(skipped?.[1]) ? skipped[1]+' skipped' : ''].filter(Boolean).join(', ');
@@ -112,7 +113,12 @@ function context(task,tasks) {
     const blocked=t.empty || t.status!=='done' || t.checkResults?.some(r=>r.status==='failed');
     const topics=blocked ? ['firefox','webkit','playwright','dependencies','permissions','timeout','build','tests']
       .filter(word=>result.toLowerCase().includes(word)) : [];
-    return [t.id,t.empty?'no changes':t.status,topics.join(', '),report(t)].filter(Boolean).join(' ');
+    const recovered=t.repair?.finished && t.merged && t.checkResults?.every(r=>r.status==='passed')
+      ? t.repair.before.filter(r=>r.status==='failed').map(r=>labels[r.key]).join(', ') : '';
+    return [t.id,t.empty?'no changes':t.status,topics.join(', '),report(t),
+      recovered && 'Merged after repair and retest of '+recovered,
+      t.prepared?.filter(engine=>['webkit','firefox'].includes(engine)).map(engine=>'Provisioned '+engine).join(', ')
+    ].filter(Boolean).join(' ');
   });
   return 'Previous outcomes for this project:\n'+facts.join('\n')+
     '\nCheck whether prior blockers still apply. Respect requests to move past them. Choose independent work when possible. Explain the next useful step in everyday language. Handle routine checks yourself.';
@@ -125,18 +131,22 @@ function recap(task) {
 
 // Probe the trusted shared installation. Browser download is scoped to the
 // approved engine and is never triggered by a failing test or arbitrary output.
-async function retroCheck(key,installFirefox,execute,{helper,source,wt,node,stopped}) {
+async function prepareBrowser(engine,execute,{source,node,stopped}) {
+  if (!['webkit','firefox'].includes(engine)) throw Error('Unknown browser');
+  if (stopped()) throw Error('Cancelled');
+  const probe="const pw=require('@playwright/test');console.log(require('node:fs').existsSync(pw."+engine+".executablePath())?'present':'missing')";
+  const status=await execute(node,source,['-e',probe],1);
+  if (stopped()) throw Error('Cancelled');
+  if (status==='present') return false;
+  if (status!=='missing') throw Error('Browser probe failed');
+  await execute(node,source,['node_modules/@playwright/test/cli.js','install',engine],10);
+  return true;
+}
+
+async function retroCheck(key,installFirefox,execute,dirs) {
+  const {helper,wt,stopped}=dirs;
   if (!profiles['retro-game-platform'].includes(key) && key!=='firefox') throw Error('Unknown check');
-  let installed=false;
-  if (key==='firefox' && installFirefox) {
-    const probe="const pw=require('@playwright/test');console.log(require('node:fs').existsSync(pw.firefox.executablePath())?'present':'missing')";
-    const status=await execute(node,source,['-e',probe],1);
-    if (stopped()) throw Error('Cancelled');
-    if (status==='missing') {
-      await execute(node,source,['node_modules/@playwright/test/cli.js','install','firefox'],10);
-      installed=true;
-    }
-  }
+  const installed=key==='firefox' && installFirefox && await prepareBrowser('firefox',execute,dirs);
   if (stopped()) throw Error('Cancelled');
   const output=await execute(helper,wt,[key==='unit'?'test':key],10);
   return {installed,output};
@@ -149,4 +159,4 @@ function followUp(text) {
   return null;
 }
 
-module.exports={retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
+module.exports={prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};

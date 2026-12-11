@@ -312,6 +312,7 @@ async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progr
   log('writing the agents playbook'); progress('Writing the agents playbook with Ollama');
   const card = await generate(`You are Jarvis, the owner's home AI hub, learning from the coding agents you dispatch (Claude Code and Codex) and from how the owner talks to you. From the material below, write your playbook. Markdown, under 600 words, these headings:
 Owner HQ autopilot needs a confirmed seven-day goal. Only X3, Hub and Retro can proceed to branch edits, local checks and one repair. Other projects stop at planning. Wait for owner review and merge. Use autopilot status or pause autopilot in owner HQ.
+New goals check local prerequisites and request an independent paid review after successful checks. Retro can prepare missing Playwright browsers listed in the confirmation. Include offline to skip browser downloads. Read details T<n> for a review finding.
 
 ## Who does what (which agent and model each project uses, and what kind of work each handles well)
 ## How the agents work (patterns in how they plan and build: files they touch, how long runs take, what gets merged vs dismissed)

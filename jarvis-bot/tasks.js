@@ -585,7 +585,7 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', local: "Jarvis's local ag
 const cancelled = id => !!(state.tasks[id] && state.tasks[id].cancelRequested);
 const CANCELLED = id => Object.assign(new Error(`${id} was cancelled by the owner.`), { cancelled: true });
 async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remote) {
-  if (testHooks.runAuto) return testHooks.runAuto({cwd,prompt,write,id,remote});
+  if (testHooks.runAuto) return testHooks.runAuto({cwd,prompt,write,id,remote,order});
   let lastError;
   for (const agent of order) {
     try {
@@ -612,9 +612,10 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
         }
       }
       const out = r.text;
-      recordUsage({ id, repo: t ? t.repo : null, kind: write ? 'do' : (t && t.kind) || 'plan', agent, tier, model: m.model ? modelLabel(agent, m) : 'default',
+      const reviewing=!write && t?.status==='working' && t.autopilot;
+      recordUsage({ id, repo: t ? t.repo : null, kind: reviewing?'review':write ? 'do' : (t && t.kind) || 'plan', agent, tier, model: m.model ? modelLabel(agent, m) : 'default',
         machine: remote ? remote.id : 'jarvis', ms: Date.now() - started, tokens: r.tokens || null, cost: r.cost || null });
-      if (t) { t.tier = t.tier || tier; t.model = m.model ? modelLabel(agent, m) : 'default'; }
+      if (t && !reviewing) { t.tier = t.tier || tier; t.model = m.model ? modelLabel(agent, m) : 'default'; }
       // An agent that answers with nothing has failed (T18, Nov 28: an empty plan was shown and approved). Try the other one.
       if (!String(out || '').replace(/```[\s\S]*?```|No files changed\.|Backups on GitHub:.*|To undo this task:.*/g, '').trim()) throw new Error(`${NAMES[agent]} returned an empty answer${remote ? ' (details: G:\\AI-Projects\\_jarvis-work\\worker.log on the PA PC)' : ''}`);
       return { agent, out };
@@ -730,7 +731,7 @@ async function verifyProject(t,cfg,wt,machine) {
       return execute('/usr/bin/ssh',HOME,sshArgs(machine,'build T0 '+t.repo+' -'),45);
     }
     const helper=path.join(HOME,'bin','retro-test');
-    return flow.retroCheck(key,installFirefox,execute,
+    return flow.retroCheck(key,installFirefox && !t.prepared,execute,
       {helper,wt,source:path.join(PROJECTS_DIR,t.repo),node:process.execPath,stopped:()=>t.cancelRequested});
   },save);
 }
@@ -1157,6 +1158,21 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
       }
     }
+    if(ctx.pilot && ctx.editable) {
+      const required={
+        x3:[X3_PY,path.join(proj.dir,'tests')],
+        hub:[process.execPath,path.join(proj.dir,'jarvis-bot')],
+        retro:[path.join(HOME,'bin','retro-test'),path.join(proj.dir,'node_modules/vite/bin/vite.js'),
+          path.join(proj.dir,'node_modules/@playwright/test/cli.js')]
+      };
+      for(const [index,file] of required[ctx.pilot.name].entries()) {
+        try { fs.accessSync(file,index===0?fs.constants.X_OK:fs.constants.R_OK); }
+        catch {
+          ctx.pilot.paused='setup required · missing or inaccessible '+path.basename(file);
+          state.next--; save(); return;
+        }
+      }
+    }
     const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), ownChoice, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, profile: ctx.ownerProfile ? 'owner' : ctx.profile, training: ctx.training, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (kind==='plan' && ctx.ownerProfile) {
       if (ctx.originalMessage) t.originalMessage=training.mask(ctx.originalMessage);
@@ -1192,6 +1208,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       `If what the owner asks for clearly lives in a different project than this one (${[...new Set(Object.values(NAME_OF))].join(', ')}), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else.`,
       'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
+      ctx.pilot ? pilot.roadmap(t,Object.values(state.tasks)) : '',
       ctx.pilot ? pilot.planning : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',
       `Request: ${request}`,
@@ -1278,6 +1295,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
     if (t.checkResults?.length) lines.push(flow.report(t));
+    if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
@@ -1307,6 +1325,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.queued) return reply(`${t.id} is already queued.`);
     const approvedStatus = t.status;
     const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
+    if(ctx.pilot && !dp && !t.ownChoice) {
+      const preferred=pilot.builder(t,Object.values(state.tasks));
+      if(preferred) t.agent=preferred;
+    }
     if (dp) {
       t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk);
       if (dp.agent) t.agent = dp.agent;
@@ -1367,6 +1389,22 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       fs.mkdirSync(WORK_DIR, { recursive: true });
       const refreshed=refresh(src,!!ctx.pilot);
       if (ctx.pilot && (!ctx.allowed() || refreshed!==t.plannedOn)) throw Error('Project changed since planning. Review required.');
+      if(ctx.pilot?.name==='retro' && ctx.pilot.engines?.length) {
+        t.prepared=[];
+        const stopped=()=>cancelled(t.id) || !ctx.allowed();
+        const execute=(bin,cwd,args,minutes)=>runProc(bin,{},cwd,args,minutes*60000,t.id,'Browser setup','',true,true);
+        for(const engine of ctx.pilot.engines) {
+          try {
+            if(await flow.prepareBrowser(engine,execute,{source:src,node:process.execPath,stopped})) t.prepared.push(engine);
+          } catch(error) {
+            if(stopped()) throw CANCELLED(t.id);
+            ctx.pilot.paused=engine+' setup failed · check shared Playwright and network access';
+            throw Error(ctx.pilot.paused);
+          }
+          if(stopped()) throw CANCELLED(t.id);
+          save();
+        }
+      }
       t.base = git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       const prompt = [
@@ -1416,6 +1454,17 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
       const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
       t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
+      if(ctx.pilot?.independentReview && t.files.length && t.checkResults.every(r=>r.status==='passed')) {
+        const head=git(wt,['rev-parse','HEAD']);
+        t.review=await pilot.review(t,{
+          available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),
+          diff:()=>git(wt,['diff','--no-ext-diff',t.base+'..HEAD']),
+          run:async(agent,question)=>(await runAuto([agent],cfg,wt,question,false,5*60000,t.id,reply)).out
+        });
+        if(cancelled(t.id) || !ctx.allowed()) throw CANCELLED(t.id);
+        if(git(wt,['rev-parse','HEAD'])!==head || git(wt,['status','--porcelain'])) throw Error('Worktree changed during checks or review.');
+        t.review.head=head;
+      }
       if (training?.mayLearn(t)) { try { training.saveDiff(t.id, git(wt, ['diff', `${t.base}..HEAD`])); } catch {} } // kept for training even if the branch is discarded
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
@@ -2184,7 +2233,9 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   if (autopilot.summary()) lines.push('Autopilot\n'+autopilot.summary());
   if (merged.length) lines.push(`- Merged: ${merged.map(name).join(', ')}`);
   const by = st => finished.filter(t => st.includes(t.status));
-  const done=by(['done']).filter(t=>!t.checkResults?.some(r=>r.status!=='passed'));
+  const needsReview=t=>t.review && t.review.result!=='clear';
+  const done=by(['done']).filter(t=>!needsReview(t) && !t.checkResults?.some(r=>r.status!=='passed'));
+  for(const t of by(['done']).filter(needsReview)) lines.push('- '+name(t)+' · review '+t.review.result+' · `details '+t.id+'`');
   if (done.length) lines.push(`- Finished: ${done.map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
   for (const t of by(['done'])) if (t.checkResults?.length) lines.push('- '+t.id+' '+flow.report(t));
   if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
@@ -2192,7 +2243,10 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   const waiting = all.filter(t => !t.merged && !t.queued && !t.dismissed && !isStale(t) &&
     (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
   if (waiting.length) {
-    const w = waiting.sort((a, b) => b.n - a.n), shown = w.slice(0, 6).map(t => `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`);
+    const w = waiting.sort((a, b) => b.n - a.n), shown = w.slice(0, 6).map(t => {
+      if(needsReview(t) || t.checkResults?.some(r=>r.status!=='passed')) return t.id+' needs attention';
+      return `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`;
+    });
     lines.push(`- Waiting on you: ${waiting.length} (${shown.join(', ')}${w.length > 6 ? `, +${w.length - 6} more` : ''}). \`what needs me?\` lists them; \`dismiss T<n> …\` clears ones you've dealt with.`);
   }
   const runs = readUsage(sinceMs);
