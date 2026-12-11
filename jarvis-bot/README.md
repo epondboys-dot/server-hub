@@ -220,6 +220,10 @@ In the private X3 owner channel, check `schedule`, `pt raw`, `permissions` and `
 
 Only enable staff replies in channels restricted to authorized staff. Jarvis refuses public channels but cannot certify every custom role or member override. Check Discord's role view separately. Staff and admin model requests require installed loopback weights. Tasks marked training off are excluded from all example exports. Eligible structural admin patterns may guide X3 alone. Explicitly saved routines and the private admin audit are operational records, separate from training. X3_LEARNING=off disables automatic examples.
 
+## Rewind Arcade checks
+
+Run `retro checks` in HQ to check the Mac helper and shared dependencies before an agent run. An empty task worktree is normal. The first helper call links the main installation. Unit checks use `retro-test`, builds use `retro-test build`, and browser checks use `retro-test browser` (WebKit) or `retro-test firefox` (Firefox opt-in). The helper never downloads browsers. If the main installation needs dependencies or browsers, the owner can run `sudo bash /Users/jarvis/projects/server-hub/jarvis-retro/setup-retro-dev.sh` after updating Jarvis. It installs packages and Chromium, WebKit and Firefox, then runs unit and build checks.
+
 ## X3 availability and knowledge answers
 
 In a private X3 staff channel, ask `Jarvis, which PT slots are open tomorrow?` or `Jarvis, list booked PT slots today`. The private X3 owner channel accepts the same questions. These specific lookups read the PT schedule directly and link to the booking post. Open times exclude slots that have started in Eastern time. Duplicate posts need a staff check. The bot still handles more detailed schedule questions through the existing local assistant.

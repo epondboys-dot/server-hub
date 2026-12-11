@@ -20,8 +20,8 @@ as_jarvis "mkdir -p ~/.local/bin && corepack enable --install-directory ~/.local
 say "3. Dependencies"
 as_jarvis "cd '$REPO' && ~/.local/bin/pnpm install --frozen-lockfile --reporter=silent && echo installed"
 
-say "4. Playwright WebKit and Chromium browsers (for browser tests)"
-as_jarvis "cd '$REPO' && ~/.local/bin/pnpm exec playwright install chromium webkit >/dev/null && echo browsers ready"
+say "4. Playwright WebKit, Chromium and Firefox browsers (for browser tests)"
+as_jarvis "cd '$REPO' && ~/.local/bin/pnpm exec playwright install chromium webkit firefox >/dev/null && echo browsers ready"
 
 say "5. retro-test helper"
 mkdir -p /Users/jarvis/bin
@@ -31,6 +31,6 @@ chown -R jarvis:staff /Users/jarvis/bin
 grep -q 'Users/jarvis/bin' /Users/jarvis/.zprofile 2>/dev/null || echo 'export PATH="/Users/jarvis/bin:$PATH"' >> /Users/jarvis/.zprofile
 
 say "6. Unit tests and a build"
-as_jarvis "cd '$REPO' && /Users/jarvis/bin/retro-test test 2>&1 | tail -8 && /Users/jarvis/bin/retro-test build 2>&1 | tail -3"
+as_jarvis "set -o pipefail; cd '$REPO' && /Users/jarvis/bin/retro-test test 2>&1 | tail -8 && /Users/jarvis/bin/retro-test build 2>&1 | tail -3"
 echo
 echo "Done. Jarvis tasks on 'retro' can run retro-test (unit), retro-test build and retro-test browser."

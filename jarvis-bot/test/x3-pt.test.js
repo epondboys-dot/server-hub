@@ -70,6 +70,17 @@ test('owner flow: preview, skip already-posted days, confirm posts and stores; r
   assert.match(await P.command('pt posts', ctx, now), /PT posts: `pt posts thu-fri`/);
 });
 
+test('a pending Discord post cannot overlap another preview',async()=>{
+  const gate=Promise.withResolvers();
+  const now=Date.parse('2026-12-08T11:00:00Z');
+  const ctx={ptChannelId:'ch',by:'owner',client:{channels:{fetch:async()=>gate.promise}},existing:async()=>new Set()};
+  await P.command('pt post sat',ctx,now);
+  const sending=P.command('confirm',ctx,now);
+  assert.match(await P.command('pt post sat',ctx,now),/in progress/);
+  gate.resolve({id:'ch',send:async()=>({id:'saturday'})});
+  assert.match(await sending,/Posted Sat/);
+});
+
 test('invalid dates and times never silently switch to default slots',()=>{
   assert.deepEqual(P.parseDays('Feb 30','2026-12-08'),[]);
   assert.deepEqual(P.parseSlots('fri 10-12'),['10:00 AM','10:30 AM','11:00 AM','11:30 AM']);

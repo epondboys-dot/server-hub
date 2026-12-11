@@ -76,11 +76,15 @@ function fromTask(t) {
 function mayLearn(row) {
   // Bridges and X3 never go into Jarvis's MAIN training space (owner rule for Bridges, Dec 4/7). Since Dec 8 they learn
   // in their own separate spaces instead (collectSegments below).
-  return row && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^(?:bridges|x3)(?:-|$)/i.test(row.repo || '') &&
+  return row && row.training !== 'never' && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^(?:bridges|x3)(?:-|$)/i.test(row.repo || '') &&
     !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask([row.text,row.request,row.route?.project,row.route?.action].join(' ')));
 }
 function collect() {
-  let state = {}; try { state = JSON.parse(readOr(TASKS_FILE, '{}')); } catch {}
+  let state = {};
+  try {
+    state = JSON.parse(fs.readFileSync(TASKS_FILE,'utf8'));
+    if (!state?.tasks || typeof state.tasks !== 'object' || Array.isArray(state.tasks)) throw Error('Invalid task history');
+  } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const old = new Map();
   for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.meta.kind !== 'route' && e.meta.kind !== 'spelling' && mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
   const fresh = [];
@@ -137,9 +141,8 @@ function collectSegments(state) {
     const file = path.join(SEGMENT_DIR(name), 'examples.jsonl');
     if (!seg.on()) { out[name] = 'off'; continue; }
     const rows = [];
-    // Owner decision (Dec 8): founders' and X3 tasks DO feed their own space. Their training:'off' flag means "never in
-    // Jarvis's main space" (mayLearn), not "never learned". Only an explicit training:'never' keeps a task out here too.
-    for (const t of Object.values(state.tasks || {})) if (t.training !== 'never' && seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
+    // Channel tasks need an explicit opt-in even in their own project space.
+    for (const t of Object.values(state.tasks || {})) if (t.training === 'on' && seg.repo.test(t.repo || '')) rows.push(...fromTask(t).map(r => ({ ...r, system: SYSTEM[r.kind] })));
     if (name === 'x3') {
       // X3 admin requests the owner confirmed and didn't undo (request -> the steps Jarvis planned).
       try { for (const a of require('./x3-admin-run').confirmed().filter(require('./x3-admin-run').learnable)) rows.push({ key: `admin:${a.id}`, kind: 'admin', user: a.request, system: SYSTEM.admin,

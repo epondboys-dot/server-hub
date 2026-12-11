@@ -99,8 +99,12 @@ update_hub() {
     # A failing test stops the update (nothing installed). Not marked bad, so a flaky test can simply be retried.
     if [ -d "$ST/sh/jarvis-bot/test" ]; then
       stage tests
-      local TH; TH=$(mktemp -d /tmp/hubtest-home.XXXXXX); chown -R "$J":staff "$ST" "$TH"
-      local tout; tout=$(cd "$ST/sh/jarvis-bot" && sudo -u "$J" env HOME="$TH" PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin" perl -e 'alarm 600; exec @ARGV' "$NODE" --test --test-reporter=tap 2>&1)
+      local TH; TH=$(mktemp -d /tmp/hubtest-home.XXXXXX) || { bad "cannot create test home"; rm -rf "$ST"; return; }
+      # Tests own their copy. Keep the verified installer tree private to root.
+      if ! chown "$J":staff "$TH" || ! (tar -C "$ST" -cf - sh | sudo -u "$J" tar -C "$TH" -xf -); then
+        bad "cannot prepare isolated test copy"; rm -rf "$TH" "$ST"; return
+      fi
+      local tout; tout=$(cd "$TH/sh/jarvis-bot" && sudo -u "$J" env HOME="$TH" PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/usr/bin:/bin" perl -e 'alarm 600; exec @ARGV' "$NODE" --test --test-reporter=tap 2>&1)
       local trc=$?; rm -rf "$TH"
       if [ $trc -ne 0 ]; then
         local failed; failed=$(printf '%s\n' "$tout" | grep -E '^not ok' | sed -E 's/^not ok [0-9]+ - //' | head -5 | tr '\n' ';' | cut -c1-300)
@@ -109,7 +113,16 @@ update_hub() {
       note "Tests passed on ${NEW:0:7} ($(printf '%s\n' "$tout" | awk '/^# pass/{print $3}') tests)."
       stage hub
     fi
-    rm -rf "$APP.prev"; [ -d "$APP" ] && cp -Rp "$APP" "$APP.prev"
+    if [ -d "$APP" ]; then
+      local BACKUP; BACKUP=$(mktemp -d /opt/jarvis-rollback.XXXXXX) || { bad "cannot prepare rollback directory"; rm -rf "$ST"; return; }
+      if ! cp -Rp "$APP" "$BACKUP/app"; then
+        bad "cannot create rollback copy; nothing installed"; rm -rf "$BACKUP" "$ST"; return
+      fi
+      if ! rm -rf "$APP.prev" || ! mv "$BACKUP/app" "$APP.prev"; then
+        bad "cannot place rollback copy; nothing installed"; rm -rf "$ST"; return
+      fi
+      rmdir "$BACKUP"
+    fi
     if HUB_UPDATER=1 HUB_VERSION="$NEW" bash "$ST/sh/jarvis-bot/install.sh"; then
       sleep 20; local p1; p1=$(bot_running); sleep 25; local p2; p2=$(bot_running)
       if [ -n "$p1" ] && [ "$p1" = "$p2" ]; then

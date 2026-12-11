@@ -70,6 +70,17 @@ test('availability reader skips roster lookups and excludes deleted native posts
   assert.equal(reads,3);
 });
 
+test('a visible native post with missing booking records still blocks duplicate posting',async t=>{
+  const sc=require('../x3-schedule');
+  t.mock.method(require('../x3-pt'),'posts',()=>[]);
+  const orphan={id:'42',author:{id:'bot'},createdTimestamp:Date.UTC(2026,11,8),embeds:[
+    {title:'PT Wed, Dec 9',footer:{text:'Booked through Jarvis'}}
+  ]};
+  const channel={guild:{id:'g'},messages:{fetch:async()=>new Map([['42',orphan]])}};
+  const client={user:{id:'bot'},channels:{fetch:async()=>channel}};
+  assert.deepEqual((await sc.ptDays(client,{},['2026-12-09'])).posts,[{id:'42',day:'2026-12-09',slots:[]}]);
+});
+
 test('x3-staff rule loads, lets channel members ask, and setChannel edits the registry', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-'));
   const file = path.join(dir, 'ch.json');

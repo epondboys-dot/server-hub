@@ -407,6 +407,11 @@ module.exports = { citedAnswer, configure, modelStatus, taskMaterial, channelCon
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
   (async () => {
+    if (cmd === 'learn' || cmd === 'ask') {
+      const settings = require('./bot-settings').loadEnv(path.join(HOME,'.jarvis-bot.env'), {required:true});
+      configure(settings);
+      require('./training').configure(settings);
+    }
     if (cmd === 'learn') console.log(await learn({ cards: !rest.includes('--no-cards') }));
     else if (cmd === 'ask') console.log(await answer(rest.join(' ')));
     else if (cmd === 'stats') console.log(JSON.stringify(stats(), null, 2));

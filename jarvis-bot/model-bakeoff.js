@@ -53,7 +53,7 @@ function eligible(e) {
   const meta = e?.meta;
   if (!meta?.key || !Array.isArray(e.messages) || e.messages.length !== 3 ||
       !['system','user','assistant'].every((role,i) => e.messages[i]?.role === role && typeof e.messages[i].content === 'string')) return false;
-  if (meta.training === 'off' || meta.training === false || (meta.profile && meta.profile !== 'owner')) return false;
+  if (meta.training === 'never' || meta.training === 'off' || meta.training === false || (meta.profile && meta.profile !== 'owner')) return false;
   return !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask(JSON.stringify(e)));
 }
 
