@@ -76,7 +76,8 @@ async function verify(task, execute, save) {
       const counts=output.match(/(?:^|\s)(\d+) passed\b/i) || output.match(/(?:^|\s)pass\s+(\d+)\b/i);
       const ran=output.match(/Ran (\d+) tests?/i);
       const skipped=output.match(/(?:^|\s)skipped\s+(\d+)/i) || output.match(/(\d+) skipped/i);
-      if (counts?.[1]==='0' || ran?.[1]==='0' || /\b0 tests\b/i.test(output) && !counts) {
+      const missingCount=task.autopilot && ['x3','hub'].includes(key) && !counts && !ran;
+      if (missingCount || counts?.[1]==='0' || ran?.[1]==='0' || /\b0 tests\b/i.test(output) && !counts) {
         result.status='unverified';
         result.reason='no passing tests reported';
       } else result.reason=[info?.installed?'Firefox installed':'',counts ? counts[1]+' passed' : ran ? ran[1]+' ran' : '',Number(skipped?.[1]) ? skipped[1]+' skipped' : ''].filter(Boolean).join(', ');
