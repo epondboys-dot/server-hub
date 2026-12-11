@@ -25,7 +25,40 @@ interrupted() {
   exit 143
 }
 
-# Sourcing exposes just the status writers for the isolated shell regression test.
+update_x3() {
+  local repo="$JH/projects/x3-discord-admin-ai" revision installed counts ran skipped
+  if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main && test -z \"\$(git status --porcelain)\" && GIT_TERMINAL_PROMPT=0 git fetch -q origin && git merge --ff-only -q origin/main && test \"\$(git rev-parse HEAD)\" = \"\$(git rev-parse origin/main)\""; then
+    bad "X3 sync failed. Check main, local changes and Git access."
+    return 1
+  fi
+  revision=$(g -C "$repo" rev-parse HEAD) || { bad "X3 revision unavailable"; return 1; }
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { bad "Invalid X3 revision"; return 1; }
+  installed=$(cat "$OUTD/x3-version" 2>/dev/null || true)
+  [ "$revision" != "$installed" ] || return 0
+  if [ -f "$repo/requirements.txt" ] && ! as_j "cd '$repo' && .venv/bin/python -m pip install -q -r requirements.txt"; then
+    bad "X3 package install failed at ${revision:0:7}. Restart skipped."
+    return 1
+  fi
+  # Keep test output out of the updater log. Python's successful exit includes empty suites.
+  counts=$(as_j "cd '$repo' && .venv/bin/python -B -m unittest discover -s tests -q" 2>&1 |
+    awk '/^Ran [0-9]+ tests? in / {n=$2} /^OK .*skipped=/ {split($0,a,"skipped="); s=a[2]+0} END {print n+0,s+0}') ||
+    { bad "X3 tests failed at ${revision:0:7}. Restart skipped."; return 1; }
+  read -r ran skipped <<< "$counts"
+  if [ "$ran" -le "$skipped" ]; then
+    bad "X3 reported no passing tests at ${revision:0:7}. Restart skipped."
+    return 1
+  fi
+  if ! as_j "cd '$repo' && test \"\$(git rev-parse HEAD)\" = '$revision' && git diff --quiet HEAD --"; then
+    bad "X3 changed during testing. Restart skipped."
+    return 1
+  fi
+  launchctl kickstart -k system/com.pondboys.x3-bot || { bad "X3 restart failed"; return 1; }
+  echo "$revision" > "$OUTD/x3-version.tmp" && mv "$OUTD/x3-version.tmp" "$OUTD/x3-version" ||
+    { bad "X3 restarted but version recording failed"; return 1; }
+  note "X3 bot updated to ${revision:0:7} and restarted ($ran tests, $skipped skipped)."
+}
+
+# Sourcing exposes helpers for isolated shell regression tests.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 set -uo pipefail
 J=jarvis; JH=/Users/$J; Q=$JH/hub/update/queue
@@ -145,14 +178,7 @@ update_hub() {
   # X3 bot: newer code -> refresh its packages and restart it (only if it is installed).
   local X=$JH/projects/x3-discord-admin-ai
   if [ -f /Library/LaunchDaemons/com.pondboys.x3-bot.plist ] && [ -d "$X/.git" ]; then
-    as_j "cd '$X' && GIT_TERMINAL_PROMPT=0 git fetch -q origin && git merge --ff-only -q origin/main" || bad "can't update the X3 copy"
-    local XN; XN=$(g -C "$X" rev-parse HEAD); local XO; XO=$(cat "$OUTD/x3-version" 2>/dev/null || true)
-    if [ "$XN" != "$XO" ]; then
-      [ -f "$X/requirements.txt" ] && { as_j "cd '$X' && .venv/bin/pip install -q -r requirements.txt" || bad "X3 package install"; }
-      if as_j "cd '$X' && .venv/bin/python -m unittest discover -s tests >/dev/null 2>&1"; then
-        launchctl kickstart -k system/com.pondboys.x3-bot && echo "$XN" > "$OUTD/x3-version" && note "X3 bot updated to ${XN:0:7} and restarted."
-      else bad "X3 tests fail at ${XN:0:7}; X3 bot left on the old run"; fi
-    fi
+    update_x3
   fi
   # This updater itself (atomic swap; the running copy finishes on the old file).
   if [ -f "$SRC/jarvis-update/hub-update.sh" ] && bash -n "$SRC/jarvis-update/hub-update.sh"; then
