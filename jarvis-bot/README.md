@@ -2,6 +2,10 @@
 
 ## Delegating ongoing project work
 
+Jarvis allows 12 paid agent launch attempts per rolling 24 hours across standing goals by default. Set `AUTOPILOT_DAILY_CALLS` to 0–99 in the bot settings to adjust this. Zero or invalid values suspend automatic calls. The counter persists before each launch including retries, fallback agents, repairs and reviews. Manual requests, local work and unrelated practice runs are separate. Each attempt can consume a different number of tokens.
+
+The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. A change with a skipped review needs owner attention.
+
 With local help enabled, newly confirmed editable goals on X3, Hub and Retro give the installed Ollama agent model up to 15 seconds to choose up to five likely files from 80 filtered Git paths. The model receives the standing goal and filenames only. The paid planner verifies the choices. Missing or invalid responses fall back to normal planning. `local off` skips this assistance. Task details show the shortlist and weekly results count overlap with changed files. Overlap measures relevance only. Paid planning still runs.
 
 Jarvis classifies failed checks locally before saving results. The agent receives fixed failure categories and suggested checks. Setup failures and unverified checks block automatic code repair, including when another test fails in the same run.
