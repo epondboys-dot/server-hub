@@ -2,6 +2,10 @@
 
 ## Delegating ongoing project work
 
+Ask “How are my projects doing?” in owner HQ. Jarvis uses local task records in that channel. It shows the last recorded check suite and its age, plus two seven-day windows of autopilot build results by finish date. A first-pass success requires all requested checks, a change and a clear review when required. Repair results count completed retests. The merge count reflects current merge status for each window. Manual retries replace the task’s prior attempt and leave the autopilot sample.
+
+The morning briefing flags a check that failed or went unverified on at least two tasks in 14 days until the same check passes again. It also flags outstanding reviews and interrupted work aged three to fourteen days. Future autonomous plans get the repeated check names and task IDs. These reports use saved outcomes and make no agent calls.
+
 New goals can carry up to two proposed milestones into the next planning cycle. Ask “How’s X3 doing?” to see them. The planner checks them against current code and the confirmed goal each time. Projects with fewer cycles go first, with X3 winning ties. When both paid agents are cooling down, Jarvis waits before starting a cycle.
 
 If foreground work takes the queue after planning, Jarvis saves the finished plan. It can resume that same plan after a restart without another planning call or cycle charge. Jarvis checks the goal, plan, checkout revision and other project work first. An interrupted agent run still needs review.
