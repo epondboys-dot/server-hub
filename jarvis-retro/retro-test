@@ -22,6 +22,11 @@ fi
 
 # Bound the entire check including browser children. Propagate failures and signals.
 limit() {
+  # The bot owns the timeout and process group for automatic checks.
+  if [ "${JARVIS_PROJECT_CHECK:-}" = 1 ]; then
+    shift
+    exec "$@"
+  fi
   perl -e '
     my $seconds = shift;
     my $pid = fork();

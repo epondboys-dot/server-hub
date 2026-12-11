@@ -1,5 +1,18 @@
 # Jarvis Discord bot
 
+## Working by conversation
+
+In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.
+
+New owner plans can include a list of checks. Review it before saying “go ahead with the X3 plan.” Jarvis runs those checks after the agent finishes and reports results in the conversation, task details and morning digest. Independent checks continue after a failure. Check results reflect the working copy at the time of the run.
+
+- Hub runs the bot tests and X3 runs Python unit tests with temporary home directories.
+- Retro runs unit tests, a build and WebKit. Ask for Firefox to include it. If the approval mentions a download, Jarvis checks for Playwright’s Firefox binary and can install it through the shared clone when missing. “No downloads” keeps it offline for browser setup. Existing plans retain their original scope.
+- Sixes and The Crease use the PA worker for the editor build and tests respectively. Stopping SSH may leave a remote process running.
+- Trading and Bridges use a Git patch check. That checks whitespace and conflict markers only. The Bridges test copy keeps its separate Base44 workflow.
+
+Checks use fixed programs. They still execute project code as the Jarvis user or on the PA PC. Review the plan before approving. Existing publishing and backup rules still apply.
+
 Restart questions now read current PA PC health without requesting a restart. `Do not restart pc`, `cancel restart`, and a contextual `no` decline the owner's pending restart in that channel before the language router runs. A queued restart can be withdrawn before dispatch; a command already sent to Windows is explicitly reported as not cancelled. Questions and refusals never authorize a restart.
 
 `recovery check` reads fresh health and recovery settings, including PA automatic sign-in/SSH startup and Jarvis's power-on schedule. It does not reboot machines or claim that runner registration proves project access. See [remote recovery evidence and verification](../docs/REMOTE_RECOVERY.md).
