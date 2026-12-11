@@ -21,22 +21,7 @@ const requestLearn = learningCommand(tasks.exclusive, knowledge.learn);
 const reviewer = require('./reviewer');
 
 // ---------- config ----------
-function loadEnv(file) {
-  const out = {};
-  let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
-    console.error(`Config file not readable: ${file} (${e.code || e.message})`);
-    return out;
-  }
-  for (const line of text.split(/\r?\n/)) {
-    if (/^\s*#/.test(line)) continue;
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!m) continue;
-    const v = m[2].replace(/^(['"])(.*)\1$/, '$2');
-    if (v !== '') out[m[1]] = v;
-  }
-  return out;
-}
+const {loadEnv} = require('./bot-settings');
 
 const envArg = process.argv.indexOf('--env');
 const ENV_FILE = envArg > -1 ? process.argv[envArg + 1] : `${os.homedir()}/.jarvis-bot.env`;
@@ -394,10 +379,9 @@ client.on(Events.MessageCreate, async msg => {
         if (/^pt\s+posts?\b/i.test(text) || (bare && ptp.pendingAt() && ptp.pendingAt() > (adm0._pending()?.at || 0))) {
           try {
             const sc = require('./x3-schedule'), ptId = cfg.X3_PT_CHANNEL || sc.DEFAULTS.pt;
-            const existing = async () => {
-              const {posts,problems}=await sc.load(client,cfg);
-              if (problems.some(p=>/pt-schedule|PT bookings/i.test(p))) throw Error('Cannot verify existing PT posts. Check access and booking storage.');
-              return new Set(posts.pt.map(p=>p.day));
+            const existing = async days => {
+              const {posts}=await sc.ptDays(client,cfg,days);
+              return new Set(posts.map(p=>p.day));
             };
             const ch = await client.channels.fetch(ptId);
             if (ch.guild?.id!==msg.guild.id) return reply('X3 server mismatch. Check PT settings.');

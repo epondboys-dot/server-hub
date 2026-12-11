@@ -164,7 +164,15 @@ function posts(channelId) {
 }
 
 // Owner command. ctx: { client, ptChannelId, by, existing(dayKeys)->Set of days already with a PT post }
+let posting = false;
 async function command(text, ctx, now = Date.now()) {
+  if (posting) return 'PT posting is in progress. Wait for the result before requesting another preview.';
+  const confirming = Boolean(pending && /^confirm[.!]*$/i.test(text.trim()));
+  if (confirming) posting=true;
+  try { return await handlePostCommand(text,ctx,now); }
+  finally { if (confirming) posting=false; }
+}
+async function handlePostCommand(text, ctx, now) {
   const t = text.trim();
   if (pending && /^(confirm|cancel)[.!]*$/i.test(t)) {
     if (pending.by!==ctx.by || pending.channelId!==ctx.ptChannelId) return 'That preview belongs to another owner or channel.';
@@ -174,7 +182,7 @@ async function command(text, ctx, now = Date.now()) {
     const ch = await ctx.client.channels.fetch(ctx.ptChannelId), done = [];
     const existing=ctx.existing ? await ctx.existing(p.posts.map(post=>post.day)) : new Set();
     for (const post of p.posts) {
-      if (existing.has(post.day) || Object.values(load().posts).some(x=>x.day===post.day && x.channelId===ch.id)) {
+      if (existing.has(post.day) || (!ctx.existing && Object.values(load().posts).some(x=>x.day===post.day && x.channelId===ch.id))) {
         done.push('Skipped '+dayName(post.day)+': already posted.'); continue;
       }
       if (etMs(post.day,...parseLabel(post.slots[0].time))<=now) {
