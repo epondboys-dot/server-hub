@@ -8,4 +8,5 @@ jarvis-ollama/*.sh text eol=lf
 jarvis-crease/*.sh text eol=lf
 desk-remote/*.sh text eol=lf
 jarvis-retro/*.sh text eol=lf
+jarvis-retro/retro-test text eol=lf
 jarvis-bot/b44 text eol=lf

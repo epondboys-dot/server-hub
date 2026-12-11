@@ -238,6 +238,7 @@ const HELP = [
   '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
   '- `files T<n>`: retrieve files from a finished build in this channel.',
   '**Jarvis commands** (only the owner accounts can use these)',
+  '- `retro checks` shows the local Rewind Arcade test prerequisites.',
   '- `research <question>` searches the web with sources.',
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
@@ -563,6 +564,10 @@ async function onText(msg, text) {
       await send(msg.channel, 'Settings and channels look valid. Restarting to load them, back in about 15 seconds.');
       setTimeout(() => process.exit(1), 1500); // launchd restarts on a non-zero exit (KeepAlive SuccessfulExit=false)
       return;
+    }
+    if (cmd === 'retro checks') {
+      if (msg.guild && msg.channelId !== channelId) return;
+      return send(msg.channel, require('./retro-checks').status(os.homedir()));
     }
     if (cmd === 'learning' || cmd === 'capabilities') {
       if (msg.guild && msg.channelId !== channelId) return;

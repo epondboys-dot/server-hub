@@ -63,7 +63,9 @@ const CREASE_NOTE = 'This is The Crease (lacrosse highlight video engine, Python
   'and after, and the owner runs the tests separately (`test crease`); finish by naming the tests that cover your change. ' +
   'It is not deployed: never contact live services or add credentials.';
 
-const RETRO_NOTE = 'This is Rewind Arcade. Run its checks with retro-test (unit), retro-test build and retro-test browser. ' +
+const RETRO_NOTE = 'This is Rewind Arcade. Read HANDOFF.md and BUILD_PLAN.md first. When the owner says to move past a blocked check, choose another eligible step. ' +
+  'For approved work use /Users/jarvis/bin/retro-test (unit), retro-test build and retro-test browser (WebKit). Only when requested use retro-test firefox (opt-in Firefox). ' +
+  'The helper links dependencies from the main clone on first use. Keep independent checks going if a browser is missing. Leave installs and downloads to the owner. ' +
   'Never deploy, never run the Deploy/Publish/Enable/Invite scripts, never contact the live store, Cloudflare or Supabase.';
 
 const X3_PY = '/Users/jarvis/projects/x3-discord-admin-ai/.venv/bin/python';
@@ -100,7 +102,7 @@ const HUB_NOTE = 'This is server-hub: the hub\'s own code (the Jarvis bot, the s
   'never read or print tokens or settings files. Read /Library/Logs/hub-update.log and ~/Library/Logs/jarvis-bot.log if a problem needs them. ' +
   'Your fix reaches the machines only after the owner pushes your branch; the updater then installs it and rolls back if the bot does not stay up.';
 function projectNote(repo) {
-  return { 'bridges-test': BRIDGES_TEST_NOTE, 'bridges-app': BRIDGES_NOTE, 'server-hub': HUB_NOTE, 'ai-daytrading-bot': TRADING_RULES, 'the-crease': CREASE_NOTE, 'retro-game-platform': RETRO_NOTE,
+  return { 'bridges-test': BRIDGES_TEST_NOTE, 'bridges-app': BRIDGES_NOTE, 'server-hub': HUB_NOTE, 'ai-daytrading-bot': TRADING_RULES, 'the-crease': CREASE_NOTE, 'retro-game-platform': RETRO_NOTE + '\n' + require('./retro-checks').status(HOME),
     'x3-discord-admin-ai': X3_NOTE, 'lax-sixes': SIXES_NOTE }[repo] || '';
 }
 
@@ -676,7 +678,7 @@ async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier, mode
 
 function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, HOME, PATH: '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
+    const env = { ...process.env, HOME, PATH: '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:' + path.join(HOME,'bin') };
     if (cfg.CLAUDE_CODE_OAUTH_TOKEN && bin !== '/usr/bin/ssh') env.CLAUDE_CODE_OAUTH_TOKEN = cfg.CLAUDE_CODE_OAUTH_TOKEN;
     const child = spawn(bin, args, { cwd, env, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (input !== undefined) { child.stdin.on('error', () => {}); child.stdin.end(input); }

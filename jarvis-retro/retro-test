@@ -1,20 +1,53 @@
 #!/bin/bash
-# Run Rewind Arcade checks for the checkout in the current folder (agent worktrees reuse the main clone's packages).
-# Each check has its own time limit (Nov 27: a browser run that hung used up a whole 30-minute agent task), so a
-# stuck run fails fast with a clear message and the agent can carry on.
-set -e
-REPO=/Users/jarvis/projects/retro-game-platform
-export PATH="/opt/homebrew/opt/node@24/bin:/Users/jarvis/.local/bin:/opt/homebrew/bin:$PATH"
-if [ ! -e node_modules ]; then
+# Use the main installation in agent worktrees. Never install packages here.
+set -euo pipefail
+REPO="$HOME/projects/retro-game-platform"
+export PATH="/opt/homebrew/opt/node@24/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+die() { echo "retro-test: $*" >&2; exit 2; }
+mode=${1:-test}
+case "$mode" in
+  test|build|browser|firefox) ;;
+  *) die "usage: retro-test [test|build|browser|firefox]" ;;
+esac
+[ -f package.json ] && grep -q '"rewind-arcade-prototype"' package.json || die "run from the Rewind Arcade checkout root"
+if [ ! -d node_modules ]; then
+  [ ! -L node_modules ] || die "node_modules link is broken. Check the main clone's dependency installation."
+  [ -d "$REPO/node_modules" ] || die "main clone dependencies missing. Owner setup: jarvis-retro/setup-retro-dev.sh"
+  # A trailing slash in .gitignore excludes directories but misses symlinks.
+  EX=$(git rev-parse --git-path info/exclude)
+  mkdir -p "$(dirname "$EX")"
+  grep -qx 'node_modules' "$EX" 2>/dev/null || printf '\nnode_modules\n' >> "$EX"
   ln -s "$REPO/node_modules" node_modules
-  # Keep the link out of commits: .gitignore's "node_modules/" does not match a symlink (T11 committed one, Nov 27).
-  EX="$(git rev-parse --git-common-dir 2>/dev/null)/info/exclude"
-  [ -f "$EX" ] && ! grep -qx 'node_modules' "$EX" && echo 'node_modules' >> "$EX"
 fi
-limit() { local s=$1; shift; perl -e '$SIG{ALRM}=sub{print STDERR "\nretro-test: stopped after '"$s"' seconds (time limit). Treat it as a failure; do not rerun the same thing unchanged.\n"; kill "TERM", -$$; exit 124}; alarm shift; setpgrp(0,0); $p=fork; if(!$p){exec @ARGV} waitpid($p,0); exit($?>>8)' "$s" "$@"; }
-case "${1:-test}" in
-  test)    limit 300 node --test tests/*.test.js ;;
-  build)   limit 300 pnpm build ;;
-  browser) shift || true; limit 480 pnpm exec playwright test --project=webkit --reporter=line "$@" ;;
-  *) echo "usage: retro-test [test|build|browser]"; exit 2 ;;
+
+# Bound the entire check including browser children. Propagate failures and signals.
+limit() {
+  perl -e '
+    my $seconds = shift;
+    my $pid = fork();
+    die "fork failed" unless defined $pid;
+    if (!$pid) { setpgrp(0,0); exec @ARGV or die "exec failed: $!"; }
+    $SIG{ALRM} = sub {
+      print STDERR "retro-test: stopped after $seconds seconds (time limit)\n";
+      kill "TERM", -$pid;
+      sleep 2;
+      kill "KILL", -$pid;
+      exit 124;
+    };
+    alarm $seconds;
+    waitpid($pid,0);
+    my $status = $?;
+    alarm 0;
+    exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);
+  ' "$@"
+}
+case "$mode" in
+  test) limit 300 node --test tests/*.test.js ;;
+  build) limit 300 node node_modules/vite/bin/vite.js build ;;
+  browser|firefox)
+    shift
+    engine=webkit
+    if [ "$mode" = firefox ]; then export REWIND_FIREFOX=1; engine=firefox; fi
+    limit 480 node node_modules/@playwright/test/cli.js test --project="$engine" --reporter=line "$@"
+    ;;
 esac

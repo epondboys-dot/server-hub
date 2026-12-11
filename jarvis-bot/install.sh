@@ -119,7 +119,7 @@ launchctl bootout system/com.pondboys.jarvis-learn 2>/dev/null || true
 launchctl bootstrap system "$LEARN_PLIST" && echo "    nightly learning scheduled (first run tonight, or send 'learn' in Discord)"
 
 say "4d. Test helpers for agents (installed with every update)"
-if [ -f "$SRC/../jarvis-retro/retro-test" ] && [ -d "$AGENT_HOME/projects/retro-game-platform" ]; then
+if [ -f "$SRC/../jarvis-retro/retro-test" ]; then
   install -d -o "$AGENT_USER" -g staff "$AGENT_HOME/bin"
   install -m 755 -o "$AGENT_USER" -g staff "$SRC/../jarvis-retro/retro-test" "$AGENT_HOME/bin/retro-test" && echo "    retro-test (with time limits)"
 fi
