@@ -233,7 +233,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
-  '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Review the scope first. “Autopilot status” shows progress. “Pause autopilot” stops it.',
+  '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. “Autopilot status” shows progress. “Pause autopilot” stops it.',
   '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
