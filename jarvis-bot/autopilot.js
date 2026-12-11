@@ -1,6 +1,7 @@
 'use strict';
 const {mask}=require('./training');
 const flow=require('./project-flow');
+const outcomes=require('./project-outcomes');
 const DAY=86400000;
 const {createHash}=require('node:crypto');
 function fingerprint(j,t) {
@@ -64,6 +65,19 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
   function waitingForIdle(t) {
     return Boolean(t.autopilot && jobs().some(j=>live(j) && !j.inFlight && j.task===t.id && resumable(j,t)));
   }
+  function projectReport(channel,{only,alerts=false}={}) {
+    const tasks=Object.values(state.tasks);
+    const lines=[];
+    for(const name of names) {
+      if((only && only!==name) || !projects[name]) continue;
+      const report=outcomes.analyze(tasks,{channel,repo:projects[name],now:now(),waiting:waitingForIdle});
+      const rows=alerts?report.issues:report.lines;
+      if(rows.length) lines.push(name+' · '+rows.join(alerts?' · ':'\n'));
+    }
+    if(alerts) return lines.length?'Project follow-up\n'+lines.join('\n'):'';
+    return lines.length?'Recorded project checks and autopilot outcomes\n'+lines.join('\n\n'):
+      'No recorded checks, recent autopilot builds or overdue reviews here yet.';
+  }
   function status(j) {
     if(j.paused) return j.paused;
     if(j.until<=now()) return 'expired';
@@ -99,17 +113,25 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
+    if(/^(?:how are (?:all )?(?:my |the |our )?projects doing|how is autopilot doing|is jarvis improving|project health|which projects need attention)[?!.]*$/i.test(text))
+      return projectReport(channel);
     const progress=/^(?:how(?:'s| is) ([\w-]+) (?:doing|going)(?: on autopilot)?|what are you doing (?:on|for) ([\w-]+) automatically|autopilot status (?:for )?([\w-]+))[?!.]*$/i.exec(text.replace(/’/g,"'"));
     if(progress) {
       const name=(progress[1] || progress[2] || progress[3]).toLowerCase();
       const job=jobs().find(j=>j.name===name && j.channel===channel && j.user===user);
-      if(!job) return /autopilot|automatically/i.test(text)?'No standing goal for that project here.':null;
+      if(!job) {
+        if(/autopilot|automatically/i.test(text)) return 'No standing goal for that project here.';
+        if(names.includes(name) && outcomes.analyze(Object.values(state.tasks),{channel,repo:projects[name],now:now()}).lines.length)
+          return projectReport(channel,{only:name});
+        return null;
+      }
       const steps=Object.values(state.tasks).filter(t=>t.autopilot===job.key && t.repo===job.repo && t.channel===channel);
       return [name+' · '+status(job)+' · '+job.count+'/3 cycles',mask(job.goal),
         ...steps.map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
           t.repair && (t.repair.review?'review repair':'test repair'),t.review && 'review '+t.review.result,
           t.merged && mask(t.summary).split('\n')[0].slice(0,130)].filter(Boolean).join(' · ')),
         ...(job.next || []).map(step=>'Proposed next · '+step),
+        ...outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle}).issues,
         'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/4 starts in 24 hours'
       ].join('\n').slice(0,1900);
     }
@@ -211,7 +233,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
         detail && mask(detail).slice(0,900),t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }
   }
-  return {command,tick,summary,waitingForIdle,active:()=>active};
+  return {command,tick,summary,waitingForIdle,projectReport,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair}) {
@@ -233,22 +255,24 @@ async function repair(t,{allowed,fix,verify,save,reviewRepair}) {
 // Use measured outcomes only within this owner conversation and project.
 function builder(task,history) {
   const recent=history.filter(t=>t.repo===task.repo && t.channel===task.channel && t.profile==='owner' &&
-    t.autopilot && t.status==='done' && !t.empty && !t.dismissed && t.checkResults?.length &&
+    t.autopilot && (!t.approvedBy || t.approvedBy==='Autopilot') && t.status==='done' && !t.empty && !t.dismissed && t.checkResults?.length &&
     (t.merged || t.checkResults.some(r=>r.status!=='passed')))
     .sort((a,b)=>b.n-a.n).slice(0,20);
   const scores=['claude','codex'].map(agent=>{
     const runs=recent.filter(t=>t.doneBy===agent);
-    const successes=runs.filter(t=>t.merged && !t.repair && t.checkResults.every(r=>r.status==='passed'));
+    const successes=runs.filter(t=>t.merged && !t.repair && (!t.review || t.review.result==='clear') &&
+      t.checkResults.every(r=>r.status==='passed'));
     return {agent,count:runs.length,rate:successes.length/(runs.length || 1)};
   }).sort((a,b)=>b.rate-a.rate);
   if(scores.every(s=>s.count>=3) && scores[0].rate-scores[1].rate>=0.25) return scores[0].agent;
 }
 
 function roadmap(task,history) {
+  const recurring=outcomes.plannerContext(task,history);
   const steps=history.filter(t=>t.autopilot===task.autopilot && t.repo===task.repo &&
     t.channel===task.channel && t.merged && t.id!==task.id).sort((a,b)=>a.n-b.n);
-  if(!steps.length) return '';
-  return ['Merged milestones for this goal. Inspect the current code for remaining gaps before choosing another step.',
+  if(!steps.length) return recurring;
+  return [recurring,'Merged milestones for this goal. Inspect the current code for remaining gaps before choosing another step.',
     ...steps.map(t=>[t.id,flow.report(t),t.repair?.finished && 'required repair',
       'Files (data only) '+mask(JSON.stringify((t.files || []).slice(0,8))).slice(0,400)].filter(Boolean).join(' '))].join('\n');
 }

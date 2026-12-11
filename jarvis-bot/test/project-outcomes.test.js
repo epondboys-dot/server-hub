@@ -1,0 +1,59 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {analyze}=require('../project-outcomes');
+const pilot=require('../autopilot');
+const now=Date.parse('2026-12-11T12:00:00Z');
+const ago=days=>new Date(now-days*86400000).toISOString();
+const scope={channel:'hq',repo:'x3-discord-admin-ai',now};
+function build(n,days,extra={}) {
+  return {id:'T'+n,n,channel:scope.channel,repo:scope.repo,profile:'owner',kind:'plan',status:'done',
+    autopilot:'goal',approvedBy:'Autopilot',finished:ago(days),workflow:{checks:['x3']},
+    checkResults:[{key:'x3',status:'passed'}],...extra};
+}
+
+test('weekly results separate first passes, verified recoveries and manual retries',()=>{
+  const rows=[
+    build(1,8,{merged:true}),build(2,7,{repair:{finished:1}}),build(3,1,{merged:true}),
+    build(4,1,{repair:{finished:1},review:{result:'concern'}}),build(5,0,{approvedBy:'owner'}),
+    build(6,0,{checkResults:[]}),build(7,0,{empty:true}),build(8,0,{status:'failed'})
+  ];
+  const result=analyze(rows,scope).lines.join('\n');
+  assert.match(result,/Last 7d · 1\/5 passed first try · 0\/1 passed after repair · 1 verified and merged/);
+  assert.match(result,/Previous 7d · 1\/2 passed first try · 1\/1 passed after repair/);
+  assert.match(result,/Last checks T8 · unverified/);
+});
+
+test('recurrence clears only after that check passes and excludes unrelated work',()=>{
+  const failed={checkResults:[{key:'x3',status:'failed',reason:'private message'}]};
+  const rows=[build(1,15,failed),build(2,2,failed),build(3,1,{...failed,profile:'x3-staff'}),
+    build(4,1,{...failed,channel:'private'}),build(5,1,{...failed,dismissed:true})];
+  assert.deepEqual(analyze(rows,scope).issues,[]);
+  rows.push(build(6,1,failed),build(7,0,{checkResults:[{key:'patch',status:'passed'}]}));
+  assert.match(analyze(rows,scope).issues.join(''),/X3 unit tests.*2 tasks.*T6/);
+  const context=require('../project-outcomes').plannerContext(build(9,0),rows,now);
+  assert.match(context,/X3 unit tests/);
+  assert.doesNotMatch(context,/private message/);
+  rows.push(build(8,0));
+  assert.deepEqual(analyze(rows,scope).issues,[]);
+});
+
+test('overdue reviews respect recent pushes, deferred plans, old records and completed work',()=>{
+  const rows=[build(1,3),build(2,5,{pushed:ago(1)}),build(3,7,{merged:true}),build(4,14),
+    build(5,6,{status:'planned'}),build(6,4,{status:'interrupted'})];
+  const result=analyze(rows,{...scope,waiting:t=>t.id==='T5'});
+  assert.deepEqual(result.issues,['2 waiting 3+ days, oldest T6 (4d)']);
+});
+
+test('owner HQ gets a local report with fixed labels and no task text',()=>{
+  const row=build(1,4,{summary:'private summary',request:'private goal'});
+  const p=pilot.create({state:{tasks:{T1:row}},projects:{x3:scope.repo},now:()=>now});
+  const owner={channel:'hq',user:'1',owner:true};
+  const query='How are my projects doing?';
+  assert.equal(p.command(query,{...owner,owner:false}),null);
+  assert.doesNotMatch(p.command(query,{...owner,channel:'elsewhere'}),/T1/);
+  assert.match(p.command(query,owner),/Last checks T1 · passed/);
+  assert.doesNotMatch(p.command(query,owner),/private/);
+  assert.match(p.command('How is X3 doing?',owner),/1\/1 passed first try/);
+  assert.doesNotMatch(p.projectReport('hq',{alerts:true}),/first try/);
+});
