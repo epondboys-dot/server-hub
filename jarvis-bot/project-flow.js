@@ -1,5 +1,6 @@
 'use strict';
 const {mask} = require('./training');
+const diagnostics=require('./check-diagnostics');
 
 // Check names are data in the approved plan. Only Jarvis maps them to executables.
 const labels = {
@@ -49,15 +50,6 @@ function report(task) {
     (r.reason?' ('+r.reason+')':'')).join(' · ')+'.';
 }
 
-function explain(error) {
-  const s=String(error.message);
-  if (/timed out|time limit/i.test(s)) return 'time limit';
-  if (/ENOENT|not found|missing|cannot find module|doesn.t exist/i.test(s)) return 'missing prerequisite';
-  if (/permission denied|EACCES/i.test(s)) return 'permission denied';
-  if (/unreachable|could not resolve|connection refused/i.test(s)) return 'connection unavailable';
-  return 'check did not complete successfully';
-}
-
 async function verify(task, execute, save) {
   if (!task.workflow) return;
   const expected=propose(task);
@@ -89,7 +81,7 @@ async function verify(task, execute, save) {
         throw error;
       }
       result.status='failed';
-      result.reason=explain(error);
+      result.reason=diagnostics.classify(error);
     }
     result.ms=Date.now()-result.started;
     save();
