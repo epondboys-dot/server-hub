@@ -2,6 +2,10 @@
 
 Draft started October 29, 2026; updated November 20, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). Phase 0 (read-only daily briefing) and the Phase 1 Discord bot (`jarvis-bot/`) are built; everything after that is planning. Decisions marked **Open** need the owner (PondBoys).
 
+## December 11, 2026 · Conversational project work
+
+Owner follow-ups can recall a project’s results and request the next plan in the same channel. New plans can bundle fixed checks into one approval. The planner gets recent task outcomes and common blocker names alongside existing owner feedback. This is context at request time. It changes neither model weights nor training permissions. See [the bot guide](jarvis-bot/README.md#working-by-conversation).
+
 ## Where things stand (November 20, 2026)
 
 - **Jarvis (new Mac mini, M5 Pro, 48 GB):** FileVault, firewall with stealth mode, Homebrew, Node 24.22.3, OrbStack, Tailscale (`100.92.13.90`, key expiry off), Ollama 0.40.16 with `qwen3:30b` and `nomic-embed-text`. Standard user `jarvis` created for the agent. SSH key `jarvis` (ed25519).

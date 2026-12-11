@@ -43,6 +43,7 @@ function systemPrompt(actions = ACTIONS) {
     'revise: true only if the owner is changing or adding to the plan Jarvis just proposed instead of asking for something new.',
     'request: the owner\'s request restated as one self-contained sentence (resolve "it"/"that" from the conversation). Keep any agent, model or effort words exactly ("using Codex", "medium effort", "best model").',
     'corrects_previous: true if the owner is saying Jarvis misunderstood the previous message (e.g. "no", "I don\'t want a task, I want a report", "I meant ...", "not that"); then classify what they actually want.',
+    'Keep exclusions and limits verbatim in each relevant request, including steps to skip and restrictions on downloads. When asked to keep working around a blocker, plan the remaining work. Never turn a follow-up into approval.',
     'intent "task": the owner asks about an EARLIER agent task (how did T28 go, what did that task change, why did it fail, show me the plan, is it done). Put its id in "task" (use the recent tasks list and the conversation for "it"/"that one"/"the last one").',
     'intent "discuss": the owner wants advice, a decision or to think something through that is bigger than one project\'s files (what to focus on, priorities across projects, should we do X or Y, help me think about ...). Not small talk. Put the full question in "request".',
     'intent "merge": the owner wants a pushed task merged into main ("merge T35", "merge it"). Put its id in "task".',
