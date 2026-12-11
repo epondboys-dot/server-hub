@@ -1,0 +1,59 @@
+'use strict';
+
+// Only fixed labels cross the boundary from untrusted test output to a task.
+const blockers=[
+  [/\b(?:ENOSPC|no space left on device|disk quota exceeded)\b/i,'disk full'],
+  [/\b(?:EACCES|EPERM|permission denied|operation not permitted)\b/i,'permission denied'],
+  [/\b(?:EADDRINUSE|address already in use)\b/i,'port in use'],
+  [/\b(?:ECONNREFUSED|ENETUNREACH|EAI_AGAIN|unreachable|could not resolve|connection refused)\b/i,'connection unavailable'],
+  [/timed out|time limit|\bETIMEDOUT\b/i,'time limit'],
+  [/executable doesn.t exist|browserType\.launch:.*executable.*missing/i,'browser unavailable'],
+  [/\b(?:ModuleNotFoundError|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ENOENT)\b|cannot find module|no module named|command not found|dependencies missing|no such file or directory/i,'missing prerequisite']
+];
+const defects=[
+  [/\b(?:SyntaxError|IndentationError|TS\d{4})\b/i,'syntax or compiler error'],
+  [/\b(?:TypeError|AttributeError|ReferenceError|NameError|KeyError|IndexError|ValueError)\b/i,'runtime error'],
+  [/\b(?:AssertionError|ERR_ASSERTION|testCodeFailure|AssertionFailedError)\b|\bassertion failed\b/i,'assertion failed']
+];
+const unknown='check did not complete successfully';
+const repairable=new Set([unknown,...defects.map(([,reason])=>reason)]);
+
+function classify(output) {
+  if(output instanceof Error) {
+    const reason=output.checkReason;
+    if(typeof reason==='string' && (Object.hasOwn(guidance,reason) || reason===unknown)) return reason;
+    output=output.message;
+  }
+  const text=String(output).replace(/\x1b\[[0-9;]*m/g,'');
+  for(const [pattern,reason] of blockers) if(pattern.test(text)) return reason;
+  for(const [pattern,reason] of defects) if(pattern.test(text)) return reason;
+  if(/not found|missing|doesn.t exist/i.test(text)) return 'missing prerequisite';
+  return unknown;
+}
+
+function canRepair(results) {
+  const failures=(results || []).filter(r=>r.status!=='passed');
+  return failures.length>0 && failures.every(r=>r.status==='failed' && repairable.has(r.reason));
+}
+
+const guidance={
+  'disk full':'Check free disk space before retrying.',
+  'permission denied':'Check file access for the Jarvis account.',
+  'port in use':'Check which service is using the test port.',
+  'connection unavailable':'Check connectivity to the required service.',
+  'time limit':'Check for a stalled process or a slow test.',
+  'browser unavailable':'Verify the Playwright browser installation in the shared checkout.',
+  'missing prerequisite':'Check the test runner and installed project dependencies.',
+  'no passing tests reported':'Check test discovery and skipped tests.',
+  'syntax or compiler error':'Check compilation of the changed files first.',
+  'runtime error':'Reproduce the exception against the changed code.',
+  'assertion failed':'Compare the failing assertion with behavior before the change.'
+};
+
+function advice(results) {
+  const failed=(results || []).filter(r=>r.status!=='passed' && Object.hasOwn(guidance,r.reason));
+  const first=failed.find(r=>!repairable.has(r.reason)) || failed[0];
+  return first?guidance[first.reason]:'';
+}
+
+module.exports={classify,canRepair,advice};

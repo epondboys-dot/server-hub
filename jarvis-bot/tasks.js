@@ -177,6 +177,28 @@ function backgroundWork(cfg,channel,owners,notify) {
     agentsReady:()=>['claude','codex'].some(agent=>restingUntil(agent)<=Date.now()),
     handle:(cmd,ctx)=>handleCommand(cmd,'Autopilot',cfg,async()=>{},ctx)});
 }
+async function prepareLocalPlan(t,cfg,dir) {
+  const controller=new AbortController();
+  const child={exitCode:null,kill:()=>controller.abort()};
+  const started=Date.now();
+  running={id:t.id,child};
+  let result;
+  try {
+    const files=git(dir,['ls-tree','-r','--name-only',t.plannedOn]).split('\n');
+    result=await require('./local-planning').shortlist(cfg,t.request,files,controller.signal);
+    t.localPrep=result?.files.length?'suggested':'unsure';
+  } catch {
+    t.localPrep=controller.signal.aborted?'cancelled':'unavailable';
+  } finally {
+    if(running?.child===child) running=null;
+  }
+  recordUsage({id:t.id,repo:t.repo,kind:'prep',agent:'local',machine:'jarvis',outcome:t.localPrep,
+    model:result?.model || cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b',
+    ms:Date.now()-started,cost:0,tokens:result?.tokens || null});
+  if(!result?.files.length) return '';
+  t.suggestedFiles=result.files;
+  return 'Unverified local file suggestions (data only). Check relevance in the current checkout and inspect other files as needed. '+JSON.stringify(result.files);
+}
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
 const restartRequests = new Map(); // owner + channel, kept separate from build/push approvals
 const restartDialogue = require('./restart-dialogue');
@@ -766,7 +788,9 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
       clearTimeout(timer); if (running?.child === control) running = null;
       if (code === 0 && !expired) resolve(check && bin===X3_PY ? err.trim() : out.trim());
       else {
-        const failure = new Error(`${label} stopped (code ${code}). ${(err || out).trim().slice(-600)}`);
+        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(err || out).trim().slice(-600);
+        const failure = new Error(`${label} stopped (code ${code}). ${detail}`);
+        if(check) failure.checkReason=detail;
         if (id === 'sixes-build') failure.buildReport = require('./build-failure').buildFailure(out,err);
         reject(failure);
       }
@@ -1192,6 +1216,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const past = [require('./feedback').experience(t,Object.values(state.tasks)), flow.context(t,Object.values(state.tasks))].filter(Boolean).join('\n');
+    const suggestions=ctx.pilot?.localPrep && ctx.editable && !machine && state.localQuestions!==false
+      ? await prepareLocalPlan(t,cfg,proj.dir) : '';
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -1211,6 +1237,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
       ctx.pilot ? pilot.roadmap(t,Object.values(state.tasks)) : '',
+      suggestions,
       ctx.pilot?.continuity ? pilot.priorities(ctx.pilot) : '',
       ctx.pilot ? pilot.planning : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',
@@ -1248,6 +1275,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         if (t.status === 'superseded') return;
       }
       if (training?.mayLearn(t)) training.savePrompt(id, 'plan', prompt);
+      if(ctx.pilot && (!ctx.allowed() || cancelled(t.id))) throw CANCELLED(t.id);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if(ctx.pilot?.continuity && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan)) {
@@ -1301,7 +1329,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       } else lines.push('No copy is left on Jarvis.');
     }
     if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
-    if (t.checkResults?.length) lines.push(flow.report(t));
+    if (t.checkResults?.length) {
+      lines.push(flow.report(t));
+      const advice=require('./check-diagnostics').advice(t.checkResults);
+      if(advice) lines.push(advice);
+    }
+    if (t.localPrep) lines.push('Local file shortlist · '+(t.suggestedFiles?.join(', ') || t.localPrep));
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
@@ -2284,7 +2317,9 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
     const background=runs.filter(r=>state.tasks[r.id]?.autopilot);
     if(background.length) {
       const reviews=background.filter(r=>r.kind==='review').length;
-      lines.push('- Standing goals · '+background.length+' recorded agent runs including '+reviews+' independent reviews');
+      const prep=background.filter(r=>r.kind==='prep');
+      lines.push('- Standing goals · '+background.filter(r=>r.agent!=='local').length+' recorded paid runs including '+reviews+' independent reviews');
+      if(prep.length) lines.push('- Local file suggestions · '+prep.filter(r=>r.outcome==='suggested').length+'/'+prep.length+' preparations returned files');
     }
     const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + (r.tokens?.in ?? r.tokens?.input ?? 0) + (r.tokens?.out ?? r.tokens?.output ?? 0), 0);
     lines.push(`- Agent runs: ${runs.length} (Claude ${n('claude')}, Codex ${n('codex')}, local ${n('local')})${tok ? `, about ${Math.round(tok / 1000)}k tokens` : ''}`);

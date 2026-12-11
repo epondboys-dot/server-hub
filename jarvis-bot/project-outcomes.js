@@ -18,8 +18,11 @@ function rates(rows) {
   const recovered=repairs.filter(t=>t.repair.finished && verified(t) &&
     (!t.repair.review || t.review?.head && t.review.head!==t.repair.review.head)).length;
   const merged=attempts.filter(t=>t.merged && verified(t)).length;
+  const suggested=attempts.filter(t=>t.suggestedFiles?.length && t.files?.length);
+  const matched=suggested.filter(t=>t.suggestedFiles.some(file=>t.files.includes(file))).length;
   return [first+'/'+attempts.length+' passed first try',
     repairs.length && recovered+'/'+repairs.length+' passed after repair',
+    suggested.length && matched+'/'+suggested.length+' local shortlists included a changed file',
     merged+' verified and merged'].filter(Boolean).join(' · ');
 }
 

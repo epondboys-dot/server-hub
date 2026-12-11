@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 11, 2026 · Owner-delegated project work
 
+New editable goals use optional local file selection from the checked-out revision and fixed diagnostics for failed checks. Weekly reports measure shortlist overlap with eventual changes. The paid planner still verifies the repository and scope.
+
 Owner HQ compares first-pass and repaired builds over consecutive seven-day windows. The morning briefing flags recurring check failures and aging work. Planners receive scoped check history using fixed check names and task IDs.
 
 New goals persist up to two suggested next steps. A completed plan deferred by foreground work can continue from the saved task after restart. The scheduler rechecks scope, eligibility and checkout revision before editing and prioritizes X3 among equally served projects.
