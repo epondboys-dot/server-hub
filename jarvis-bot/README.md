@@ -2,6 +2,10 @@
 
 ## Delegating ongoing project work
 
+New goals can carry up to two proposed milestones into the next planning cycle. Ask “How’s X3 doing?” to see them. The planner checks them against current code and the confirmed goal each time. Projects with fewer cycles go first, with X3 winning ties. When both paid agents are cooling down, Jarvis waits before starting a cycle.
+
+If foreground work takes the queue after planning, Jarvis saves the finished plan. It can resume that same plan after a restart without another planning call or cycle charge. Jarvis checks the goal, plan, checkout revision and other project work first. An interrupted agent run still needs review.
+
 In the owner's home Discord channel, type `Keep working on X3 automatically: improve scheduling reliability` or `start autopilot for all`. All uses a default goal of finding a reproducible reliability issue or regression gap, starting with X3. Review the scope and type `confirm autopilot` from the same account and channel within five minutes. Use `autopilot status` for progress and `pause autopilot` or `pause autopilot x3` to stop.
 
 Jarvis checks for idle time each minute from 5 am to midnight on the Mac. A goal lasts seven days and allows three cycles per project, with four starts across projects per rolling 24 hours and at least 15 minutes between starts. A cycle can use multiple paid agent calls. It plans one step, reports in the home channel and waits for a recorded merge before continuing. Interrupted runs, outstanding work, local changes and failed checks need review. Background tasks have training disabled.
