@@ -88,12 +88,19 @@ test('pause cancels an in-flight cycle and no second cycle starts',async()=>{
   assert.match(f.p.summary(),/paused by owner/);
 });
 
-test('no automatic installation, cross-project approval or retry for missing tools',async()=>{
+test('browser setup requires a matching confirmed scope and respects offline goals',async()=>{
+  const offline=fixture();
+  assert.doesNotMatch(offline.say('start autopilot for retro: Run Firefox offline'),/may download/);
+  const preview=fixture().say('start autopilot for retro: Run Firefox');
+  assert.match(preview,/webkit, firefox/);
   const f=fixture();f.enable('retro: Run Firefox');
   await f.tick();
-  assert.equal(f.actions.length,1);
+  assert.equal(f.actions.length,2);
   const t=f.state.tasks.T1;
+  t.status='planned';
   const job=f.state.autopilot.jobs.retro;
+  assert.equal(pilot.eligible(job,t),true);
+  delete job.engines; // approvals made before browser setup was offered
   assert.equal(pilot.eligible(job,t),false);
   t.workflow={checks:['unit','build','browser'],installFirefox:false};
   assert.equal(pilot.eligible(job,t),true);
@@ -124,6 +131,8 @@ test('an empty test report cannot verify an unattended X3 change',async()=>{
   const task=f.state.tasks.T1;
   await require('../project-flow').verify(task,async()=>'',()=>{});
   assert.equal(task.checkResults[0].status,'unverified');
+  await require('../project-flow').verify(task,async()=>'Ran 3 tests in 0.01s\nOK (skipped=3)',()=>{});
+  assert.equal(task.checkResults[0].status,'unverified');
 });
 
 test('real Git copy, broken change, one repair and full Hub retest with a stand-in agent',async()=>{
@@ -140,8 +149,13 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   git('-c','user.name=Test','-c','user.email=test@localhost','commit','-m','base');
   git('push','origin','main');
   const calls=[],reports=[];
-  tasks._test.hooks.runAuto=async({cwd,prompt,write})=>{
+  tasks._test.hooks.runAuto=async({cwd,prompt,write,order})=>{
     calls.push(prompt);
+    if(!write && calls.length>1) {
+      assert.deepEqual(order,['claude']);
+      assert.match(prompt,/module.exports=1;/);
+      return {agent:'claude',out:'CLEAR'};
+    }
     if(!write) return {agent:'codex',out:ready};
     fs.writeFileSync(path.join(cwd,'jarvis-bot','value.js'),calls.length===2?'module.exports=2':'module.exports=1;');
     return {agent:'codex',out:'Changed: value'};
@@ -152,7 +166,12 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   const t=tasks._test.state().tasks.T1;
   assert.equal(t?.status,'done',JSON.stringify([reports,t?.error]));
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
+  assert.equal(t.review.result,'clear');
+  t.review.result='concern';
+  assert.match(tasks.dailyDigest(),/review concern/);
+  assert.match(p.summary(),/review needs attention/);
+  t.review.result='clear';
   assert.match(calls[2],/Jarvis tests failed/);
   assert.equal(t.repair.before[0].status,'failed');
   assert.equal(t.checkResults[0].status,'passed');
@@ -166,5 +185,46 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   fs.writeFileSync(path.join(repo,'owner.txt'),'unfinished');
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   assert.match(reports[1],/local changes/);
+  assert.equal(calls.length,4);
+  fs.unlinkSync(path.join(repo,'owner.txt'));
+  fs.renameSync(path.join(repo,'jarvis-bot'),path.join(repo,'other'));
+  git('add','-A');
+  git('-c','user.name=Test','-c','user.email=test@localhost','commit','-m','move tests');
+  git('push','origin','main');
+  tasks._test.state().autopilot.starts=[];
+  p.command('start autopilot for hub',owner);
+  p.command('confirm autopilot',owner);
+  await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
+  assert.match(reports[2],/setup required/);
+  assert.equal(calls.length,4);
+});
+
+test('agent selection and milestones stay within owner project boundaries',()=>{
+  const task={repo:'server-hub',channel:'hq',profile:'owner',autopilot:'goal',status:'done',merged:true,
+    checkResults:[{key:'hub',status:'passed'}]};
+  const rows=Array.from({length:6},(_,n)=>({...task,id:'T'+n,n,doneBy:n<3?'claude':'codex',repair:n<3?{finished:1}:null}));
+  assert.equal(pilot.builder(task,rows),'codex');
+  assert.equal(pilot.builder(task,rows.slice(1)),undefined);
+  assert.equal(pilot.builder({...task,channel:'elsewhere'},rows),undefined);
+  assert.match(pilot.roadmap(task,rows),/T0.*required repair/);
+  assert.equal(pilot.roadmap({...task,autopilot:'new'},rows),'');
+});
+
+test('review fails closed on unavailable agents, sensitive diffs and ambiguous responses',async()=>{
+  const opts={available:()=>true,diff:()=>'+value',run:async()=>'CLEAR except for one regression'};
+  assert.equal((await pilot.review({},opts)).result,'concern');
+  assert.equal((await pilot.review({},{...opts,diff:()=>'+password=exampleexample',run:assert.fail})).result,'manual review required');
+  assert.equal((await pilot.review({},{...opts,available:()=>false,run:assert.fail})).result,'unavailable');
+});
+
+test('WebKit setup runs only on a missing binary and cancellation stops installation',async()=>{
+  const flow=require('../project-flow');
+  const calls=[];
+  const execute=async(bin,source,args)=>{calls.push(args);return 'missing';};
+  const dirs={node:'node',source:'shared',stopped:()=>false};
+  assert.equal(await flow.prepareBrowser('webkit',execute,dirs),true);
+  assert.deepEqual(calls[1],['node_modules/@playwright/test/cli.js','install','webkit']);
+  await assert.rejects(flow.prepareBrowser('webkit',execute,{...dirs,stopped:()=>calls.length===3}),/Cancelled/);
+  await assert.rejects(flow.prepareBrowser('chrome',execute,dirs),/Unknown/);
   assert.equal(calls.length,3);
 });

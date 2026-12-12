@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 11, 2026 · Owner-delegated project work
 
+New goals include project readiness checks, merged milestones from the same goal and a second coding agent’s read-only review after local verification. Retro can provision missing Playwright engines listed in the confirmation. The daily briefing includes review blockers. Project history informs builder selection when the owner has no build preference. The next milestone is verifying these behaviors on the Mac with an X3 goal.
+
 Jarvis can now take a seven-day goal in owner HQ after a scope preview and confirmation. The idle scheduler tracks outcomes, waits for merges and reports blockers. X3, Hub and Retro can run local branch work with fixed tests and one repair. Other projects require implementation approval. Background work is excluded from training. See the bot README for limits and controls.
 
 ## December 11, 2026 · Conversational project work

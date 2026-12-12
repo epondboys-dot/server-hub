@@ -6,7 +6,13 @@ In the owner's home Discord channel, type `Keep working on X3 automatically: imp
 
 Jarvis checks for idle time each minute from 5 am to midnight on the Mac. A goal lasts seven days and allows three cycles per project, with four starts across projects per rolling 24 hours and at least 15 minutes between starts. A cycle can use multiple paid agent calls. It plans one step, reports in the home channel and waits for a recorded merge before continuing. Interrupted runs, outstanding work, local changes and failed checks need review. Background tasks have training disabled.
 
-X3, Hub and Retro can run a scoped change on a separate branch with fixed checks and one repair and retest for ordinary test failures. Tests run as the Jarvis user and can execute project code. Use trusted checkouts. Downloads, pushing and merging require separate owner action. Sixes, Crease, Trading, Bridges and Bridges-test stop at a plan because they use shared machines, publishing workflows or lack a fixed local test suite. Include `plan only` to limit any project to planning.
+X3, Hub and Retro can run a scoped change on a separate branch with fixed checks and one repair and retest for ordinary test failures. Tests run as the Jarvis user and can execute project code. Use trusted checkouts. Pushing and merging require owner action. Sixes, Crease, Trading, Bridges and Bridges-test stop at a plan because they use shared machines, publishing workflows or lack a fixed local test suite. Include `plan only` to limit any project to planning.
+
+Before paid planning for editable goals, Jarvis checks access to the local runtime or helper and required test paths. For new Retro goals the confirmation lists permitted Playwright downloads. WebKit is the default. Mention Firefox to add it or include “offline” to skip browser downloads. Jarvis probes the shared installation before implementation. Missing package installations still require owner setup. Existing approvals keep their previous download and review limits.
+
+After local checks pass on a new goal, Jarvis asks the other paid coding agent for a read-only review of the branch diff. The morning briefing flags concerns and missing reviews. Use `details T<n>` for the finding. Large patches and detected secret markers require manual review. A clear review still requires your merge decision.
+
+Each cycle sees previous merged files and check outcomes for that goal. Where no build preference applies, Jarvis compares up to 20 recent completed background changes with merges or failed checks for the same project and owner channel. With at least three per agent and a gap of 25 percentage points, it favors the agent with more first-pass verified merges as a share of attempts. Agent cooldowns still apply.
 
 ## Working by conversation
 
