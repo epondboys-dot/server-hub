@@ -405,7 +405,60 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   p.command('confirm autopilot',owner);
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   assert.match(reports.at(-1),/setup required/);
+  assert.match(reports.at(-1),/Hub test directory · recheck 1\/2/);
   assert.equal(calls.length,4);
+});
+
+test('missing setup rechecks survive restart and resume the original goal within daily limits',async()=>{
+  const f=fixture();f.enable('x3');
+  await f.tick({handle:async(cmd,c)=>assert.equal(c.waitForSetup('X3 Python'),true)});
+  const state=structuredClone(f.state),j=state.autopilot.jobs.x3;
+  assert.equal(j.count,0);
+  assert.equal(state.autopilot.starts.length,1);
+  assert.equal(state.autopilot.calls,undefined);
+  let time=1800000;
+  const restored=pilot.create({state,projects:tasks._test.PROJECTS,save:()=>{},now:()=>time});
+  const actions=[];
+  const run=()=>restored.tick({owners:['1'],channel:'hq',idle:()=>true,notify:()=>{},handle:async(cmd,c)=>{
+    actions.push(cmd);
+    const t=state.tasks.T1={id:'T1',status:'planned',plan:'GOAL COMPLETE'};
+    c.register(t);
+    assert.equal(c.waitForSetup('X3 Python'),false);
+  }});
+  await run();assert.equal(actions.length,0);
+  time+=1001;
+  await run();
+  assert.deepEqual(actions,['plan x3 '+j.goal]);
+  assert.equal(j.count,1);
+  assert.equal(j.paused,'agent reports goal complete');
+});
+
+test('setup waits are bounded, independent of paid retries and never override a pause',async()=>{
+  const f=fixture();f.enable('x3');
+  const j=f.state.autopilot.jobs.x3,delays=[];
+  const miss=async(cmd,c)=>{
+    assert.equal(c.waitForSetup('/private/path'),false);
+    if(!c.waitForSetup('X3 tests'))c.pilot.paused='setup required';
+    else delays.push(j.retryAt-j.started);
+  };
+  for(const delay of [1800000,7200000,7200000]){
+    await f.tick({handle:miss});f.advance(delay);
+  }
+  assert.deepEqual(delays,[1800000,7200000]);
+  assert.equal(j.paused,'setup required');
+  assert.equal(j.retried,undefined);
+  for(const mode of ['pause','legacy','planning','expire']){
+    const g=fixture();g.enable(mode==='planning'?'bridges':'hub');
+    const job=Object.values(g.state.autopilot.jobs)[0];
+    if(mode==='legacy')delete job.setupRecovery;
+    if(mode==='expire')job.until=100000;
+    let deferred;
+    await g.tick({handle:async(cmd,c)=>{deferred=c.waitForSetup('Hub test directory');}});
+    assert.equal(deferred,mode==='pause');
+    if(mode==='pause')g.say('pause autopilot');
+    g.advance(7200000);await g.tick();
+    assert.deepEqual(g.actions,[]);
+  }
 });
 
 test('only an added line can trigger a review repair and prior approvals keep their limits',async()=>{
