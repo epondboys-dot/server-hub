@@ -58,6 +58,37 @@ running_x3_pid() {
          END {if(s=="running" && p ~ /^[1-9][0-9]*$/) print p; else exit 1}'
 }
 
+restart_x3_checked() {
+  local before pid after
+  before=$(running_x3_pid || true)
+  launchctl kickstart -k system/com.pondboys.x3-bot || return 1
+  sleep 5
+  pid=$(running_x3_pid) || return 1
+  sleep 15
+  after=$(running_x3_pid || true)
+  [ "$pid" != "$before" ] && [ "$after" = "$pid" ]
+}
+
+restore_x3() {
+  local repo=$1 revision=$2 current=$3 candidate=$4 restart=$5
+  # Restore only the exact clean checkout we just activated. No hard reset or clean.
+  if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main &&
+    test \"\$(git rev-parse HEAD)\" = '$revision' &&
+    changes=\$(git status --porcelain) && test -z \"\$changes\" &&
+    test -x '$candidate/previous/bin/python' && test ! -e '$candidate/failed-env' &&
+    git reset --keep '$current' && test \"\$(git rev-parse HEAD)\" = '$current' &&
+    mv .venv '$candidate/failed-env' && (mv '$candidate/previous' .venv || { mv '$candidate/failed-env' .venv; exit 1; })"; then
+    bad "X3 automatic restore stopped. Inspect main, local changes and environment backup in $candidate before retrying."
+    return 1
+  fi
+  if [ "$restart" = yes ] && ! restart_x3_checked; then
+    bad "X3 restored to ${current:0:7} but startup could not be verified. Check the service log. Recovery files in $candidate."
+    return 1
+  fi
+  rm -rf "$candidate"
+  note "X3 restored previous checkout ${current:0:7} and Python environment. Restart checked: $restart."
+}
+
 update_x3() {
   local repo="$JH/projects/x3-discord-admin-ai" revision installed candidate current
   if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main && changes=\$(git status --porcelain) && test -z \"\$changes\" && GIT_TERMINAL_PROMPT=0 git fetch -q origin && git merge-base --is-ancestor HEAD origin/main"; then
@@ -75,7 +106,12 @@ update_x3() {
     bad "X3 preflight stopped before deployment."
     return 1
   fi
-  rm -rf "$candidate"
+  if ! as_j "cd '$repo' && test -d .venv && test ! -L .venv && test ! -e '$candidate/previous' &&
+    cp -Rp .venv '$candidate/previous' && test -x '$candidate/previous/bin/python'"; then
+    rm -rf "$candidate"
+    bad "X3 environment backup failed. Live checkout unchanged."
+    return 1
+  fi
   if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main &&
     test \"\$(git rev-parse HEAD)\" = '$current' && test \"\$(git rev-parse origin/main)\" = '$revision' &&
     changes=\$(git status --porcelain) && test -z \"\$changes\" &&
@@ -83,20 +119,16 @@ update_x3() {
     .venv/bin/python -m pip install -q -r requirements.txt && .venv/bin/python -m pip check" ||
     ! run_x3_tests "$repo" "$repo/.venv/bin/python" "$JH" ||
     ! as_j "cd '$repo' && test \"\$(git rev-parse HEAD)\" = '$revision' && git diff --quiet HEAD --"; then
-    bad "X3 activation failed at ${revision:0:7}. Check the live checkout and packages. Restart skipped."
+    bad "X3 activation failed at ${revision:0:7}. Restart skipped."
+    restore_x3 "$repo" "$revision" "$current" "$candidate" no
     return 1
   fi
-  local pid before after
-  before=$(running_x3_pid || true)
-  launchctl kickstart -k system/com.pondboys.x3-bot || { bad "X3 restart failed"; return 1; }
-  sleep 5
-  pid=$(running_x3_pid) || { bad "X3 failed to start at ${revision:0:7}. Check the X3 service log."; return 1; }
-  sleep 15
-  after=$(running_x3_pid || true)
-  if [ "$pid" = "$before" ] || [ "$after" != "$pid" ]; then
+  if ! restart_x3_checked; then
     bad "X3 process did not stay up on ${revision:0:7}. Check the X3 service log."
+    restore_x3 "$repo" "$revision" "$current" "$candidate" yes
     return 1
   fi
+  rm -rf "$candidate"
   echo "$revision" > "$OUTD/x3-version.tmp" && mv "$OUTD/x3-version.tmp" "$OUTD/x3-version" ||
     { bad "X3 restarted but version recording failed"; return 1; }
   note "X3 bot updated to ${revision:0:7} and restarted."

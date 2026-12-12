@@ -187,6 +187,8 @@ The intended audience for the future Bridges Cash Flow & Expenses summary is the
 
 ## Project channel follow-ups
 
+X3 update recovery now attempts to restore the previous clean checkout and Python environment after an activation failure. A failed startup gets one checked restart after restoration. An interrupted deployment still requires inspection.
+
 HQ can select independent projects or sequence their first milestones. Keep the approval window, expiry and paid budget shared. X3 leads equal priorities without starving other projects, and explicit dependencies take precedence.
 
 Bridges founders and X3 owners share the follow-up vocabulary from HQ. Retrieve the requester's own task and report patch evidence, failures and the next permitted action. Keep project conversations out of training and require review before publication.

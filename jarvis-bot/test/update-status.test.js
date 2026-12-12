@@ -25,15 +25,21 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
     g() { echo 0123456789012345678901234567890123456789; }
     sleep() { :; }
     launchctl() {
-      if [ "$1" = kickstart ]; then touch restarted; return; fi
+      if [ "$1" = kickstart ]; then
+        if [ -e restarted ]; then touch recovered; fi
+        touch restarted; return
+      fi
       echo 'state = running'
       if [ ! -e restarted ]; then echo 'pid = 11'
+      elif [ -e recovered ]; then echo 'pid = 44'
       elif [ "$mode" = crash ]; then echo 'state = stopped'
       elif [ "$mode" = loop ] && [ -f sampled ]; then echo 'pid = 33'
       else touch sampled; echo 'pid = 22'; fi
     }
     as_j() {
       case "$1" in
+        *'cp -Rp'*) [ "$mode" != backup ] ;;
+        *'reset --keep'*) touch restored ;;
         *'merge --ff-only'*) touch activation; [ "$mode" != activation ] ;;
         *pip*) [ "$mode" != packages ] ;;
         *fetch*) [ "$mode" != sync ] ;;
@@ -47,13 +53,14 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
         *) return 1 ;;
       esac
     }
-    for mode in sync packages failed empty skipped changed; do
+    for mode in sync packages failed empty skipped changed backup; do
       if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ -e activation ] || [ -e candidate ]; then exit 2; fi
     done
     mode=activation
-    if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ ! -e activation ]; then exit 3; fi
+    if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ ! -e activation ] || [ ! -e restored ]; then exit 3; fi
     for mode in crash loop; do
-      if update_x3 || [ -e x3-version ] || [ ! -e restarted ]; then exit 4; fi
+      if update_x3 || [ -e x3-version ] || [ ! -e recovered ] || [ -e candidate ]; then exit 4; fi
+      mv recovered "recovered-$mode"
       mv restarted "restarted-$mode"
     done
     mode=ok
@@ -61,6 +68,45 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
   `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:15000});
   assert.equal(run.status,0,run.stderr+run.stdout);
   assert.doesNotMatch(run.stdout,/private/);
+});
+
+test('X3 rollback restores real Git and environment files and refuses concurrent changes',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'x3-restore-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const script=path.resolve(__dirname,'../../jarvis-update/hub-update.sh').replaceAll('\\','/');
+  const bash=process.platform==='win32'?path.join(process.env.ProgramFiles,'Git/bin/bash.exe'):'/bin/bash';
+  const run=spawnSync(bash,['-c',`
+    set -euo pipefail
+    source "$1"
+    as_j() { bash -c "$1"; }
+    bad() { echo "$*"; }
+    note() { echo "$*"; }
+    git init -q -b main
+    git config user.email test@example.invalid
+    git config user.name Fixture
+    echo .venv/ > .gitignore
+    echo backup/ >> .gitignore
+    echo old > app
+    git add . && git commit -qm previous
+    old=$(git rev-parse HEAD)
+    echo new > app
+    git commit -qam candidate
+    new=$(git rev-parse HEAD)
+    mkdir -p .venv/bin backup/previous/bin
+    echo new > .venv/version
+    echo old > backup/previous/version
+    echo '#!/bin/sh' > backup/previous/bin/python
+    chmod +x backup/previous/bin/python
+    echo local > app
+    if restore_x3 . "$new" "$old" "$PWD/backup" no; then exit 1; fi
+    test "$(cat app)" = local && test "$(cat .venv/version)" = new || exit 2
+    git restore app
+    restore_x3 . "$new" "$old" "$PWD/backup" no
+    test "$(cat app)" = old
+    test "$(cat .venv/version)" = old
+    test "$(git rev-parse HEAD)" = "$old"
+  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:15000});
+  assert.equal(run.status,0,run.stderr+run.stdout);
 });
 
 test('Discord can read active, interrupted and completed shell updater results', async t => {
