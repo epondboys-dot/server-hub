@@ -174,6 +174,7 @@ function holdBackground() {
 const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
 function backgroundWork(cfg,channel,owners,notify) {
   return autopilot.tick({channel,owners,notify,idle:pilotIdle,
+    agentsReady:()=>['claude','codex'].some(agent=>restingUntil(agent)<=Date.now()),
     handle:(cmd,ctx)=>handleCommand(cmd,'Autopilot',cfg,async()=>{},ctx)});
 }
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
@@ -210,7 +211,7 @@ function refresh(src, background=false) {
   const head = git(src, ['rev-parse', '--abbrev-ref', 'HEAD']);
   git(src, ['merge', '--ff-only', '--quiet', `origin/${head}`]);
   if (background && git(src,['rev-parse','HEAD'])!==git(src,['rev-parse','origin/'+head])) throw Error('Local commits need review.');
-  return git(src, ['log', '-1', '--format=%h %s']);
+  return background ? git(src,['rev-parse','HEAD']) : git(src, ['log', '-1', '--format=%h %s']);
 }
 
 // ---- model tiers (owner, Nov 28): stronger models for Sixes and the hub's own brain, lighter for quick work ----
@@ -1120,6 +1121,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const pref = prefFor(proj0repo(), v === 'look' ? 'look' : 'plan');
     if (pref) { if (!forced && pref.agent) forced = pref.agent; if (!tierPick && pref.tier) tierPick = pref.tier; if (!modelAsk && pref.model) modelAsk = pref.model; }
     const order = pickOrder(forced);
+    if(ctx.pilot && restingUntil(order[0])>Date.now()) order.reverse();
     let agent = order[0];
     // The project can be anywhere in the sentence ("plan a small task for daytradingbot"), not only the next word.
     let pi = words.findIndex(w => resolveProject(w.toLowerCase().replace(/[^a-z0-9-]/g, '')));
@@ -1209,6 +1211,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
       ctx.pilot ? pilot.roadmap(t,Object.values(state.tasks)) : '',
+      ctx.pilot?.continuity ? pilot.priorities(ctx.pilot) : '',
       ctx.pilot ? pilot.planning : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',
       `Request: ${request}`,
@@ -1247,6 +1250,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (training?.mayLearn(t)) training.savePrompt(id, 'plan', prompt);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
+      if(ctx.pilot?.continuity && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan)) {
+        t.suggestions=pilot.nextSteps(t.plan);
+        t.plan=t.plan.split(/\r?\n/).filter(line=>!line.startsWith('NEXT: ')).join('\n');
+      }
       if (t.status === 'superseded') { save(); return; }
       if (t.cancelRequested) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${id}** stopped. Nothing else was started.`); } // dropped meanwhile ("no, I meant ...")
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
@@ -2261,7 +2268,7 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   for (const t of by(['done'])) if (t.checkResults?.length) lines.push('- '+t.id+' '+flow.report(t));
   if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
   if (by(['failed', 'interrupted', 'cancelled']).length) lines.push(`- Stopped: ${by(['failed', 'interrupted', 'cancelled']).map(name).join(', ')} (\`details T<n>\`)`);
-  const waiting = all.filter(t => !t.merged && !t.queued && !t.dismissed && !isStale(t) &&
+  const waiting = all.filter(t => !t.merged && !t.queued && !t.dismissed && !isStale(t) && !autopilot.waitingForIdle(t) &&
     (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
   if (waiting.length) {
     const w = waiting.sort((a, b) => b.n - a.n), shown = w.slice(0, 6).map(t => {
@@ -2304,7 +2311,7 @@ function attention(channel, page) {
   const rows = [];
   let stale = 0;
   for (const t of Object.values(state.tasks)) {
-    if (t.channel !== channel || t.queued || t.merged || t.dismissed) continue;
+    if (t.channel !== channel || t.queued || t.merged || t.dismissed || autopilot.waitingForIdle(t)) continue;
     if (isStale(t)) { if (['planned', 'failed', 'interrupted', 'cancelled', 'done'].includes(t.status) && !t.empty) stale++; continue; }
     let action;
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;

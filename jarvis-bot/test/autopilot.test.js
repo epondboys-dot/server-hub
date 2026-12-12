@@ -118,6 +118,57 @@ test('a saved active cycle requires review on restart',async()=>{
   assert.match(restored.summary(),/interrupted/);
 });
 
+test('a completed plan deferred for foreground work survives restart without a second planning call',async()=>{
+  const f=fixture();
+  f.enable('x3');
+  await f.tick({agentsReady:()=>false});
+  assert.equal(f.actions.length,0);
+  await f.tick({idle:()=>!f.actions.length});
+  assert.match(f.p.summary(),/plan saved/);
+  const state=structuredClone(f.state);
+  const restored=pilot.create({projects:tasks._test.PROJECTS,state,save:()=>{},now:()=>3000});
+  assert.equal(restored.waitingForIdle(state.tasks.T1),true);
+  const approvals=[];
+  const tick=()=>restored.tick({owners:['1'],channel:'hq',idle:()=>true,notify:()=>{},
+    handle:async cmd=>{approvals.push(cmd); state.tasks.T1.status='done';}});
+  state.tasks.T2={status:'planned',repo:state.tasks.T1.repo};
+  assert.equal(restored.waitingForIdle(state.tasks.T1),false);
+  await tick();
+  assert.deepEqual(approvals,[]);
+  state.tasks.T2.dismissed=true;
+  await tick();
+  await tick();
+  assert.deepEqual(approvals,['approve T1']);
+  assert.equal(state.autopilot.jobs.x3.count,1);
+  assert.equal(state.autopilot.starts.length,1);
+});
+
+test('changed or cancelled plans, pauses and expiration prevent deferred approvals',async()=>{
+  for(const mutate of [
+    f=>{f.state.tasks.T1.plan='different work\nREADY FOR LOCAL CHECKS';},
+    f=>{f.state.tasks.T1.cancelRequested=true;},
+    f=>{f.state.tasks.T1.plannedOn='new revision';},
+    f=>f.say('pause autopilot'),
+    f=>f.advance(8*86400000)
+  ]) {
+    const f=fixture();
+    f.enable('hub');
+    await f.tick({idle:()=>!f.actions.length});
+    mutate(f);
+    await f.tick();
+    assert.equal(f.actions.length,1);
+  }
+});
+
+test('X3 leads equal priorities and suggestions are short and filtered',async()=>{
+  const f=fixture();
+  f.enable('retro');
+  f.enable('x3');
+  await f.tick();
+  assert.match(f.actions[0],/^plan x3 /);
+  assert.deepEqual(pilot.nextSteps('NEXT: password=exampleexample\nNEXT: @everyone\nNEXT: first\nNEXT: second\nNEXT: third'),['first','second']);
+});
+
 test('a planning-only goal requires manual approval even with a ready marker',async()=>{
   const f=fixture(); f.enable('x3: plan only');
   await f.tick();
@@ -156,7 +207,8 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
       assert.match(prompt,/module.exports=1;/);
       return {agent:'claude',out:'CLEAR'};
     }
-    if(!write) return {agent:'codex',out:ready};
+    if(!write) return {agent:'codex',out:'NEXT: Check another edge case\n'+ready};
+    assert.doesNotMatch(prompt,/Check another edge case/);
     fs.writeFileSync(path.join(cwd,'jarvis-bot','value.js'),calls.length===2?'module.exports=2':'module.exports=1;');
     return {agent:'codex',out:'Changed: value'};
   };
@@ -168,6 +220,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.equal(t?.status,'done',JSON.stringify([reports,t?.error]));
   assert.equal(calls.length,4);
   assert.equal(t.review.result,'clear');
+  assert.match(p.command('How is Hub doing?',owner),/Proposed next · Check another edge case/);
   t.review.result='concern';
   assert.match(tasks.dailyDigest(),/review concern/);
   assert.match(p.summary(),/review needs attention/);
@@ -186,6 +239,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   tasks._test.hooks.runAuto=async({cwd,prompt,write,order})=>{
     if(!write && !writes) {
       assert.match(prompt,/Merged milestones/);
+      assert.match(prompt,/Check another edge case/);
       return {agent:'codex',out:ready};
     }
     if(!write) {

@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 11, 2026 · Owner-delegated project work
 
+New goals persist up to two suggested next steps. A completed plan deferred by foreground work can continue from the saved task after restart. The scheduler rechecks scope, eligibility and checkout revision before editing and prioritizes X3 among equally served projects.
+
 New goal confirmations allow the single repair attempt to cover an independent review finding on an added line. A changed repair commit needs fresh checks and a fresh review. HQ project progress uses persisted tasks and the rolling scheduler budget.
 
 New goals include project readiness checks, merged milestones from the same goal and a second coding agent’s read-only review after local verification. Retro can provision missing Playwright engines listed in the confirmation. The daily briefing includes review blockers. Project history informs builder selection when the owner has no build preference. The next milestone is verifying these behaviors on the Mac with an X3 goal.
