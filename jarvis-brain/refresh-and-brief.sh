@@ -19,6 +19,10 @@ export GIT_TERMINAL_PROMPT=0   # never hang waiting for a password
     if ! git -C "$d" fetch --quiet --prune 2>/dev/null; then
       echo "FAIL $name"; continue
     fi
+    if [ "$name" = x3-discord-admin-ai ]; then
+      echo "SKIP $name (live checkout managed by the tested X3 updater)"
+      continue
+    fi
     if [ -n "$(git -C "$d" status --porcelain --untracked-files=no)" ]; then
       echo "SKIP $name (local edits; not fast-forwarded)"; continue
     fi

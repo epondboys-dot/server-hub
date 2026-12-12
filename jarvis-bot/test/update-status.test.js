@@ -15,17 +15,28 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
   const run=spawnSync(bash,['-c',`
     set -uo pipefail
     source "$1"
-    JH=. OUTD=.
+    JH=. OUTD=. J=fixture
+    chown() { return 0; }
+    mktemp() { mkdir candidate && echo candidate; }
     mkdir -p projects/x3-discord-admin-ai
     touch projects/x3-discord-admin-ai/requirements.txt
     bad() { echo "$*"; }
     note() { echo "$*"; }
     g() { echo 0123456789012345678901234567890123456789; }
-    launchctl() { touch restarted; }
+    sleep() { :; }
+    launchctl() {
+      if [ "$1" = kickstart ]; then touch restarted; return; fi
+      echo 'state = running'
+      if [ ! -e restarted ]; then echo 'pid = 11'
+      elif [ "$mode" = crash ]; then echo 'state = stopped'
+      elif [ "$mode" = loop ] && [ -f sampled ]; then echo 'pid = 33'
+      else touch sampled; echo 'pid = 22'; fi
+    }
     as_j() {
       case "$1" in
-        *fetch*) [ "$mode" != sync ] ;;
+        *'merge --ff-only'*) touch activation; [ "$mode" != activation ] ;;
         *pip*) [ "$mode" != packages ] ;;
+        *fetch*) [ "$mode" != sync ] ;;
         *unittest*)
           echo private
           if [ "$mode" = empty ]; then echo "Ran 0 tests in 0s"; return; fi
@@ -37,7 +48,13 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
       esac
     }
     for mode in sync packages failed empty skipped changed; do
-      if update_x3 || [ -e restarted ] || [ -e x3-version ]; then exit 2; fi
+      if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ -e activation ] || [ -e candidate ]; then exit 2; fi
+    done
+    mode=activation
+    if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ ! -e activation ]; then exit 3; fi
+    for mode in crash loop; do
+      if update_x3 || [ -e x3-version ] || [ ! -e restarted ]; then exit 4; fi
+      mv restarted "restarted-$mode"
     done
     mode=ok
     update_x3 && test -f restarted && test -s x3-version

@@ -38,6 +38,10 @@ install -m 644 "$SRC"/*.js "$SRC/jarvis-channels.example.json" "$SRC/voice-trans
 # b44: the only way agents reach Base44, pinned to the Bridges TEST copy (owner, Dec 7).
 install -m 755 "$SRC/b44" "$APP/"
 install -m 755 "$SRC/../jarvis-mlx/setup-images.sh" "$APP/"
+if [ -f /opt/jarvis-brain/refresh-and-brief.sh ] && [ -f "$SRC/../jarvis-brain/refresh-and-brief.sh" ]; then
+  bash -n "$SRC/../jarvis-brain/refresh-and-brief.sh"
+  install -m 755 -o root -g wheel "$SRC/../jarvis-brain/refresh-and-brief.sh" /opt/jarvis-brain/refresh-and-brief.sh
+fi
 install -m 644 "$SRC/jarvis-bot.env.example" "$APP/"
 ( cd "$APP" && PATH="$(dirname "$NODE"):$PATH" "$NPM" install --omit=dev --no-audit --no-fund --loglevel=error )
 # Version stamp (the updater compares it with GitHub) and the PA PC worker script the bot hands out.
