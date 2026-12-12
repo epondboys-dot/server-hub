@@ -1257,7 +1257,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const past = [require('./feedback').experience(t,Object.values(state.tasks)), flow.context(t,Object.values(state.tasks))].filter(Boolean).join('\n');
-    const suggestions=ctx.pilot?.localPrep && ctx.editable && !machine && state.localQuestions!==false
+    const suggestions=pilot.planningAccess(ctx.pilot,ctx.editable,machine,state.localQuestions!==false)
       ? await prepareLocalPlan(t,cfg,proj.dir) : '';
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',

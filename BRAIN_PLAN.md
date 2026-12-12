@@ -187,6 +187,8 @@ The intended audience for the future Bridges Cash Flow & Expenses summary is the
 
 ## Project channel follow-ups
 
+All eight projects appear in HQ progress reporting. Local filename selection now works independently of automatic edit permission on newly approved goals for projects checked out on Jarvis. Remote workers retain their existing planning paths.
+
 X3 update recovery now attempts to restore the previous clean checkout and Python environment after an activation failure. A failed startup gets one checked restart after restoration. An interrupted deployment still requires inspection.
 
 HQ can select independent projects or sequence their first milestones. Keep the approval window, expiry and paid budget shared. X3 leads equal priorities without starving other projects, and explicit dependencies take precedence.

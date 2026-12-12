@@ -41,6 +41,11 @@ function proposal(text) {
   return {list,ordered,goal,all:target==='all' && Boolean(m[3])};
 }
 const editable=name=>Object.hasOwn(suites,name);
+const localProjects=new Set(['x3','hub','retro','bridges','trading']);
+function planningAccess(job,editableGoal,remote,localOn) {
+  return Boolean(job?.localPrep && localProjects.has(job.name) && !remote && localOn &&
+    (editableGoal || job.planAssist===true));
+}
 function browsers(goal) {
   if (/\b(?:offline|without|skip|avoid|never|no|don't|do not|not|restricted|forbidden|disabled|only|exclude|defer|network|install\w*|download\w*)\b/i.test(goal.replace(/’/g,"'"))) return [];
   return /\bfirefox\b/i.test(goal)?['webkit','firefox']:['webkit'];
@@ -120,7 +125,19 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       if((only && only!==name) || !projects[name]) continue;
       const report=outcomes.analyze(tasks,{channel,repo:projects[name],now:now(),waiting:waitingForIdle});
       const rows=alerts?report.issues:report.lines;
-      if(rows.length) lines.push(name+' · '+rows.join(alerts?' · ':'\n'));
+      if(alerts) {
+        if(rows.length) lines.push(name+' · '+rows.join(' · '));
+        continue;
+      }
+      const j=jobs().find(j=>j.channel===channel && j.name===name && j.repo===projects[name]);
+      const scope=(j?canEdit(name,j.goal):editable(name))?'branch + checks':'plan only';
+      const latest=flow.recent(tasks,channel,projects[name]).find(t=>t.profile==='owner' &&
+        t.kind==='plan' && /^T\d+$/.test(t.id) && !t.merged && !t.queued &&
+        ['planning','planned','working','failed','interrupted','done'].includes(t.status) && !t.empty);
+      const pending=latest && !j ? [latest.id,latest.status,
+        latest.status==='planned'?'review plan':latest.status==='done'?'review change':''].filter(Boolean).join(' · '):'';
+      lines.push([name,scope,j?status(j):'no standing goal',pending].filter(Boolean).join(' · ')+
+        '\n'+(rows.length?rows.join('\n'):'No recorded checks here.'));
     }
     if(alerts) return lines.length?'Project follow-up\n'+lines.join('\n'):'';
     return lines.length?'Recorded project checks and autopilot outcomes\n'+lines.join('\n\n'):
@@ -173,7 +190,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       const job=jobs().find(j=>j.name===name && j.channel===channel && j.user===user);
       if(!job) {
         if(/autopilot|automatically/i.test(text)) return 'No standing goal for that project here.';
-        if(names.includes(name) && outcomes.analyze(Object.values(state.tasks),{channel,repo:projects[name],now:now()}).lines.length)
+        if(names.includes(name) && projects[name] && flow.recent(Object.values(state.tasks),channel,projects[name])
+          .some(t=>t.profile==='owner' && t.kind==='plan'))
           return projectReport(channel,{only:name});
         return null;
       }
@@ -210,7 +228,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       for(const name of p.list) {
         const repo=projects[name];
         state.autopilot.jobs[name]={name,repo,goal:p.goal,user,channel,count:0,until:now()+7*DAY,after,
-          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,engines:name==='retro'?p.engines:[],
+          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,engines:name==='retro'?p.engines:[],
           key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key};
       }
@@ -231,13 +249,14 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       return 'Use a short, non-sensitive shared goal for named projects. All projects use the default reliability goal.';
     const local=list.filter(n=>canEdit(n,goal)), review=list.filter(n=>!canEdit(n,goal));
     const engines=local.includes('retro')?browsers(goal):[];
+    const assist=list.filter(n=>localProjects.has(n));
     pending.set(key,{list,goal,ordered,engines,expires:now()+300000});
     return ['Standing goal — '+goal,
       ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first recorded merge or a planner report that the goal is complete.',
       list.length>1 && 'Each selected project receives this same goal. Confirmation replaces their standing goals.',
       budget()+' including retries and reviews.',
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
-      local.length && 'When local help is on, Ollama can shortlist tracked source and test filenames for the planner.',
+      assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',
       local.length && 'After checks pass, the other paid coding agent reviews the change read-only when available and checks a review fix once more.',
@@ -385,4 +404,4 @@ async function review(t,{available,diff,run}) {
   }
   return result;
 }
-module.exports={create,planning,eligible,repair,builder,roadmap,review,priorities,nextSteps};
+module.exports={create,planning,planningAccess,eligible,repair,builder,roadmap,review,priorities,nextSteps};
