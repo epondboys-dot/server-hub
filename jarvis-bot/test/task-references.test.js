@@ -40,6 +40,15 @@ test('named tasks reach the planner as quoted records; unknown and non-owner IDs
   assert.equal(flow.referenced(owner('T75', { request: 'fix the menu' }), all), '');
 });
 
+test('explicit and agent-suggested references stay within the owner project and channel',()=>{
+  const t=owner('T9',{request:'T1-T3'});
+  const records=[owner('T1',{repo:'bridges-app',request:'private one'}),owner('T2',{channel:'dm',request:'private two'}),
+    owner('T3',{request:'own task'}),owner('T4',{repo:'x3-discord-admin-ai',request:'private three'})];
+  const text=flow.referenced(t,records,'Try T4');
+  assert.match(text,/own task/);
+  assert.doesNotMatch(text,/private|bridges|x3-discord/);
+});
+
 test('secrets in old requests stay masked', () => {
   const all = [owner('T1', { status: 'done', request: 'use token ghp_' + 'a'.repeat(36) }), owner('T2', { request: 'redo T1' })];
   assert.doesNotMatch(flow.referenced(all[1], all), /ghp_a{36}/);

@@ -208,3 +208,7 @@ Idle router screening is separate from learning. Every tested installation diges
 ## Release monitoring
 
 The daily model watch separates published library tags from proposed Ollama support. Compare observed revisions locally before switching. A listing alone grants no permission to install weights.
+
+## Project check evidence
+
+Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.

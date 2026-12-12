@@ -62,6 +62,15 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
     .filter(t=>t.days>=3 && t.days<14).sort((a,b)=>b.days-a.days);
   if(stalled.length) issues.push(stalled.length+' waiting 3+ days, oldest '+stalled[0].id+' ('+stalled[0].days+'d)');
   const latest=finished.filter(t=>t.checkResults?.length).at(-1);
+  if(latest)for(const r of latest.checkResults) {
+    if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
+    const base=finished.findLast(t=>t!==latest && t.merged && verified(t) &&
+      t.checkResults.some(c=>c.key===r.key && Number.isSafeInteger(c.passed)));
+    if(!base)continue;
+    const prior=base.checkResults.find(c=>c.key===r.key);
+    if(r.passed<prior.passed || r.skipped>prior.skipped)
+      issues.push(labels[r.key]+' · check test coverage · '+base.id+' → '+latest.id+' · '+prior.passed+' → '+r.passed+' passed, '+(prior.skipped||0)+' → '+(r.skipped||0)+' skipped');
+  }
   const current=rates(recent), prior=rates(previous);
   const lines=[...issues];
   if(latest) {

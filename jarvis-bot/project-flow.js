@@ -50,6 +50,22 @@ function report(task) {
     (r.reason?' ('+r.reason+')':'')).join(' · ')+'.';
 }
 
+function testEvidence(key,raw) {
+  if(!['hub','x3','unit','browser','firefox'].includes(key))return null;
+  const text=String(raw).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').replace(/\r/g,'\n');
+  const count=pattern=>Number([...text.matchAll(pattern)].at(-1)?.[1] || 0);
+  const passed=count(/^\s*(?:#|ℹ)?\s*pass\s+(\d+)\s*$/gim) || count(/^\s*(\d+) passed\b/gim);
+  const ran=count(/^\s*Ran (\d+) tests?\b/gim);
+  const skipped=count(/^\s*(?:#|ℹ)?\s*skipped\s+(\d+)\s*$/gim) ||
+    count(/^\s*(\d+) skipped\b/gim) || count(/\bskipped=(\d+)/g);
+  const failed=count(/^\s*(?:#|ℹ)?\s*(?:fail|cancelled)\s+([1-9]\d*)\s*$/gim) ||
+    count(/^\s*(\d+) (?:failed|flaky|interrupted|did not run)\b/gim) || /^\s*FAILED\b/m.test(text);
+  if(failed)return {status:'failed',reason:'runner reported failures'};
+  const verified=key==='x3'?ran>skipped && /^OK(?:\s*\(.*\))?\s*$/m.test(text):passed>0;
+  if(!verified)return {status:'unverified',reason:'no passing tests reported'};
+  return {status:'passed',passed:key==='x3'?ran-skipped:passed,skipped};
+}
+
 async function verify(task, execute, save) {
   if (!task.workflow) return;
   const expected=propose(task);
@@ -65,15 +81,10 @@ async function verify(task, execute, save) {
       result.status='passed';
       if (task.cancelRequested) throw Error('Cancelled');
       const output=typeof info==='string' ? info : info?.output || '';
-      const counts=output.match(/(?:^|\s)(\d+) passed\b/i) || output.match(/(?:^|\s)pass\s+(\d+)\b/i);
-      const ran=output.match(/Ran (\d+) tests?/i);
-      const skipped=output.match(/(?:^|\s)skipped\s+(\d+)/i) || output.match(/(\d+) skipped/i);
-      const missingCount=task.autopilot && ['x3','hub','unit','browser','firefox'].includes(key) && !counts && !ran;
-      const allSkipped=ran && Number(output.match(/skipped=(\d+)/)?.[1])>=Number(ran[1]);
-      if (missingCount || allSkipped || counts?.[1]==='0' || ran?.[1]==='0' || /\b0 tests\b/i.test(output) && !counts) {
-        result.status='unverified';
-        result.reason='no passing tests reported';
-      } else result.reason=[info?.installed?'Firefox installed':'',counts ? counts[1]+' passed' : ran ? ran[1]+' ran' : '',Number(skipped?.[1]) ? skipped[1]+' skipped' : ''].filter(Boolean).join(', ');
+      const evidence=testEvidence(key,output);
+      if(evidence)Object.assign(result,evidence);
+      if(result.status==='passed')result.reason=[info?.installed?'Firefox installed':'',
+        result.passed && result.passed+' passed',result.skipped && result.skipped+' skipped'].filter(Boolean).join(', ');
     } catch (error) {
       if (task.cancelRequested || error.cancelled) {
         result.status='stopped';
@@ -139,7 +150,8 @@ function referenced(task,tasks,extra='') {
   const quote=(value,n)=>JSON.stringify(mask(String(value || '')).replace(/\s+/g,' ').trim().slice(0,n));
   const rows=ids.map(id=>{
     const t=byId.get(id);
-    if (!t || (t.profile && t.profile!=='owner')) return id+': no record in Jarvis\'s task list. Ask the owner what it covered instead of guessing.';
+    if (!t || !task.channel || !task.repo || t.channel!==task.channel || t.repo!==task.repo || (t.profile && t.profile!=='owner'))
+      return id+': no record in Jarvis\'s task list for this project and channel. Ask the owner what it covered instead of guessing.';
     const state=t.dismissed ? 'dismissed' : t.empty ? 'finished with no changes' : t.merged ? 'merged' : t.status;
     const plan=/In short:\s*(.+)/i.exec(t.plan || '')?.[1] || t.plan;
     const result=/^(Changed(?: nothing)?:.+)$/m.exec(t.summary || '')?.[1] || t.summary || t.error;
@@ -188,4 +200,4 @@ function followUp(text) {
   return null;
 }
 
-module.exports={mentionedIds,referenced,labels,prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
+module.exports={testEvidence,mentionedIds,referenced,labels,prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
