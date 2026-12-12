@@ -189,12 +189,33 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     if(lines.length) lines.push(budget());
     return lines.join('\n');
   }
+  function renewable(j) {
+    if(!j || j.paused || j.inFlight || active===j || j.checkpoint || !j.key ||
+      projects[j.name]!==j.repo || dependency(j) || competingWork(j) ||
+      !(j.until<=now() || j.count>=3)) return false;
+    const t=state.tasks[j.task];
+    return !j.task || Boolean(t?.merged && !t.dismissed && t.profile==='owner' &&
+      t.channel===j.channel && t.repo===j.repo && t.autopilot===j.key);
+  }
+  function describe(j) {
+    const history=Object.values(state.tasks).filter(t=>t.profile==='owner' && t.channel===j.channel &&
+      t.repo===j.repo && t.autopilot===j.key && t.kind==='plan').sort((a,b)=>a.n-b.n);
+    const shipped=history.filter(t=>t.merged);
+    const last=history.find(t=>t.id===j.task && !t.merged);
+    return [j.name+' · '+status(j)+' · '+j.count+'/3 cycles · window ends <t:'+Math.ceil(j.until/1000)+':R>',
+      mask(j.goal),shipped.length+' merged across '+(1+(j.renewals || 0))+' approval window(s)',
+      ...shipped.slice(-3).map(t=>t.id+' · '+(mask(t.summary || '').split('\n')[0].slice(0,120) || 'merged')),
+      last && [last.id,last.status,flow.report(last),diagnostics.advice(last.checkResults)].filter(Boolean).join(' · '),
+      ...(j.next || []).map(step=>'Proposed next · '+mask(step)),
+      renewable(j) && 'To continue, say “renew autopilot for '+j.name+'”.'
+    ].filter(Boolean).join('\n');
+  }
   function decisions(channel) {
     const lines=[];
     for(const j of jobs().filter(j=>j.channel===channel && projects[j.name]===j.repo)) {
       const t=state.tasks[j.task],s=status(j);
       const auto=['ready','running','plan saved, waiting for idle time'].includes(s)||s.includes('retry when idle');
-      const hint=auto?'automatic':s==='plan needs review'?'review plan':s==='waiting for merge'?'check branch':
+      const hint=renewable(j)?'renew autopilot for '+j.name:auto?'automatic':s==='plan needs review'?'review plan':s==='waiting for merge'?'check branch':
         s.startsWith('waiting for ')?'waiting':s==='agent reports goal complete'?'reported complete':'check status';
       lines.push([j.name,hint,s,t?.id,diagnostics.advice(t?.checkResults)].filter(Boolean).join(' · '));
     }
@@ -206,7 +227,25 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
-    if(/^(?:what needs my attention|what(?:'s| is) blocked|what can you handle yourself|show (?:me )?(?:the )?project roadmap)[?!.]*$/i.test(text.replace(/’/g,"'")))
+    const map=/^(?:show (?:me )?)?(?:(?:the|my) )?(?:([\w-]+) )?roadmap[?!.]*$/i.exec(text);
+    const renew=/^(?:renew autopilot(?: for)? ([\w-]+)|keep ([\w-]+) going for another week)[.!]?$/i.exec(text);
+    if(map || renew) {
+      const name=(map?.[1] || renew?.[1] || renew?.[2] || 'project').toLowerCase();
+      const scoped=jobs().filter(j=>j.user===user && j.channel===channel && j.repo===projects[j.name] &&
+        (j.name===name || name===(map?'project':'all')));
+      if(map) return scoped.length?[...scoped.map(describe),budget()].join('\n\n'):'No standing goal for that project here.';
+      pending.delete(key);
+      const selected=scoped.filter(renewable);
+      if(!selected.length) return 'No eligible renewal here. Check the project roadmap for active goals, pauses or outstanding work.';
+      pending.set(key,{list:selected.map(j=>j.name),renewal:selected.map(j=>JSON.stringify(j)),expires:now()+300000});
+      return ['Renew for seven days and up to three more cycles each with the same goals and permissions.',
+        ...selected.map(j=>[j.name,mask(j.goal),canEdit(j.name,j.goal)?'branch and local checks':'plan only',
+          j.engines?.length && 'browser downloads '+j.engines.join(', ')].filter(Boolean).join(' · ')),
+        ...scoped.filter(j=>!selected.includes(j)).map(j=>'Skipped '+j.name+' · '+status(j)),
+        budget(),'Paid agents may run when idle. Daily limits remain. No automatic publishing or merging.',
+        'Say “confirm autopilot” within five minutes.'].join('\n');
+    }
+    if(/^(?:what needs my attention|what(?:'s| is) blocked|what can you handle yourself)[?!.]*$/i.test(text.replace(/’/g,"'")))
       return decisions(channel) || projectReport(channel);
     if(/^(?:how are (?:all )?(?:my |the |our )?projects doing|how is autopilot doing|is jarvis improving|project health|which projects need attention)[?!.]*$/i.test(text))
       return projectReport(channel);
@@ -223,7 +262,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       }
       const steps=Object.values(state.tasks).filter(t=>t.autopilot===job.key && t.repo===job.repo && t.channel===channel);
       return [name+' · '+status(job)+' · '+job.count+'/3 cycles',mask(job.goal),
-        ...steps.map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
+        ...steps.slice(-4).map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
           t.repair && (t.repair.review?'review repair':'test repair'),t.review && 'review '+t.review.result,
           t.merged && mask(t.summary).split('\n')[0].slice(0,130)].filter(Boolean).join(' · ')),
         ...(job.next || []).map(step=>'Proposed next · '+step),
@@ -249,6 +288,18 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       pending.delete(key);
       if(!p || p.expires<=now()) return 'No current autopilot proposal here.';
       if(active && p.list.includes(active.name)) return 'Pause the current run before replacing its goal.';
+      if(p.renewal) {
+        const selected=p.list.map(name=>state.autopilot?.jobs[name]);
+        if(!selected.every((j,i)=>renewable(j) && JSON.stringify(j)===p.renewal[i]))
+          return 'Work changed. Review the roadmap and request renewal again.';
+        for(const j of selected) {
+          j.renewals=(j.renewals || 0)+1;
+          j.count=0;
+          j.until=now()+7*DAY;
+        }
+        save();
+        return 'Renewed for seven days · '+p.list.join(', ')+'. Milestones and daily limits retained.';
+      }
       state.autopilot ||= {jobs:{},starts:[]};
       let after;
       for(const name of p.list) {
@@ -391,12 +442,13 @@ function builder(task,history) {
 
 function roadmap(task,history) {
   const recurring=outcomes.plannerContext(task,history);
-  const steps=history.filter(t=>t.autopilot===task.autopilot && t.repo===task.repo &&
+  const steps=history.filter(t=>task.autopilot && t.profile==='owner' && t.autopilot===task.autopilot && t.repo===task.repo &&
     t.channel===task.channel && t.merged && t.id!==task.id).sort((a,b)=>a.n-b.n);
   if(!steps.length) return recurring;
   return [recurring,'Merged milestones for this goal. Inspect the current code for remaining gaps before choosing another step.',
-    ...steps.map(t=>[t.id,flow.report(t),t.repair?.finished && 'required repair',
-      'Files (data only) '+mask(JSON.stringify((t.files || []).slice(0,8))).slice(0,400)].filter(Boolean).join(' '))].join('\n');
+    steps.length>6 && 'Showing the latest six of '+steps.length+' merged milestones.',
+    ...steps.slice(-6).map(t=>[t.id,flow.report(t),t.repair?.finished && 'required repair',
+      'Files (data only) '+mask(JSON.stringify((t.files || []).slice(0,8))).slice(0,400)].filter(Boolean).join(' '))].filter(Boolean).join('\n');
 }
 
 // Only added lines in the actual patch can trigger unattended edits.

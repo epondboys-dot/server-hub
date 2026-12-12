@@ -12,6 +12,66 @@ const pilot=require('../autopilot');
 const tasks=require('../tasks');
 const owner={user:'1',channel:'hq',owner:true};
 const ready='Fix code and verify.\nREADY FOR LOCAL CHECKS';
+test('renewing keeps the same milestones, suggestions, chain and rolling limits',async()=>{
+  const f=fixture();
+  f.enable('x3 then hub');
+  const a=f.state.autopilot,j=a.jobs.x3,key=j.key;
+  for(let i=0;i<3;i++){
+    await f.tick();
+    const t=f.state.tasks[j.task];
+    t.merged=true;t.summary='booking fix '+i;
+    f.advance();
+    if(i===0) a.jobs.hub.paused='paused by owner';
+  }
+  j.next=['test time zones'];
+  a.calls=[1000];
+  assert.match(f.say('Show me the X3 roadmap'),/3 merged[\s\S]*booking fix 2[\s\S]*test time zones/);
+  assert.match(f.p.decisions('hq'),/renew autopilot for x3/);
+  assert.match(f.say('Keep X3 going for another week'),/confirm autopilot/);
+  assert.equal(j.count,3);
+  assert.match(f.say('confirm autopilot'),/Renewed/);
+  assert.equal(j.key,key);
+  assert.equal(a.jobs.hub.after.key,key);
+  assert.equal(j.count,0);
+  assert.equal(a.starts.length,3);
+  assert.equal(a.calls.length,1);
+  await f.tick();
+  assert.equal(j.task,'T4');
+  assert.match(f.say('show me the project roadmap'),/3 merged across 2/);
+});
+test('bulk renewals require the original owner and stop atomically on changed work',async()=>{
+  const f=fixture();
+  f.enable('retro and bridges');
+  const {retro,bridges}=f.state.autopilot.jobs;
+  assert.match(f.say('renew autopilot all'),/No eligible/);
+  f.advance(8*86400000);
+  for(const o of [{channel:'elsewhere'},{user:'2'}]){
+    assert.match(f.say('renew autopilot all',{...owner,...o}),/No eligible/);
+    assert.match(f.say('show me the project roadmap',{...owner,...o}),/No standing/);
+  }
+  assert.equal(f.say('renew autopilot all',{...owner,owner:false}),null);
+  assert.match(f.say('renew autopilot for all'),/browser downloads webkit[\s\S]*bridges .*plan only/);
+  bridges.goal='changed';
+  assert.match(f.say('confirm autopilot'),/Work changed/);
+  assert.equal(retro.renewals,undefined);
+  f.say('renew autopilot all');
+  f.advance(300001);
+  assert.match(f.say('confirm autopilot'),/No current/);
+  f.say('renew autopilot all');
+  f.say('pause autopilot retro');
+  assert.match(f.say('confirm autopilot'),/No current/);
+  assert.match(f.say('renew autopilot all'),/Skipped retro/);
+  assert.match(f.say('confirm autopilot'),/Renewed/);
+  assert.equal(bridges.renewals,1);
+  assert.equal(retro.renewals,undefined);
+});
+test('expired interrupted, unmerged and dependent goals cannot be extended',async()=>{
+  const f=fixture();f.enable('x3 then hub');await f.tick();f.advance(8*86400000);
+  assert.match(f.say('renew autopilot all'),/No eligible/);
+  f.state.autopilot.jobs.x3.inFlight=true;
+  f.state.tasks.T1.merged=true;
+  assert.match(f.say('renew autopilot x3'),/No eligible/);
+});
 function fixture() {
   let time=1000,n=0;
   const state={tasks:{}},actions=[],reports=[],stops=[];
@@ -370,6 +430,9 @@ test('agent selection and milestones stay within owner project boundaries',()=>{
   assert.equal(pilot.builder(task,rows.slice(1)),undefined);
   assert.equal(pilot.builder({...task,channel:'elsewhere'},rows),undefined);
   assert.match(pilot.roadmap(task,rows),/T0.*required repair/);
+  const extended=pilot.roadmap(task,[...rows,{...task,n:6,id:'T6'},{...task,n:7,id:'T7',profile:'founder'}]);
+  assert.match(extended,/latest six of 7/);
+  assert.doesNotMatch(extended,/T0|T7/);
   assert.equal(pilot.roadmap({...task,autopilot:'new'},rows),'');
 });
 
