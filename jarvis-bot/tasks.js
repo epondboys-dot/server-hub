@@ -1069,7 +1069,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (busy()) return reply('An agent job is active. Retry when it finishes.');
     const judge = (e,answer) => judgePlan(cfg,e,answer);
     return exclusive('local bake-off',reply,async () => {
-      try { training.collect(); return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
+      try { if(rest[0]!=='screen') training.collect(); return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
       catch { return reply('Bake-off stopped. Check local Ollama, the examples file and the report directory.'); }
     });
   }
@@ -2498,11 +2498,13 @@ async function judgePlan(cfg, example, candidate) {
       return parsed.text.trim() === 'PASS';
     }
 async function practiceWhenIdle(cfg) {
-  if (busy() || queue.length) return;
+  if (!pilotIdle()) return;
   return exclusive("local practice", async()=>{}, async () => {
     const bench = require('./model-bakeoff');
     if (await bench.practice(cfg,Object.values(state.tasks), (e,a)=>judgePlan(cfg,e,a))) return;
-    if (!queue.length) await bench.practiceRoutes(cfg,loadPhrases());
+    const idle=()=>!queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
+    if (idle()) await bench.practiceRoutes(cfg,loadPhrases());
+    if (idle() && state.localQuestions!==false) await bench.idleScreen(cfg);
   });
 }
 function stopBakeoff() {

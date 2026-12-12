@@ -301,6 +301,12 @@ In HQ, `ask` applies the same similarity threshold as chat context. It lists the
 
 In the private X3 owner channel, run `x3 acceptance` and cross-check the displayed PT times with the linked originals. In HQ, run an `ask` question and then `models` to see which model answered. Use `bakeoff thinking` for the paired agent evaluation, then `bakeoff thinking fresh` after collecting new held-out tasks. If low thinking wins, `OLLAMA_AGENT_THINK=low` in the settings file turns it on for the local agent after `reload`; bake-offs ignore it. Review inferred routes with `phrases` and track the evaluation and fine-tuning counts with `training`. See the [model plan](../docs/MODEL_PLAN.md#owner-acceptance-on-the-mac) for scoring and timing details.
 
+## Automatic local router checks
+
+Ask “How are my models doing?” in HQ for the last six model revisions. The background queue runs at most one synthetic prompt per minute when idle. It covers the active fast model, BAKEOFF_FAST_MODELS and installed small candidates matching a watched revision. No tools, downloads, paid judge or automatic switch. Set MODEL_SCREEN=off, BAKEOFF_BACKGROUND=off or use local off to stop automatic screening. Three consecutive errors stop a candidate. Run `bakeoff screen [tag]` to finish a partial comparison, or retry a stopped one. Completed results are cached by model digest and suite signature. The v1 screen.json stores categories, latency and outcomes under ~/hub/bakeoff. p95 includes local model verification and loading time.
+
+The 64 synthetic cases include project focus, typos, questions versus changes, task references, refusals, ordered requests and live reports. This checks classification only. Review failures and use `bakeoff fast` for independent held-out owner evidence before changing models. Agent, vision and embedding performance require separate evaluation.
+
 ## Public model watch
 
 Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollama library page, tag pages for three recent families and up to six configured public families, plus the first 100 open Ollama PRs. Only public family names go into requests. Set MODEL_WATCH=off to disable or MODEL_WATCH_FAMILIES to a comma-separated list. The v1 watch.json snapshot in ~/hub/bakeoff tracks tag, short digest, maximum listed GB and possible roles. The first scan establishes a baseline. Later scans flag new or changed tags. HTML changes can interrupt discovery. Treat the size-based roles as search hints, and support proposals as speculative. Only the owner downloads or promotes models.

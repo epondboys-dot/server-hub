@@ -195,6 +195,10 @@ HQ can select independent projects or sequence their first milestones. Keep the 
 
 Bridges founders and X3 owners share the follow-up vocabulary from HQ. Retrieve the requester's own task and report patch evidence, failures and the next permitted action. Keep project conversations out of training and require review before publication.
 
+## Model qualification
+
+Idle router screening is separate from learning. Every tested installation digest and suite version gets independent synthetic scores across eight projects. Continue to require real held-out comparison and owner approval to switch.
+
 ## Release monitoring
 
 The daily model watch separates published library tags from proposed Ollama support. Compare observed revisions locally before switching. A listing alone grants no permission to install weights.

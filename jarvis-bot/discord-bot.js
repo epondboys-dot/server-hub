@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates.',
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
   '- Owner HQ: “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. “How are my projects doing?” shows checks, overdue reviews and weekly results.',
@@ -590,6 +591,10 @@ async function onText(msg, text) {
       setTimeout(() => process.exit(1), 1500); // launchd restarts on a non-zero exit (KeepAlive SuccessfulExit=false)
       return;
     }
+    if (/^(?:how are my models doing|model tests|model scores)[?!.]*$/.test(cmd)) {
+      if (msg.guild && msg.channelId !== channelId) return;
+      return send(msg.channel,require('./model-screen').summary());
+    }
     if (/^(?:model watch|any new models|what models are coming out|check for new models)[?!.]*$/.test(cmd)) {
       if (msg.guild && msg.channelId !== channelId) return;
       const watch=require('./model-watch');
@@ -888,6 +893,7 @@ setInterval(async () => {
     const practice = require('./model-bakeoff').practiceSummary();
     if (practice) parts.push(practice);
     parts.push(require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()));
+    if(cfg.MODEL_SCREEN!=='off')parts.push(require('./model-screen').summary());
     if(cfg.MODEL_WATCH!=='off') {
       const watch=require('./model-watch');
       try { parts.push(watch.report(await watch.refresh(cfg),true)); }
