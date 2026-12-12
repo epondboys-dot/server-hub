@@ -25,6 +25,22 @@ const hub = () => path.join(os.homedir(), 'hub', 'bakeoff');
 // Operational screening floor, not a statistical confidence guarantee.
 const MIN_FAST_CASES = 20;
 const MIN_FAST_ACCURACY = 0.9;
+const MIN_AGENT_CASES=10;
+const digestOf=(models,name)=>models.find(m=>tag(m.name)===name)?.digest?.replace(/^sha256:/,'');
+function evidence(role,cases,results,stable) {
+  const agent=role==='agent';
+  const minimum=agent?MIN_AGENT_CASES:MIN_FAST_CASES;
+  const floor=agent?0.8:MIN_FAST_ACCURACY;
+  if(!stable)return 'Model revisions missing or changed during testing.';
+  if(cases.length<minimum)return 'Need '+minimum+' held-out owner examples for '+role+'.';
+  if(results.some(r=>r.errors))return 'Incomplete generation or scoring.';
+  if(results.length<2)return 'No second candidate tested.';
+  const ranked=[...results].sort((a,b)=>b.ownerPassed-a.ownerPassed);
+  const best=ranked[0];
+  if(best.ownerPassed<floor*cases.length || best.ownerPassed===ranked[1].ownerPassed)return 'No unique leader above the owner accuracy floor.';
+  if(agent && !best.researchPassed)return 'The leader did not pass all research checks.';
+  return {pick:best.name};
+}
 const gb = bytes => (bytes / 1e9).toFixed(1) + ' GB';
 const tag = name => name.includes(':') ? name : name + ':latest';
 function roles(cfg) {
@@ -130,6 +146,31 @@ async function generate(cfg, model, e) {
   line(pending);
   if (!end || !answer.trim()) throw Error('Incomplete generation');
   return { answer, first, tokens: end.eval_count || 0, ns: end.eval_duration || 0 };
+}
+
+async function modelReview(cfg,dir=hub(),now=Date.now()) {
+  const file=path.join(dir,'model-evidence.jsonl');
+  const installed=(await (await request(cfg,'tags')).json()).models;
+  const records=fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[];
+  const assigned=roles(cfg);
+  const lines=['Model review · installed roles and held-out comparisons'];
+  for(const [role,name] of Object.entries(assigned)){
+    if(!name)continue;
+    const active=tag(name);
+    const result=records.findLast(r=>r.version===1 && r.role===role);
+    let note='separate evaluation required';
+    if(['fast','agent'].includes(role)) {
+      if(!result)note='no comparison saved yet';
+      else if(!result.stable || result.incumbent!==active || result.scores.some(s=>!s.digest||digestOf(installed,s.name)!==s.digest))
+        note='assignment or weights changed, rerun comparison';
+      else if(now-Date.parse(result.at)>30*86400000)note='comparison older than 30 days, retest';
+      else if(!result.recommendation)note=result.reason;
+      else note=result.recommendation===active?'incumbent led last comparison':'review candidate '+result.recommendation+' before any switch';
+      if(result)note+=' · '+result.at.slice(0,10)+' · '+result.scores.map(s=>s.name+' '+s.ownerPassed+'/'+s.ownerTotal).join(', ');
+    }
+    lines.push(role+' · '+active+' · '+(digestOf(installed,active)?note:'missing or unverified installation'));
+  }
+  return lines.join('\n');
 }
 
 async function inventory(cfg) {
@@ -380,9 +421,12 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
             pass = isDeepStrictEqual(actual,routeResult(reference));
             if (!pass) row.failures.push({phrase:e.messages[1].content,expected:routeResult(reference),actual});
           }
-          else if (e.meta.kind === 'look') pass = isDeepStrictEqual(citations(gen.answer),citations(reference));
+          else if (e.meta.kind === 'look') {
+            const same=gen.answer.trim().replace(/\s+/g,' ')===reference.trim().replace(/\s+/g,' ');
+            pass=same || (cfg.BAKEOFF_JUDGE_ANSWERS==='on' && isDeepStrictEqual(citations(gen.answer),citations(reference)) && await judge(e,gen.answer));
+          }
           else pass = await judge(e,gen.answer);
-          if (thinking) row.outcomes.set(e,{pass,residency,elapsed});
+          row.outcomes.set(e,{pass,residency,elapsed});
           if (pass) row.passed++;
           if (role==='agent') row.details.push(e.meta.kind+' '+caseLabel(e)+' '+(pass?'pass':'miss')+
             (thinking ? ' ('+residency+', first '+Math.round(gen.first)+' ms, complete '+elapsed+' ms)' : ''));
@@ -392,13 +436,14 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           if (e.meta.kind === 'route') row.failures.push({phrase:e.messages[1].content,expected:e.messages[2].content,error:'Generation or scoring failed'});
         }
       }
+      row.ownerPassed=row.passed;
       if (role === 'agent') {
         row.total += 3;
         try {
           const check = await research.run({...trialCfg,OLLAMA_AGENT_MODEL:model},async()=>{},profiles);
           row.passed += check.results.filter(r=>r.passed).length;
           row.details.push(...check.results.map(r=>r.label+' - '+r.detail));
-          row.researchPassed = check.results.every(r=>r.passed);
+          row.researchPassed = check.results.length===3 && check.results.every(r=>r.passed);
         } catch { row.errors++; row.details.push('Research practice incomplete'); }
       }
       cfg.benchmarkSignal.throwIfAborted();
@@ -408,14 +453,26 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
     results.push(row);
   }
   const best = Math.max(...results.map(r=>r.passed));
-  const leaders = results.filter(r=>r.passed===best && !r.errors && (role!=='agent' || r.researchPassed));
-  const enoughEvidence = role !== 'fast' || (cases.length >= MIN_FAST_CASES && best / cases.length >= MIN_FAST_ACCURACY);
-  const pick = enoughEvidence && results.length>1 && leaders.length===1 && best>0 && cases.length && !results.some(r=>r.errors) ? leaders[0].name : null;
+  const after=(await (await request(cfg,'tags')).json()).models;
+  const stable=candidates.every(n=>/^[a-f0-9]{64}$/.test(digestOf(tags,n)) && digestOf(tags,n)===digestOf(after,n));
+  const decision=evidence(role,cases,results,stable);
+  const pick=decision.pick;
+  const comparisons=results.slice(1).map(r=>{
+    let gains=0,losses=0;
+    for(const [e,{pass}] of r.outcomes){
+      const baseline=results[0].outcomes.get(e);
+      if(baseline && baseline.pass!==pass){if(pass)gains++;else losses++;}
+    }
+    return r.name+' vs '+results[0].name+' · '+gains+' gains, '+losses+' regressions on paired owner cases';
+  });
   const report = ['Bake-off ' + (thinking?'thinking '+(fresh?'fresh':'baseline'):role) + ' · ' + cases.length + ' owner examples',
     '| Model | Pass | Errors | tok/s | First token ms (mean) | Peak sampled model VRAM |','|---|---:|---:|---:|---:|---:|',
     ...results.map(r => '| ' + [r.name,r.passed+'/'+r.total,r.errors,r.ns?(r.tokens*1e9/r.ns).toFixed(1):'—',
       r.first.length?Math.round(r.first.reduce((a,b)=>a+b,0)/r.first.length):'—',r.peak==null?'—':gb(r.peak)].join(' | ')+' |'),
-    pick?'Recommendation: '+pick:'No decisive recommendation.',
+    pick?'Recommendation: '+pick:'No decisive recommendation. '+decision,
+    ...comparisons,
+    role==='agent' ? (cfg.BAKEOFF_JUDGE_ANSWERS==='on'?'Answers require matching citations and exact text or paid judge agreement.':'Answers require exact text after whitespace normalization. Paraphrases may score as misses.') : 'Owner phrases only. Check synthetic refusal and follow-up results separately.',
+    ...results.map((r,i)=>r.name+' · owner only '+r.ownerPassed+'/'+cases.length+' · revision '+(digestOf(tags,trials[i].name)?.slice(0,12)||'unverified')),
     ...(thinking ? pairedSummary(results[0].outcomes,results[1].outcomes,cases.length) : []),
     ...results.flatMap(r=>r.details.map(d=>r.name+' '+d)),
     ...(role === 'fast' && cases.length < MIN_FAST_CASES
@@ -433,6 +490,14 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const dest=path.join(dir,new Date().toISOString().slice(0,10)+'-'+(thinking?'thinking':role)+'.md');
   fs.appendFileSync(dest,report+'\n\n',{mode:0o600});
+  if(!thinking){
+    const record={version:1,at:new Date().toISOString(),role,stable,incumbent:candidates[0],
+      sample:createHash('sha256').update(JSON.stringify(cases.map(e=>e.messages))).digest('hex'),
+      recommendation:pick||null,reason:pick?null:decision,judgeAnswers:cfg.BAKEOFF_JUDGE_ANSWERS==='on',
+      scores:results.map(r=>({name:r.name,digest:digestOf(tags,r.name),ownerPassed:r.ownerPassed,ownerTotal:cases.length,
+        researchPassed:r.researchPassed,errors:r.errors,peakModelBytes:r.peak,peakLoadedBytes:r.totalPeak}))};
+    fs.appendFileSync(path.join(dir,'model-evidence.jsonl'),JSON.stringify(record)+'\n',{mode:0o600});
+  }
   if (thinking && results.every(r=>!r.errors)) {
     for (const e of cases) seen.add(caseId(e));
     fs.writeFileSync(ledger+'.tmp',JSON.stringify([...seen]),{mode:0o600});
@@ -499,7 +564,7 @@ async function practice(cfg,tasks,judge,dir=hub()) {
   }
 }
 
-module.exports = { idleScreen, readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor, localTag, markUse };
+module.exports = { modelReview, evidence, idleScreen, readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor, localTag, markUse };
 
 const feedback = require('./feedback');
 function routeSummary(cfg,phrases,dir=hub()) {

@@ -183,7 +183,7 @@ ollama pull qwen3.6:35b
 
 The owner selected Qwen3.6 35B MoE for the first comparison. Run `bakeoff fast qwen3.5:4b` and `bakeoff agent qwen3.6:35b` in Discord. Each compares the candidate with the current model. Repeat monthly and after a model change. The agent comparison uses a paid, tools-disabled Claude top-tier judge for each eligible historical plan per model. After the first completed multi-model agent comparison, idle practice compares new owner-approved paid plans. The morning post groups matches by project and model. Private local drafts and one-attempt records live in ~/hub/bakeoff/practice. Set BAKEOFF_BACKGROUND=off to disable future runs. Loaded-memory and on-disk warnings default to 38 GB and 100 GB respectively.
 
-One fifth of normalized owner phrases and task families are permanently assigned by hash to evaluation. Future training exporters must exclude every family for which `heldOut` returns true. `training accept T<n>` records explicit acceptance of a completed look answer, and `training withdraw T<n>` revokes it. Only accepted answers containing file:line references enter historical citation scoring. The independent research practice checks reading a real fixture, a changed value and an unsupported question. Look replay compares cited lines against the accepted reference. The judge compares a plan to an approved reference or assesses whether it avoids the defects of a rejected one.
+One fifth of normalized owner phrases and task families are permanently assigned by hash to evaluation. Future training exporters must exclude every family for which `heldOut` returns true. `training accept T<n>` records explicit acceptance of a completed look answer, and `training withdraw T<n>` revokes it. Only accepted answers containing file:line references enter historical citation scoring. The independent research practice checks reading a real fixture, a changed value and an unsupported question. Look replay requires exact text after whitespace normalization. Set BAKEOFF_JUDGE_ANSWERS=on to allow a paid Claude judge to assess paraphrases with matching citations. The judge compares a plan to an approved reference or assesses whether it avoids the defects of a rejected one.
 
 `OLLAMA_FAST_MODEL` selects the helper used for live routing, project selection and quick chat; when unset, those keep using `OLLAMA_MODEL`. A bake-off does not change either setting.
 
@@ -306,6 +306,10 @@ In the private X3 owner channel, run `x3 acceptance` and cross-check the display
 In owner HQ, try “Keep working automatically on X3: improve booking checks; Retro: check saves offline; Bridges: plan only for navigation”. Review the project scopes and confirm once. Separate goals run independently with X3 first on ties. Ask “What’s blocked?” for a decision summary. “Catch me up” and “What did you fix?” also work in project channels with task access.
 
 New approvals permit one delayed retry per goal for temporary Git fetch failures or a local planning agent reaching its usage limit. It waits at least 30 minutes and uses the same cycle, daily and paid attempt limits. Pending retries survive restarts. Permission problems, local changes, interrupted edits and failed deployments still need review.
+
+## Model selection evidence
+
+Ask “Should we switch models?” in HQ. The last owner comparison for each role is checked against the current assignments and installed digests. Results expire for advice after 30 days. The local v1 model-evidence.jsonl ledger stores scores and sample hashes without raw answers. Recommendations require stable revisions, no errors and a unique owner-case leader. The router needs 20 examples at 90% or better. The agent needs 10 at 80% or better plus all three independent research checks. These are screening thresholds, not proof of superiority. No automatic switch.
 
 ## Automatic local router checks
 
