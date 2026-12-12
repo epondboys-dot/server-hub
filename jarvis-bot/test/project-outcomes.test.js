@@ -45,6 +45,12 @@ test('overdue reviews respect recent pushes, deferred plans, old records and com
   assert.deepEqual(result.issues,['2 waiting 3+ days, oldest T6 (4d)']);
 });
 
+test('shortlist overlap counts each implementation with a comparable diff once',()=>{
+  const suggestions={suggestedFiles:['a.js','b.js']};
+  const rows=[build(1,1,{...suggestions,files:['a.js','b.js']}),build(2,0,{...suggestions,files:['c.js']}),build(3,0,suggestions)];
+  assert.match(analyze(rows,scope).lines.join(' '),/1\/2 local shortlists included a changed file/);
+});
+
 test('owner HQ gets a local report with fixed labels and no task text',()=>{
   const row=build(1,4,{summary:'private summary',request:'private goal'});
   const p=pilot.create({state:{tasks:{T1:row}},projects:{x3:scope.repo},now:()=>now});

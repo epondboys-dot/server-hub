@@ -2,6 +2,10 @@
 
 ## Delegating ongoing project work
 
+With local help enabled, newly confirmed editable goals on X3, Hub and Retro give the installed Ollama agent model up to 15 seconds to choose up to five likely files from 80 filtered Git paths. The model receives the standing goal and filenames only. The paid planner verifies the choices. Missing or invalid responses fall back to normal planning. `local off` skips this assistance. Task details show the shortlist and weekly results count overlap with changed files. Overlap measures relevance only. Paid planning still runs.
+
+Jarvis classifies failed checks locally before saving results. The agent receives fixed failure categories and suggested checks. Setup failures and unverified checks block automatic code repair, including when another test fails in the same run.
+
 Ask “How are my projects doing?” in owner HQ. Jarvis uses local task records in that channel. It shows the last recorded check suite and its age, plus two seven-day windows of autopilot build results by finish date. A first-pass success requires all requested checks, a change and a clear review when required. Repair results count completed retests. The merge count reflects current merge status for each window. Manual retries replace the task’s prior attempt and leave the autopilot sample.
 
 The morning briefing flags a check that failed or went unverified on at least two tasks in 14 days until the same check passes again. It also flags outstanding reviews and interrupted work aged three to fourteen days. Future autonomous plans get the repeated check names and task IDs. These reports use saved outcomes and make no agent calls.

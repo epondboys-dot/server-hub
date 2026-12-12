@@ -186,7 +186,11 @@ test('an empty test report cannot verify an unattended X3 change',async()=>{
   assert.equal(task.checkResults[0].status,'unverified');
 });
 
-test('real Git copy, broken change, one repair and full Hub retest with a stand-in agent',async()=>{
+test('real Git copy, broken change, one repair and full Hub retest with a stand-in agent',async context=>{
+  const prep=context.mock.method(require('../local-planning'),'shortlist',async(cfg,goal,files)=>{
+    assert.ok(files.includes('jarvis-bot/value.js'));
+    return {files:['jarvis-bot/value.js'],model:'fixture'};
+  });
   const repo=path.join(home,'projects','server-hub');
   const remote=path.join(home,'origin');
   fs.mkdirSync(path.join(repo,'jarvis-bot'),{recursive:true});
@@ -207,7 +211,10 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
       assert.match(prompt,/module.exports=1;/);
       return {agent:'claude',out:'CLEAR'};
     }
-    if(!write) return {agent:'codex',out:'NEXT: Check another edge case\n'+ready};
+    if(!write) {
+      assert.match(prompt,/Unverified local file suggestions.*jarvis-bot\/value.js/);
+      return {agent:'codex',out:'NEXT: Check another edge case\n'+ready};
+    }
     assert.doesNotMatch(prompt,/Check another edge case/);
     fs.writeFileSync(path.join(cwd,'jarvis-bot','value.js'),calls.length===2?'module.exports=2':'module.exports=1;');
     return {agent:'codex',out:'Changed: value'};
@@ -227,6 +234,8 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   t.review.result='clear';
   assert.match(calls[2],/Jarvis tests failed/);
   assert.equal(t.repair.before[0].status,'failed');
+  assert.equal(t.repair.before[0].reason,'assertion failed');
+  assert.match(tasks.dailyDigest(),/Local file suggestions · 1\/1/);
   assert.equal(t.checkResults[0].status,'passed');
   assert.match(reports[0],/waiting for merge/);
   assert.equal(t.training,'off');
@@ -254,6 +263,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   };
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   const second=tasks._test.state().tasks.T2;
+  assert.equal(prep.mock.callCount(),2);
   assert.equal(second.status,'done',second.error);
   assert.equal(writes,2);
   assert.equal(reviews,2);

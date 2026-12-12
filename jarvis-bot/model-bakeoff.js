@@ -479,7 +479,7 @@ async function practice(cfg,tasks,judge,dir=hub()) {
   }
 }
 
-module.exports = { readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor };
+module.exports = { readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor, localTag, markUse };
 
 const feedback = require('./feedback');
 function routeSummary(cfg,phrases,dir=hub()) {
