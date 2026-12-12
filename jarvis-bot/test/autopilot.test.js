@@ -391,3 +391,34 @@ test('WebKit setup runs only on a missing binary and cancellation stops installa
   await assert.rejects(flow.prepareBrowser('chrome',execute,dirs),/Unknown/);
   assert.equal(calls.length,3);
 });
+test('one preview covers selected projects and never expands plan-only permissions',async()=>{
+  const f=fixture();
+  const preview=f.say('Keep working on Retro, Bridges and X3 automatically: improve reliability');
+  assert.match(preview,/local checks for retro, x3/);
+  assert.match(preview,/Read-only plans for bridges/);
+  f.say('confirm autopilot');
+  assert.deepEqual(Object.keys(f.state.autopilot.jobs),['retro','bridges','x3']);
+  for(let i=0;i<3;i++){await f.tick(); f.advance();}
+  assert.deepEqual(f.actions,['plan x3 improve reliability','approve T1','plan retro improve reliability','approve T2','plan bridges improve reliability']);
+  for(const target of ['hub and hub','x3 then bad','retro and all','hub then retro and x3']){
+    f.say('start autopilot for hub');
+    assert.match(f.say('start autopilot for '+target),/Choose/);
+    assert.match(f.say('confirm autopilot'),/No current/);
+  }
+});
+test('ordered projects wait for their own exact predecessor and survive unrelated merges',async()=>{
+  const f=fixture();
+  assert.match(f.say('start autopilot for retro then x3 then bridges'),/retro → x3 → bridges/);
+  f.say('confirm autopilot');
+  await f.tick(); f.advance();
+  assert.match(f.actions[0],/^plan retro/);
+  f.state.tasks.fake={...f.state.tasks.T1,autopilot:'different',merged:true};
+  await f.tick();
+  assert.equal(f.actions.length,2);
+  f.state.tasks.T1.merged=true;
+  await f.tick(); f.advance();
+  assert.match(f.actions[2],/^plan x3/);
+  f.enable('x3');
+  assert.match(f.say('how is bridges doing?'),/prerequisite changed/);
+  assert.match(f.say('how is x3 doing?'),/waiting for T2/);
+});
