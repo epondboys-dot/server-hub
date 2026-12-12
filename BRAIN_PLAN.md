@@ -2,6 +2,10 @@
 
 Draft started October 29, 2026; updated November 20, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). Phase 0 (read-only daily briefing) and the Phase 1 Discord bot (`jarvis-bot/`) are built; everything after that is planning. Decisions marked **Open** need the owner (PondBoys).
 
+## December 12, 2026 · Continuing a goal
+
+Owner HQ roadmaps show recorded merges and proposed next steps. The owner can renew eligible goals together for seven days with a fresh confirmation. The planner receives up to six recent merged milestones for the same goal to limit context growth. Renewal preserves the original project permissions and rolling budgets.
+
 ## December 11, 2026 · Owner-delegated project work
 
 The idle scheduler limits both project starts and paid attempts. The default rolling allowance is twelve paid calls per day across standing goals, including retries and independent reviews.
