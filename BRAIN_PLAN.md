@@ -212,3 +212,7 @@ The daily model watch separates published library tags from proposed Ollama supp
 ## Project check evidence
 
 Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.
+
+## Role comparisons
+
+One owner request runs synthetic routing, retrieval, coding and visual readout checks locally. Keep these separate from held-out examples and actual project validation.

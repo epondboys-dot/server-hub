@@ -239,6 +239,8 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',
+  '- HQ: `bakeoff coding`, `bakeoff vision` or `bakeoff embeddings` compares the active model with optional installed tags on synthetic data. No paid judge.',
   '- “Should we switch models?” compares installed roles with the last held-out tests. Model changes require owner action.',
   '- HQ: “Keep working automatically on X3: check bookings; Retro: test saves”. Ask “What’s blocked?” for automatic retries and owner decisions.',
   '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates.',
@@ -431,6 +433,12 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    if(/^(?:please )?(?:test (?:all )?(?:my |our |the )?local models|run (?:all )?(?:the )?model tests)[.!?]*$/i.test(text))
+      return onText(msg,'bakeoff suite');
+    if(/^(?:stop|cancel) (?:the )?(?:model tests|bakeoff)[.!?]*$/i.test(text)){
+      tasks.stopBakeoff();
+      return send(msg.channel,'Stop requested for any active model comparison or practice run.');
+    }
     const action=require('./hub-batch').parse(text);
     if(action) {
       if(action.single) return onText(msg,(action.confirm?'confirm ':'')+'merge pr '+action.first);

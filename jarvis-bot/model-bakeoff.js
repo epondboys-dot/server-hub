@@ -47,7 +47,7 @@ function roles(cfg) {
   const base = cfg.OLLAMA_MODEL || 'qwen3:30b';
   return { fast: cfg.OLLAMA_FAST_MODEL || base, agent: cfg.OLLAMA_AGENT_MODEL || base,
     reviewer: cfg.OLLAMA_REVIEW_MODEL || cfg.OLLAMA_AGENT_MODEL || base,
-    embeddings: cfg.KB_EMBED_MODEL || 'nomic-embed-text', vision: cfg.OLLAMA_VISION_MODEL };
+    embeddings: cfg.KB_EMBED_MODEL || 'nomic-embed-text', vision: cfg.OLLAMA_VISION_MODEL || 'qwen3-vl:8b' };
 }
 
 async function request(cfg, route, body, timeout = 5000) {
@@ -170,6 +170,14 @@ async function modelReview(cfg,dir=hub(),now=Date.now()) {
     }
     lines.push(role+' · '+active+' · '+(digestOf(installed,active)?note:'missing or unverified installation'));
   }
+  for(const role of ['coding','vision','embeddings']){
+    const record=require('./model-watch').read(dir,'role-'+role+'.json');
+    if(record.role!==role)continue;
+    const incumbent=tag(assigned[role==='coding'?'agent':role]);
+    if(record.rows[0]?.name!==incumbent || record.rows.some(r=>digestOf(installed,r.name)!==r.digest) ||
+       now-Date.parse(record.at)>30*86400000)lines.push(role+' · stale screen, retest');
+    else lines.push(require('./role-benchmarks').format(record));
+  }
   return lines.join('\n');
 }
 
@@ -264,7 +272,27 @@ async function run(cfg,role,explicit,judge,options) {
   controller = new AbortController();
   try {
     const context = {...cfg,benchmarkSignal:controller.signal};
+    if(role==='suite'){
+      if(explicit.length)return 'The combined check uses assigned models only.';
+      const reports=[];
+      for(const kind of ['coding','embeddings','vision','screen']){
+        context.benchmarkSignal.throwIfAborted();
+        try{
+          const result=kind==='screen'?await screen(context,[],true,options?.dir):
+            await require('./role-benchmarks').run({cfg:context,role:kind,explicit:[],
+              incumbent:roles(cfg)[kind==='coding'?'agent':kind],dir:options?.dir||hub(),request,localTag,markUse});
+          reports.push(kind+' · '+result);
+        }catch{
+          context.benchmarkSignal.throwIfAborted();
+          reports.push(kind+' · unavailable, verify local weights and Ollama');
+        }
+      }
+      return reports.join('\n\n');
+    }
     if(role==='screen')return await screen(context,explicit,true,options?.dir);
+    if(['vision','embeddings','coding'].includes(role))return await require('./role-benchmarks').run({
+      cfg:context,role,explicit,incumbent:roles(cfg)[role==='coding'?'agent':role],
+      dir:options?.dir||hub(),request,localTag,markUse});
     return role === 'memory' ? await memoryCheck(context,explicit,options) : await compare(context,role,explicit,judge,options);
   }
   finally { controller = undefined; }
@@ -350,7 +378,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   const fresh = thinking && explicit[0] === 'fresh';
   if (thinking && explicit.length && !(fresh && explicit.length === 1)) return 'Use bakeoff thinking or bakeoff thinking fresh.';
   if (thinking) role = 'agent';
-  if (!['fast','agent'].includes(role)) return 'Use bakeoff fast or bakeoff agent, optionally followed by installed model names.';
+  if (!['fast','agent'].includes(role)) return 'Use bakeoff fast, agent, screen, coding, vision or embeddings with optional installed model names.';
   const incumbent = roles(cfg)[role];
   const configured = (cfg['BAKEOFF_' + role.toUpperCase() + '_MODELS'] || '').split(',').map(s=>s.trim()).filter(Boolean);
   const candidates = thinking ? [tag(incumbent)] : [...new Set([incumbent,...(explicit.length ? explicit : configured)].map(tag))];
