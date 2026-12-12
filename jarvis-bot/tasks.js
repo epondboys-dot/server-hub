@@ -1344,11 +1344,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       save();
       await reply(`Building ${t.id} with ${choiceText(dp)} (${NAME_OF[t.repo]}'s build setting).`); }
     if (t.queued || t.status !== approvedStatus || (ctx.pilot && (!ctx.allowed() || !pilotIdle()))) return;
-    delete t.checkResults;
     t.queued = true;
     return exclusive(`${t.id}`, reply, async () => {
     t.queued = false;
     if (t.status !== approvedStatus) { save(); return; }
+    // Review and verification evidence belongs to one worktree attempt.
+    for(const key of ['checkResults','repair','review','reviewRequired','prepared','finished','doneBy']) delete t[key];
     const machine = machineFor(t.repo, cfg);
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.
@@ -1460,6 +1461,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       }
       async function reviewChange() {
         if(!ctx.pilot.independentReview || !t.files.length || t.checkResults.some(r=>r.status!=='passed')) return;
+        t.reviewRequired=true;
         const head=git(wt,['rev-parse','HEAD']);
         t.review=await pilot.review(t,{
           available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),

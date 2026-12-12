@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 11, 2026 · Owner-delegated project work
 
+Owner HQ compares first-pass and repaired builds over consecutive seven-day windows. The morning briefing flags recurring check failures and aging work. Planners receive scoped check history using fixed check names and task IDs.
+
 New goals persist up to two suggested next steps. A completed plan deferred by foreground work can continue from the saved task after restart. The scheduler rechecks scope, eligibility and checkout revision before editing and prioritizes X3 among equally served projects.
 
 New goal confirmations allow the single repair attempt to cover an independent review finding on an added line. A changed repair commit needs fresh checks and a fresh review. HQ project progress uses persisted tasks and the rolling scheduler budget.

@@ -159,4 +159,4 @@ function followUp(text) {
   return null;
 }
 
-module.exports={prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
+module.exports={labels,prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
