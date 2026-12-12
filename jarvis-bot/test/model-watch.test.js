@@ -1,0 +1,31 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const w=require('../model-watch');
+test('public source checks are bounded, cached and never turn proposals into downloads',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watch-'));
+  t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  let calls=[],hash='0123456789ab';
+  const fetchText=async url=>{
+    calls.push(url);
+    if(url.includes('github'))return JSON.stringify([{number:7,title:'toy2: support Toy 2'},{number:8,title:'support @everyone'}]);
+    if(url.includes('search'))return '<a href="/library/toy2"><a href="/library/../bad">';
+    return '<a href="/library/toy2:4b">toy2:4b '+hash+' 4GB - 6GB Text, Image input</a><a href="/library/toy2:cloud">0123456789ab 2GB</a>';
+  };
+  const cfg={MODEL_WATCH_FAMILIES:'toy2,../../bad',OLLAMA_MODEL:'private:tag'};
+  const d=await w.refresh(cfg,{dir,now:1,fetchText});
+  assert.equal(d.catalog.length,1);
+  assert.deepEqual(d.catalog[0].roles,['fast','vision']);
+  assert.equal(d.catalog[0].gb,6);
+  assert.match(w.report(d),/unconfirmed.*Toy 2/);
+  assert.doesNotMatch(w.report(d),/everyone/);
+  await w.refresh(cfg,{dir,now:2,fetchText});
+  assert.equal(calls.length,3);
+  assert.doesNotMatch(calls.join(' '),/private|bad|pull\//);
+  hash='111111111111';
+  assert.deepEqual((await w.refresh(cfg,{dir,now:90000000,fetchText})).changes,['toy2:4b']);
+  const failed=await w.refresh(cfg,{dir,now:180000000,fetchText:async()=>{throw Error('hidden');}});
+  assert.match(w.report(failed),/Incomplete scan/);
+  assert.deepEqual(failed.catalog[0].hash,hash);
+  assert.equal(await w.refresh({MODEL_WATCH:'off'},{dir,fetchText}),null);
+});
