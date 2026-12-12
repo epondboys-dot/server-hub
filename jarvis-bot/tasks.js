@@ -2187,7 +2187,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   const aboutJarvis = /\b(jarvis'?s?\b(?! *[,:!])|health (command|check|report|readings?|alerts?)|kill switch|morning (post|briefing)|daily digest|(your|jarvis'?s?) (own )?(commands?|code|replies|messages|settings))\b/i.test(tAddr);
   const named = words.map(w => PROJECTS[w]).find(Boolean) || (aboutJarvis ? 'server-hub' : undefined);
   // Dec 12: "plan T68-T72" with no project named belongs to the project those tasks were in (when they share one).
-  const idRepos = [...new Set(flow.mentionedIds(tAddr).map(id => state.tasks[id]).filter(x => x && (!x.profile || x.profile === 'owner')).map(x => x.repo))];
+  const idRepos = [...new Set(flow.mentionedIds(tAddr).map(id => state.tasks[id]).filter(x => x && channel && x.channel===channel && (!x.profile || x.profile === 'owner')).map(x => x.repo))];
   const focus = named || (idRepos.length === 1 ? idRepos[0] : null) || state.focus[channel] || null;
   const lastPlan = flow.recent(Object.values(state.tasks),channel,focus).find(t=>t.status==='planned' && !t.queued && Date.now()-Date.parse(t.created)<2*3600*1000);
   let c;

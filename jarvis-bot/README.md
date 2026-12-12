@@ -322,3 +322,7 @@ The 64 synthetic cases include project focus, typos, questions versus changes, t
 ## Public model watch
 
 Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollama library page, tag pages for three recent families and up to six configured public families, plus the first 100 open Ollama PRs. Only public family names go into requests. Set MODEL_WATCH=off to disable or MODEL_WATCH_FAMILIES to a comma-separated list. The v1 watch.json snapshot in ~/hub/bakeoff tracks tag, short digest, maximum listed GB and possible roles. The first scan establishes a baseline. Later scans flag new or changed tags. HTML changes can interrupt discovery. Treat the size-based roles as search hints, and support proposals as speculative. Only the owner downloads or promotes models.
+
+## Test evidence
+
+Unit and browser runs require a passing count even when approved manually. The project report flags fewer passes or more skips than the previous verified merged task with a recorded count for the same suite. This calls for checking coverage, since a change in count alone cannot prove a regression. Referenced owner task excerpts stay within the project and conversation.

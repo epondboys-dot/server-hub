@@ -35,6 +35,14 @@ function build(n,days,extra={}) {
     checkResults:[{key:'x3',status:'passed'}],...extra};
 }
 
+test('lower pass counts flag a coverage change against the latest verified merge only',()=>{
+  const row=(i,passed,skipped,extra)=>build(i,5-i,{checkResults:[{key:'x3',status:'passed',passed,skipped}],...extra});
+  const rows=[row(1,24,1,{merged:true}),row(2,27,0),row(3,28,0,{merged:true,channel:'other'}),row(4,22,3)];
+  assert.match(analyze(rows,scope).issues.join(' '),/T1 → T4 · 24 → 22 passed, 1 → 3 skipped/);
+  rows.push(row(5,25,1));
+  assert.doesNotMatch(analyze(rows,scope).issues.join(' '),/coverage/);
+});
+
 test('weekly results separate first passes, verified recoveries and manual retries',()=>{
   const rows=[
     build(1,8,{merged:true}),build(2,7,{repair:{finished:1}}),build(3,1,{merged:true}),

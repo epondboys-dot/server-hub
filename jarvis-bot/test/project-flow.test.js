@@ -58,6 +58,20 @@ test('Hub verification runs a real child with private home and stripped environm
   delete process.env.JARVIS_PRIVATE_TEST;
 });
 
+test('manual and autonomous runs require evidence, including skipped and flaky results',async()=>{
+  assert.deepEqual(flow.testEvidence('x3','Ran 4 tests in 1s\nOK (skipped=2)'),{status:'passed',passed:2,skipped:2});
+  assert.equal(flow.testEvidence('browser','2 flaky\n12 passed (1m)').status,'failed');
+  assert.equal(flow.testEvidence('unit','# pass 5\n# fail 1\n# cancelled 0').status,'failed');
+  assert.equal(flow.testEvidence('hub','ℹ pass 52\nℹ fail 0').passed,52);
+  assert.equal(flow.testEvidence('firefox','\x1b[32m  14 passed\x1b[0m (2m)').passed,14);
+  for(const autopilot of [undefined,'goal']){
+    const t={...make(),autopilot};
+    t.workflow=flow.propose(t);
+    await flow.verify(t,async()=>'',()=>{});
+    assert.deepEqual(t.checkResults.map(r=>r.status),['unverified','passed','unverified','unverified']);
+  }
+});
+
 test('an empty test suite does not earn a pass',async()=>{
   const t=make('x3-discord-admin-ai');
   t.workflow=flow.propose(t);

@@ -16,7 +16,7 @@ const defects=[
   [/\b(?:AssertionError|ERR_ASSERTION|testCodeFailure|AssertionFailedError)\b|\bassertion failed\b/i,'assertion failed']
 ];
 const unknown='check did not complete successfully';
-const repairable=new Set([unknown,...defects.map(([,reason])=>reason)]);
+const repairable=new Set([unknown,'runner reported failures',...defects.map(([,reason])=>reason)]);
 
 function classify(output) {
   if(output instanceof Error) {
@@ -37,6 +37,7 @@ function canRepair(results) {
 }
 
 const guidance={
+  'runner reported failures':'Inspect failed, flaky or interrupted tests before accepting the result.',
   'disk full':'Check free disk space before retrying.',
   'permission denied':'Check file access for the Jarvis account.',
   'port in use':'Check which service is using the test port.',
