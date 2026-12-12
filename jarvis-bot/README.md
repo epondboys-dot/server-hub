@@ -4,7 +4,7 @@
 
 Send “Merge 76 through 83 and update” or “Execute all Jarvis updates from #76–#83”. Review the titles, authors, revisions and any branch changes. Send `confirm merge 76-83 and update` from the same account and channel within ten minutes. Use “merge 76-83” to merge only. “Merge 76” previews a single hub PR and “merge T76” refers to task T76.
 
-Ranges cover up to 20 consecutive server-hub PRs. Jarvis checks the entire range, skips PRs already merged into main and processes the rest in order. A stacked PR can move to main after the exact earlier branch revision in the preview merges. Drafts, forks, missing numbers, changes or unresolved GitHub checks stop the batch. Use `cancel batch` to stop after any in-flight request. Earlier merges remain in main. Repeat the original request to preview the remaining work.
+Ranges cover up to 20 consecutive server-hub PRs. Jarvis checks the entire range, skips PRs already merged into main and processes the rest in order. A stacked PR can move to main after the exact earlier branch revision in the preview merges. If a retarget or merge response is lost, Jarvis checks the PR again before continuing and never repeats the write automatically. Drafts, forks, missing numbers, changes or unresolved GitHub checks stop the batch. Use `cancel batch` to stop after any in-flight request. Earlier merges remain in main. Repeat the original request to preview the remaining work.
 
 Installation uses the usual hub updater once after the whole range succeeds. It installs the latest main, including other changes already there, and checks X3. A standalone `update` also checks X3 when the hub version is current.
 
@@ -276,6 +276,8 @@ Use `google status` and `bridges google status` in an owner DM to verify live ac
 The updater saves the previous Python environment after staging passes. On activation failure it attempts to restore the clean previous checkout and environment. A failed restart gets one restart of the restored copy, checked for a stable process ID. This cannot verify Discord connectivity or undo live data changes. When a checkout changed concurrently or a restore fails, inspect the reported temporary directory before retrying. Interrupted updates still need manual inspection. The new updater takes effect on the next run after installation.
 
 ### Bridges Google for founders (Dec 8)
+
+Founder status and weekly digests use only that channel’s task records plus published owner branches with the owner’s request hidden. The channel needs the `status` permission to receive the digest. Google access remains a separate opt-in.
 
 In the Bridges founders' channel, founders can use `drive search <title>`, `drive ask <n> <question>`, `mail summary`, `mail reply <n>` and `mail draft to <address> about <topic>`. These always use the **Bridges** account. Drive only searches the approved `BRIDGES_DRIVE_FOLDER_ID` folder. Gmail only shows mail **you labeled `Jarvis-Founders`** in the Bridges Gmail (from the last 7 days). Drafts only, never send. The owner's personal account can't be reached from that channel. It's off until you add `"google"` to that channel's `commands` in `/Users/jarvis/.jarvis-channels.json`. Reply numbers belong to the founder who listed them.
 

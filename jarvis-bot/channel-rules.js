@@ -99,4 +99,7 @@ function parse(rule, text) {
   }
   return rule.commands.includes(cmd) ? {cmd,arg,id} : null;
 }
-module.exports = { profiles,load,gate,parse,inScope };
+function founderDestinations(registry) {
+  return [...(registry || [])].filter(([,rule])=>rule.profile==='bridges-founders' && rule.commands.includes('status')).map(([id])=>id);
+}
+module.exports = { profiles,load,gate,parse,inScope,founderDestinations };

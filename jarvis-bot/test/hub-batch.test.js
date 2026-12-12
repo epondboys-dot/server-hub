@@ -18,9 +18,16 @@ function fixture() {
     if(!pr) throw Error('sensitive API response');
     if(method==='GET') return structuredClone(pr);
     writes.push([method,n,data]);
-    if(method==='PATCH') {pr.base.ref=data.base;return pr;}
+    if(method==='PATCH') {
+      if(pr.rejectBase) throw Error('sensitive API response');
+      pr.base.ref=data.base;
+      if(pr.changed) pr.head.sha='f'.repeat(40);
+      if(pr.lost) throw Error('lost response');
+      return pr;
+    }
     if(pr.reject) throw Error('sensitive API response');
     if(!pr.uncertain) pr.merged=true;
+    if(pr.lost) throw Error('lost response');
     return {merged:true};
   }});
   const send=(text,options={})=>batch.run(parse(text),{user:'1',channel:'hq',owner:true,update:()=>updates++,...options});
@@ -124,6 +131,33 @@ test('merged range still allows a single explicit installation with zero writes'
   await f.send('confirm merge 76-77 and update');
   assert.deepEqual(f.writes,[]);
   assert.equal(f.updates(),1);
+});
+
+test('a lost retarget or merge response is reconciled without repeating writes',async()=>{
+  const f=fixture();
+  f.prs[76].merged=true;
+  f.prs[77].merged=true;
+  f.prs[78].base={repo,ref:'work/77',sha:f.prs[77].head.sha};
+  f.prs[78].lost=true;
+  await f.send('update 76-79');
+  assert.match(await f.send('confirm merge 76-79 and update'),/Merged now #78, #79/);
+  assert.deepEqual(f.writes.map(([m,n])=>m+n),['PATCH78','PUT78','PUT79']);
+  assert.equal(f.updates(),1);
+});
+
+test('failed retarget or changed revision still stops the batch before merge',async()=>{
+  for(const key of ['rejectBase','changed']) {
+    const f=fixture();
+    f.prs[76].merged=true;
+    f.prs[77].base={repo,ref:'work/76',sha:f.prs[76].head.sha};
+    f.prs[77][key]=true;
+    await f.send('update 76-78');
+    const reply=await f.send('confirm merge 76-78 and update');
+    assert.match(reply,/Stopped at #77/);
+    assert.doesNotMatch(reply,/sensitive/);
+    assert.deepEqual(f.writes.map(([m,n])=>m+n),['PATCH77']);
+    assert.equal(f.updates(),0);
+  }
 });
 
 test('the owner can stop a batch before the next write',async()=>{
