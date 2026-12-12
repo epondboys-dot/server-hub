@@ -1257,7 +1257,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const profile = localFirst && defaultSpecialist(proj.repo);
     const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
-    const past = [require('./feedback').experience(t,Object.values(state.tasks)), flow.context(t,Object.values(state.tasks))].filter(Boolean).join('\n');
+    const past = [require('./feedback').experience(t,Object.values(state.tasks)), flow.context(t,Object.values(state.tasks)), flow.referenced(t,Object.values(state.tasks))].filter(Boolean).join('\n');
     const suggestions=pilot.planningAccess(ctx.pilot,ctx.editable,machine,state.localQuestions!==false)
       ? await prepareLocalPlan(t,cfg,proj.dir) : '';
     const prompt = kind === 'look' ? [
@@ -1438,6 +1438,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         machine.base44 ? 'Read the app\'s README.md and NOTES.md with b44 first and follow their rules.' : 'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.', projectNote(t.repo),
         machine.base44 ? 'Make every change with b44 edit/write, then check it with b44 run "npm run build".' : 'Leave your edits in the working folder; do not commit, push or change git settings (Jarvis backs up before and after).',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then anything the owner should check or build.',
+        flow.referenced(t,Object.values(state.tasks),t.plan),
         `Original request: ${t.request}`, `Approved plan:\n${t.plan}`].filter(Boolean).join('\n');
       try {
         const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
@@ -1502,6 +1503,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         projectNote(t.repo),
         (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
+        flow.referenced(t,Object.values(state.tasks),t.plan),
         `Original request: ${t.request}`,
         `${ctx.pilot?'Proposed':'Approved'} plan:\n${t.plan}`,
       ].filter(Boolean).join('\n');
@@ -2184,7 +2186,9 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // unless another project is named.
   const aboutJarvis = /\b(jarvis'?s?\b(?! *[,:!])|health (command|check|report|readings?|alerts?)|kill switch|morning (post|briefing)|daily digest|(your|jarvis'?s?) (own )?(commands?|code|replies|messages|settings))\b/i.test(tAddr);
   const named = words.map(w => PROJECTS[w]).find(Boolean) || (aboutJarvis ? 'server-hub' : undefined);
-  const focus = named || state.focus[channel] || null;
+  // Dec 12: "plan T68-T72" with no project named belongs to the project those tasks were in (when they share one).
+  const idRepos = [...new Set(flow.mentionedIds(tAddr).map(id => state.tasks[id]).filter(x => x && (!x.profile || x.profile === 'owner')).map(x => x.repo))];
+  const focus = named || (idRepos.length === 1 ? idRepos[0] : null) || state.focus[channel] || null;
   const lastPlan = flow.recent(Object.values(state.tasks),channel,focus).find(t=>t.status==='planned' && !t.queued && Date.now()-Date.parse(t.created)<2*3600*1000);
   let c;
   const namedFollowUp=/^(keep working|keep going|continue(?: working)?|what(?:'s| is) next|what happened) (?:on|with|for) ([\w-]+)[.!? ]*$/i.exec(tAddr);

@@ -50,6 +50,8 @@ Newly confirmed goals share one repair attempt across test failures and reviewer
 
 In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.
 
+Name earlier tasks in a request ("plan T68-T72", "redo T70") and Jarvis gives the agent his own records of them: what you asked, the plan's summary, the result and recorded checks. Agents can't read Jarvis's task list themselves. With no project named, the request goes to the project those tasks were in.
+
 New owner plans can include a list of checks. Review it before saying “go ahead with the X3 plan.” Jarvis runs those checks after the agent finishes and reports results in the conversation, task details and morning digest. Independent checks continue after a failure. Check results reflect the working copy at the time of the run.
 
 - Hub runs the bot tests and X3 runs Python unit tests with temporary home directories.
