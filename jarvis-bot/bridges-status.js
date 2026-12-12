@@ -47,7 +47,7 @@ async function queue({ rows, repo = REPO, git = gitRun, now = Date.now(), fetch 
 function format(q, { owner = false } = {}) {
   const ln = (x, extra = '') => `- **${x.id}** ${x.request}${x.age != null ? ` (${ago(x.age)} ago)` : ''}${extra}`;
   const out = ['**Bridges review queue**'];
-  if (q.fetchError) out.push(`(Couldn't reach GitHub just now, so this is from the last fetch: ${q.fetchError})`);
+  if (q.fetchError) out.push("(Couldn't reach GitHub just now. Results may be out of date.)");
   out.push(q.waiting.length ? `Waiting for a founder to review on GitHub (${q.waiting.length}):` : 'Nothing waiting for founder review.');
   out.push(...q.waiting.map(x => ln(x, ` · branch \`jarvis/${x.id}\``)));
   if (q.merged.length) out.push(`Merged into main (${q.merged.length}): ${q.merged.slice(-8).map(x => x.id).join(', ')}`);
@@ -55,13 +55,14 @@ function format(q, { owner = false } = {}) {
   if (q.planned.length) out.push(`Plans waiting for \`go\` (${q.planned.length}):`, ...q.planned.map(x => ln(x)));
   if (q.stuck.length) out.push(`Stuck (failed or interrupted, \`retry\` or \`cancel\`) (${q.stuck.length}):`, ...q.stuck.map(x => ln(x)));
   if (owner) out.push('Founders merge on GitHub; Jarvis never merges Bridges.');
-  return out.join('\n');
+  return mask(out.join('\n'));
 }
 
 // Founder-channel tasks (channel-work.js keeps them) plus the owner's own Bridges tasks.
-function rowsFrom(ownerTasks = [], file = CHANNEL_TASKS, shared = false) {
+function rowsFrom(ownerTasks = [], file = CHANNEL_TASKS, shared = false, channel) {
   let ch = {}; try { ch = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  const fromChannels = Object.values(ch).filter(t => t.repo === 'bridges-app')
+  const fromChannels = Object.values(ch).filter(t => t.repo === 'bridges-app' &&
+    (!shared || (channel && t.channel===channel && t.profile==='bridges-founders')))
     .map(t => ({ id: t.id, status: t.status, request: t.request, commit: t.commit, created: t.created, by: 'founder channel' }));
   const fromOwner = ownerTasks.filter(t => t.repo === 'bridges-app' && (!shared || t.pushed))
     .map(t => ({ id: t.id, status: t.merged ? 'merged' : t.pushed ? 'pushed' : t.status, request: shared ? 'Owner branch for review' : t.request, created: t.pushed || t.created, by: 'owner' }));

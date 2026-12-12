@@ -34,6 +34,45 @@ test('message gate isolates guilds, owner DMs, restricted owners and nonmembers'
 });
 
 
+test('founder reports respect both channel and command permissions',async t=>{
+  const {founderDestinations}=require('../channel-rules');
+  const status=require('../bridges-status');
+  assert.deepEqual(founderDestinations(null),[]);
+  assert.deepEqual(founderDestinations(new Map([...policies,['extra',{...b,commands:['chat']}]])),[bridges]);
+  const file=path.join(fixture(t),'tasks.json');
+  const task={repo:'bridges-app',profile:'bridges-founders',channel:bridges,status:'planned',request:'other private task'};
+  fs.writeFileSync(file,JSON.stringify([
+    {...task,id:'T1',request:'Current plan'},
+    {...task,id:'T2',channel:'elsewhere'},
+    {...task,id:'T3',profile:'owner'},
+    {...task,id:'T4',repo:'x3-discord-admin-ai'},
+    {...task,id:'T5',request:'password=exampleexample'}
+  ]));
+  const ownerRows=[{...task,id:'T6'},{...task,id:'T7',pushed:'2026-12-01'}];
+  const rows=status.rowsFrom(ownerRows,file,true,bridges);
+  assert.deepEqual(rows.map(t=>t.id),['T1','T5','T7']);
+  assert.deepEqual(status.rowsFrom([],file,true),[]);
+  const git=async()=>{throw Error('private fetch output');};
+  for(const reply of [status.format(await status.queue({rows,git})),await status.digest({rows,git})]){
+    assert.match(reply,/Current plan/);
+    assert.match(reply,/Owner branch for review/);
+    assert.doesNotMatch(reply,/private|exampleexample/);
+  }
+});
+
+test('project follow-ups respect permissions and cannot become HQ operations',()=>{
+  for(const rule of [b,x]){
+    for(const ask of ['What’s left?','Where did we leave off?','Did the tests pass?','keep going']){
+      assert.equal(parse(rule,ask)?.cmd,'tasks',ask);
+      assert.notEqual(parse({...rule,commands:['chat']},ask)?.cmd,'tasks');
+    }
+    for(const ask of ['merge 86-89 and update','update jarvis','autopilot status','confirm autopilot','health','train local fast','start autopilot for all','push T1 to main']){
+      assert.equal(parse(rule,ask),null,ask);
+    }
+    for(const ask of ['build it','try again','push T1','go ahead']) assert.equal(parse({...rule,commands:['chat']},ask),null,ask);
+  }
+});
+
 test('a cancelled plan cannot become approvable when its generation finishes',async t=>{
   const root=fixture(t),repo=path.join(root,'bridges-app');
   fs.mkdirSync(repo);

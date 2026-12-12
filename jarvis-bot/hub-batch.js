@@ -105,9 +105,21 @@ function create({request,slug,now=Date.now,wait=ms=>new Promise(resolve=>setTime
         if(latest.merged) continue;
         if(latest.base!=='main') {
           stage='retargeting the stacked PR';
-          await request('PATCH',url,{base:'main'});
+          // GitHub may have already moved the base, or applied our request
+          // before the response was lost. Reconcile by reading, never replay.
+          try { await request('PATCH',url,{base:'main'}); } catch { /* verify below */ }
           proceed();
           pr=await read(current);
+          for(let retry=0;retry<3;retry++) {
+            proceed();
+            latest=check(pr,item,earlier);
+            if(latest.base==='main') break;
+            await wait(1500);
+            proceed();
+            pr=await read(current);
+          }
+          proceed();
+          if(check(pr,item,earlier).base!=='main') throw Error('retarget unconfirmed');
         }
         stage='waiting for GitHub checks';
         for(let retry=0;retry<6;retry++) {
@@ -123,11 +135,17 @@ function create({request,slug,now=Date.now,wait=ms=>new Promise(resolve=>setTime
         if(latest.merged) continue;
         if(latest.base!=='main' || pr.mergeable!==true || pr.mergeable_state!=='clean') throw Error('checks or approvals pending');
         stage='merging the previewed revision';
-        const result=await request('PUT',url+'/merge',{sha:item.sha,merge_method:'merge'});
+        try { await request('PUT',url+'/merge',{sha:item.sha,merge_method:'merge'}); }
+        catch { /* the server may have merged before disconnecting */ }
         proceed();
-        if(result.merged!==true) throw Error('merge unconfirmed');
-        const merged=await read(current);
-        if(!merged.merged || merged.base?.ref!=='main' || merged.head?.sha!==item.sha) throw Error('merge unconfirmed');
+        let merged=check(await read(current),item,earlier);
+        for(let retry=0;!merged.merged && retry<3;retry++) {
+          proceed();
+          await wait(1500);
+          proceed();
+          merged=check(await read(current),item,earlier);
+        }
+        if(!merged.merged || merged.base!=='main') throw Error('merge unconfirmed');
         done.push('#'+current);
       }
       current=null;

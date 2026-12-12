@@ -46,6 +46,7 @@ if (!token || /paste|your|xxx/i.test(token) || !owners.length || !owners.every(i
 const configuredHome = /^\d{17,20}$/.test(cfg.JARVIS_CHANNEL_ID || '') ? cfg.JARVIS_CHANNEL_ID : null;
 const rules = require('./channel-rules');
 const registry = rules.load(path.join(os.homedir(),'.jarvis-channels.json'),configuredHome);
+const founderDestinations=()=>rules.founderDestinations(registry);
 const channelId = configuredHome || (registry && [...registry].find(([,r]) => r.profile==='owner')?.[0]) || null;
 const restrictedWork = require('./channel-work').createWork({allocate:tasks.allocateChannelId,context:knowledge.channelContext,ownerTasks:tasks.allTasks});
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(cfg.OLLAMA_URL)) {
@@ -654,7 +655,10 @@ async function onText(msg, text) {
     if (cmd === 'bridges digest') { // preview of the weekly founder post, here only
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
       const b = require('./bridges-status');
-      return send(msg.channel, `Preview (posted to the founders' channel ${cfg.BRIDGES_DIGEST === 'off' ? 'never: BRIDGES_DIGEST=off' : `every ${cfg.BRIDGES_DIGEST || 'Mon 09:00'}`}):\n\n` + await b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) }));
+      const founders=founderDestinations();
+      if(!founders.length) return send(msg.channel,'No Bridges founder channel has status enabled.');
+      for(const id of founders) await send(msg.channel, `Preview for <#${id}> (${cfg.BRIDGES_DIGEST === 'off' ? 'off' : cfg.BRIDGES_DIGEST || 'Mon 09:00'})\n\n` + await b.digest({rows:b.rowsFrom(tasks.allTasks(),undefined,true,id)}));
+      return;
     }
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
@@ -842,11 +846,16 @@ setInterval(async () => {
   const bd = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{2}:\d{2})$/.exec(cfg.BRIDGES_DIGEST || 'Mon 09:00');
   if (bd && now.toLocaleDateString('en-US', { weekday: 'short' }) === bd[1] && hm === bd[2] && lastBridgesDigest !== day && client.isReady() && registry) {
     lastBridgesDigest = day;
-    const founders = [...registry].filter(([, r]) => r.profile === 'bridges-founders').map(([id]) => id);
+    const founders = founderDestinations();
     if (founders.length) {
       const b = require('./bridges-status');
-      tasks.reconcileMerged(cfg, true).catch(() => 0).then(() => b.digest({ rows: b.rowsFrom(tasks.allTasks(), undefined, true) })).then(async text => {
-        for (const id of founders) { try { await send(await client.channels.fetch(id), text); } catch (e) { console.error('bridges digest:', e.message); } }
+      tasks.reconcileMerged(cfg, true).catch(() => 0).then(async () => {
+        for (const id of founders) {
+          try {
+            const text=await b.digest({rows:b.rowsFrom(tasks.allTasks(),undefined,true,id)});
+            await send(await client.channels.fetch(id),text);
+          } catch { console.error('Bridges digest unavailable.'); }
+        }
       }).catch(e => console.error('bridges digest:', e.message));
     }
   }
