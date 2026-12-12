@@ -182,9 +182,42 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.equal(git('rev-list','--count','main..jarvis/T1'),'2');
   t.merged=true;
   tasks._test.state().autopilot.starts=[];
+  let reviews=0,writes=0;
+  tasks._test.hooks.runAuto=async({cwd,prompt,write,order})=>{
+    if(!write && !writes) {
+      assert.match(prompt,/Merged milestones/);
+      return {agent:'codex',out:ready};
+    }
+    if(!write) {
+      assert.deepEqual(order,['claude']);
+      reviews++;
+      return {agent:'claude',out:reviews===1?'BUG jarvis-bot/value.js:1 - Assigns to an undeclared global.':'CLEAR'};
+    }
+    writes++;
+    if(writes===2) assert.match(prompt,/Reviewer evidence .*undeclared global/);
+    fs.writeFileSync(path.join(cwd,'jarvis-bot','value.js'),writes===1?'module.exports=leak=1;':'module.exports=1;');
+    return {agent:'codex',out:'Changed: value'};
+  };
+  await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
+  const second=tasks._test.state().tasks.T2;
+  assert.equal(second.status,'done',second.error);
+  assert.equal(writes,2);
+  assert.equal(reviews,2);
+  assert.equal(second.repair.review.location,'jarvis-bot/value.js:1');
+  assert.notEqual(second.repair.review.head,second.review.head);
+  assert.equal(second.review.head,git('rev-parse','jarvis/T2'));
+  assert.equal(second.checkResults[0].status,'passed');
+  assert.match(p.command('How is Hub doing on autopilot?',owner),/T1 · merged[\s\S]*T2 · done.*review repair.*review clear/);
+  assert.match(p.command('How’s Hub doing?',owner),/2\/3 cycles/);
+  assert.equal(p.command('How is Retro doing?',owner),null);
+  assert.doesNotMatch(p.command('autopilot status hub',{...owner,user:'other'}),/T1/);
+  assert.equal(git('ls-remote','--heads','origin').split('\n').length,1);
+  second.merged=true;
+  tasks._test.state().autopilot.starts=[];
+  tasks._test.hooks.runAuto=assert.fail;
   fs.writeFileSync(path.join(repo,'owner.txt'),'unfinished');
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
-  assert.match(reports[1],/local changes/);
+  assert.match(reports.at(-1),/local changes/);
   assert.equal(calls.length,4);
   fs.unlinkSync(path.join(repo,'owner.txt'));
   fs.renameSync(path.join(repo,'jarvis-bot'),path.join(repo,'other'));
@@ -195,8 +228,22 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   p.command('start autopilot for hub',owner);
   p.command('confirm autopilot',owner);
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
-  assert.match(reports[2],/setup required/);
+  assert.match(reports.at(-1),/setup required/);
   assert.equal(calls.length,4);
+});
+
+test('only an added line can trigger a review repair and prior approvals keep their limits',async()=>{
+  const task={files:['a.js'],checkResults:[{key:'hub',status:'passed'}]};
+  const diff=()=>['diff --git a/a.js b/a.js','--- a/a.js','+++ b/a.js','@@ -2,2 +2,2 @@',' context','-old','+new'].join('\n');
+  for(const location of ['a.js:2','other.js:3','a.js:4','a.js:3']) {
+    task.review=await pilot.review(task,{available:()=>true,diff,run:async()=>'BUG '+location+' - Wrong value.'});
+    assert.equal(Boolean(task.review.location),location==='a.js:3');
+  }
+  const opts={allowed:()=>true,save:assert.fail,fix:assert.fail,verify:assert.fail};
+  assert.equal(await pilot.repair(task,opts),false);
+  assert.equal(await pilot.repair(task,{...opts,reviewRepair:true,allowed:()=>false}),false);
+  task.repair={};
+  assert.equal(await pilot.repair(task,{...opts,reviewRepair:true}),false);
 });
 
 test('agent selection and milestones stay within owner project boundaries',()=>{

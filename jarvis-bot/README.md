@@ -14,6 +14,10 @@ After local checks pass on a new goal, Jarvis asks the other paid coding agent f
 
 Each cycle sees previous merged files and check outcomes for that goal. Where no build preference applies, Jarvis compares up to 20 recent completed background changes with merges or failed checks for the same project and owner channel. With at least three per agent and a gap of 25 percentage points, it favors the agent with more first-pass verified merges as a share of attempts. Agent cooldowns still apply.
 
+For a confirmed standing goal, ask “How’s X3 doing?” in owner HQ to see milestones, test and review outcomes, and starts used across projects in the last day. The daily briefing counts recorded agent runs separately from cycle starts.
+
+Newly confirmed goals share one repair attempt across test failures and reviewer findings. A reviewer must identify a changed file and added line. The builder checks the reported defect independently. Jarvis reruns checks and requests one more paid review if a fix changed the commit and passed. Unresolved findings appear in “what needs me?” and the initial finding stays in task details. Older confirmations keep their previous repair scope.
+
 ## Working by conversation
 
 In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.

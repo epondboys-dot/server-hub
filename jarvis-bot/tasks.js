@@ -1295,6 +1295,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
     if (t.checkResults?.length) lines.push(flow.report(t));
+    if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
@@ -1434,37 +1435,57 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', `Jarvis ${t.id}: ${short(t.request, 60)}`]);
       }
       commitWork();
-      await verifyProject(t,cfg,wt);
-      if (ctx.pilot) await pilot.repair(t,{
-        allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length &&
-          !git(wt,['status','--porcelain']) && git(wt,['rev-parse','HEAD'])!==t.base,
-        save,verify:()=>{ if(cancelled(t.id)) throw CANCELLED(t.id); return verifyProject(t,cfg,wt); },
-        fix:async evidence=>{
-          const request=[prompt,'The previous attempt is committed on this branch.',evidence,
-            'Inspect the diff and reproduce the failing check locally. Fix only regressions within the goal. Keep tests and assertions intact. No installs or external calls. Explain unresolved failures.'].join('\n');
-          const repaired=await runAuto([t.doneBy],cfg,wt,request,true,15*60000,t.id,reply);
-          t.summary=repaired.out;
-          commitWork();
-        }
-      });
-      if (t.workflow && !t.workflow.checks.includes('patch')) {
-        try { git(wt,['diff','--check',t.base+'..HEAD']); }
-        catch { t.checkResults.push({key:'patch',status:'failed'}); }
+      function assertCheckedTree(head) {
+        if(cancelled(t.id) || !ctx.allowed()) throw CANCELLED(t.id);
+        if(git(wt,['rev-parse','HEAD'])!==head || git(wt,['status','--porcelain']) ||
+            git(wt,['branch','--show-current'])!==branch) throw Error('Worktree changed during checks or review.');
       }
-      const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
-      const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
-      t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
-      if(ctx.pilot?.independentReview && t.files.length && t.checkResults.every(r=>r.status==='passed')) {
+      async function verifyChange() {
+        if(cancelled(t.id) || (ctx.pilot && !ctx.allowed())) throw CANCELLED(t.id);
+        const head=ctx.pilot && git(wt,['rev-parse','HEAD']);
+        await verifyProject(t,cfg,wt);
+        if(ctx.pilot) assertCheckedTree(head);
+        if (t.workflow && !t.workflow.checks.includes('patch')) {
+          try { git(wt,['diff','--check',t.base+'..HEAD']); }
+          catch { t.checkResults.push({key:'patch',status:'failed'}); }
+        }
+        t.files = git(wt, ['diff', '--name-only', `${t.base}..HEAD`]).split('\n').filter(Boolean).slice(0, 60); save();
+      }
+      async function reviewChange() {
+        if(!ctx.pilot.independentReview || !t.files.length || t.checkResults.some(r=>r.status!=='passed')) return;
         const head=git(wt,['rev-parse','HEAD']);
         t.review=await pilot.review(t,{
           available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),
           diff:()=>git(wt,['diff','--no-ext-diff',t.base+'..HEAD']),
           run:async(agent,question)=>(await runAuto([agent],cfg,wt,question,false,5*60000,t.id,reply)).out
         });
-        if(cancelled(t.id) || !ctx.allowed()) throw CANCELLED(t.id);
-        if(git(wt,['rev-parse','HEAD'])!==head || git(wt,['status','--porcelain'])) throw Error('Worktree changed during checks or review.');
+        assertCheckedTree(head);
         t.review.head=head;
+        save();
       }
+      await verifyChange();
+      if(ctx.pilot) {
+        await reviewChange();
+        const repaired=await pilot.repair(t,{
+          reviewRepair:ctx.pilot.reviewRepair,
+          allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length &&
+            restingUntil(t.doneBy)<=Date.now() && t.files.length>0,
+          save,verify:verifyChange,
+          fix:async evidence=>{
+            const request=[prompt,'The previous attempt is committed on this branch.',evidence,
+              'Inspect the diff and independently reproduce the reported failure locally. Fix only confirmed regressions within the goal. Keep tests and assertions intact. No installs or external calls. Explain unresolved failures.'].join('\n');
+            const result=await runAuto([t.doneBy],cfg,wt,request,true,15*60000,t.id,reply);
+            t.summary=result.out;
+            commitWork();
+          }
+        });
+        if(repaired) {
+          if(t.repair.review?.head===git(wt,['rev-parse','HEAD'])) t.review=t.repair.review;
+          else await reviewChange();
+        }
+      }
+      const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';
+      const stat = git(wt, ['diff', '--stat', `${t.base}..HEAD`]) || '(no file changes)';
       if (training?.mayLearn(t)) { try { training.saveDiff(t.id, git(wt, ['diff', `${t.base}..HEAD`])); } catch {} } // kept for training even if the branch is discarded
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
@@ -2251,6 +2272,11 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   }
   const runs = readUsage(sinceMs);
   if (runs.length) {
+    const background=runs.filter(r=>state.tasks[r.id]?.autopilot);
+    if(background.length) {
+      const reviews=background.filter(r=>r.kind==='review').length;
+      lines.push('- Standing goals · '+background.length+' recorded agent runs including '+reviews+' independent reviews');
+    }
     const n = a => runs.filter(r => r.agent === a).length, tok = runs.reduce((x, r) => x + (r.tokens?.in ?? r.tokens?.input ?? 0) + (r.tokens?.out ?? r.tokens?.output ?? 0), 0);
     lines.push(`- Agent runs: ${runs.length} (Claude ${n('claude')}, Codex ${n('codex')}, local ${n('local')})${tok ? `, about ${Math.round(tok / 1000)}k tokens` : ''}`);
   }
@@ -2284,6 +2310,7 @@ function attention(channel, page) {
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
     else if (t.status === 'failed' || t.status === 'interrupted' || t.status === 'cancelled') action = `${t.status} · \`details ${t.id}\``;
     else if (t.status==='done' && t.checkResults?.some(r=>r.status!=='passed')) action='needs attention · '+flow.report(t);
+    else if (t.status==='done' && t.review && t.review.result!=='clear') action='review '+t.review.result+' · `details '+t.id+'`';
     else if (t.status === 'done' && !t.empty) {
       if (t.repo === 'bridges-app') action = `finished · founder review · \`details ${t.id}\``;
       else if (t.pushed) action = `pushed · preview with \`merge ${t.id}\``;
