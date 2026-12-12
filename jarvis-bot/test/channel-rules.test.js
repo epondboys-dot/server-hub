@@ -91,12 +91,16 @@ test('channel task lifecycle, Git branch publication and refusals stay within re
   await handle(b,{channel:bridges,author:founder,attachments:1},'plan bridges add image',{},async msg=>assert.match(msg,/only help/));
   assert.equal(n,1);
   await run('plan bridges clarify the FAQ');
+  await run('where did we leave off?');assert.match(messages.at(-1)[1],/T1.*planned[\s\S]*app.js/);
+  await run('keep going');assert.match(messages.at(-1)[1],/go T1/);
+  await run('what’s left?',owners[0]);assert.doesNotMatch(messages.at(-1)[1],/FAQ|T1/);
   await run('tasks',owners[0],x3,x);assert.match(messages.at(-1)[1],/No tasks/);
   await run('go T1',owners[0]);assert.match(messages.at(-1)[1],/of yours/);
   await run('revise T1 improve the FAQ label');assert.match(messages.at(-1)[1],/T1/);
-  await run('go T1');assert.match(messages.at(-1)[1],/Could not complete/);
+  await run('go ahead');assert.match(messages.at(-1)[1],/Could not complete/);
   handle=createWork(options);
-  await run('retry T1');assert.match(messages.at(-1)[1],/built on jarvis\/T1/);
+  await run('try again');assert.match(messages.at(-1)[1],/built on jarvis\/T1/);
+  await run('did the tests pass?');assert.match(messages.at(-1)[1],/Patch check passed.*Tests await review/);
   await run('push T1');assert.match(messages.at(-1)[1],/pushed/);
   assert.equal(git('-C',repo,'rev-parse','HEAD'),base);
   assert.equal(git('--git-dir',remote,'for-each-ref','--format=%(refname)'), 'refs/heads/jarvis/T1');
@@ -106,4 +110,36 @@ test('channel task lifecycle, Git branch publication and refusals stay within re
   const xwork=createWork({...options,context:async(q,project)=>{assert.equal(project,'x3-discord-admin-ai');return '';}});
   await xwork(x,{channel:x3,author:owners[0],owner:true},'plan x3 improve greeting',{},async msg=>assert.match(msg,/planned|app.js/));
   await run('plan bridges fix the title');await run('cancel T3');assert.match(messages.at(-1)[1],/cancelled/);
+});
+
+test('founder follow-ups stay with the requester, and malformed edits receive one local correction',async t=>{
+  const root=fixture(t),repo=path.join(root,b.projects[0]);
+  fs.mkdirSync(repo);
+  const git=(...args)=>execFileSync('git',['-C',repo,...args],{stdio:'ignore'});
+  git('init');git('config','user.name','Test');git('config','user.email','test@example.invalid');
+  fs.writeFileSync(path.join(repo,'app.js'),'const label="FAQ";\n');
+  git('add','app.js');git('commit','-m','base');
+  const prompts=[],replies=[];
+  let builds=0;
+  const options={dir:path.join(root,'state'),projects:root,allocate:()=>'T9',context:async()=>'',
+    generate:async(cfg,messages,signal,build)=>{
+      prompts.push(JSON.stringify(messages));
+      if(!build) return 'Check app.js for the FAQ label.';
+      if(++builds===1) return 'not JSON';
+      return JSON.stringify({files:[{path:'app.js',content:'const label="Help";\n'}]});
+    }};
+  let handle=createWork(options);
+  const send=(text,author=founder)=>handle(b,{channel:bridges,author},text,{},async s=>replies.push(s));
+  await send('What does the violet button do?');
+  await send('tell me more',owners[0]);
+  assert.doesNotMatch(prompts.at(-1),/violet/);
+  await send('plan bridges change the FAQ heading');
+  handle=createWork(options);
+  await send('tell me more');
+  assert.match(prompts.at(-1),/previousTask.*FAQ heading/);
+  await send('build it');
+  assert.equal(builds,2);
+  assert.match(replies.at(-1),/Patch check passed/);
+  assert.equal(parse({...b,commands:['chat']},'build it'),null);
+  assert.equal(parse(b,'what is next on x3?'),null);
 });

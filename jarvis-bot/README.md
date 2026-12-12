@@ -165,6 +165,8 @@ Bridges uses its own deploy key and pushes automatically; Sixes and Crease push 
 
 The owner channel and owner DMs handle hub administration. A private registry can enable project-only conversations for Bridges founders and designated X3 owners. See the [channel permissions and Mac setup](../jarvis-bridges/README.md#discord-channel-setup).
 
+With tasks enabled, ask “What’s left?” for your own open work or “Did the tests pass?” for the latest task. “Tell me more” can use your last plan or answer after a restart. “Build it” and “try again” require one eligible task and the existing permissions. Jarvis retries malformed edit JSON once and checks the staged diff for whitespace errors and conflict markers. App tests and branch review are still separate. Chat context belongs to each requester within the channel, while the explicit task list remains shared. Training stays off.
+
 ## Local model bake-off
 
 In the owner channel, send `training` to refresh the local history, then `models` to see installed sizes, configured roles and last observed use. Last use is unknown until a probe or comparison observes the model. `health` checks the Ollama version, loaded VRAM, model directory size and a one-line reply from the agent and fast models within 30 seconds.

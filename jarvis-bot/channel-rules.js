@@ -56,6 +56,12 @@ function parse(rule, text) {
   const spec = profiles[rule.profile];
   if (!text || text.length>3000 || /[\r\n]/.test(text) || !inScope(spec,text)) return null;
   text=text.trim().replace(/^(T\d+)\s*:\s*(.+)$/i,'revise $1 $2');
+  const follow=require('./project-flow').followUp(text);
+  const progress=/^(?:how(?:'s| is) (?:the project|the app|the bot|bridges|x3) doing|what(?:'s| is) left|show my progress|what needs (?:my|our) attention)[?!.]*$/i.test(text.replace(/’/g,"'"));
+  if(spec.alias && rule.profile!=='x3-staff' && (follow || progress) && rule.commands.includes('tasks'))
+    return {cmd:'tasks',arg:progress?'progress':follow};
+  if(/^(?:go ahead|go ahead with (?:it|that|the plan)|build (?:it|that|the plan)|implement (?:it|that|the plan))[.!]*$/i.test(text)) text='go';
+  if(/^(?:try again|retry (?:that|it))[.!]*$/i.test(text)) text='retry';
   const m = /^(\S+)(?:\s+([\s\S]+))?$/.exec(text.trim());
   if (!m) return null;
   let cmd=m[1].toLowerCase(), arg=m[2] || '', id;

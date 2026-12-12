@@ -422,7 +422,7 @@ client.on(Events.MessageCreate, async msg => {
     const run = () => restrictedWork(policy,meta,text,cfg,reply,action);
     if (!action || meta.attachments || ['cancel','help','status','tasks'].includes(action.cmd)) return run();
     if (tasks.busyLabel()) return reply('Project work is busy. Try again shortly.');
-    return tasks.exclusive('project channel task',reply,run);
+    return tasks.exclusive('project channel task',reply,()=>withTyping(msg.channel,run));
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
