@@ -1070,7 +1070,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (busy()) return reply('An agent job is active. Retry when it finishes.');
     const judge = (e,answer) => judgePlan(cfg,e,answer);
     return exclusive('local bake-off',reply,async () => {
-      try { if(rest[0]!=='screen') training.collect(); return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
+      try { if(['agent','fast','thinking'].includes(rest[0])) training.collect(); return await reply(await require('./model-bakeoff').run(cfg,rest[0],rest.slice(1),judge)); }
       catch { return reply('Bake-off stopped. Check local Ollama, the examples file and the report directory.'); }
     });
   }
