@@ -301,6 +301,12 @@ In HQ, `ask` applies the same similarity threshold as chat context. It lists the
 
 In the private X3 owner channel, run `x3 acceptance` and cross-check the displayed PT times with the linked originals. In HQ, run an `ask` question and then `models` to see which model answered. Use `bakeoff thinking` for the paired agent evaluation, then `bakeoff thinking fresh` after collecting new held-out tasks. If low thinking wins, `OLLAMA_AGENT_THINK=low` in the settings file turns it on for the local agent after `reload`; bake-offs ignore it. Review inferred routes with `phrases` and track the evaluation and fine-tuning counts with `training`. See the [model plan](../docs/MODEL_PLAN.md#owner-acceptance-on-the-mac) for scoring and timing details.
 
+## Separate goals and recovery
+
+In owner HQ, try “Keep working automatically on X3: improve booking checks; Retro: check saves offline; Bridges: plan only for navigation”. Review the project scopes and confirm once. Separate goals run independently with X3 first on ties. Ask “What’s blocked?” for a decision summary. “Catch me up” and “What did you fix?” also work in project channels with task access.
+
+New approvals permit one delayed retry per goal for temporary Git fetch failures or a local planning agent reaching its usage limit. It waits at least 30 minutes and uses the same cycle, daily and paid attempt limits. Pending retries survive restarts. Permission problems, local changes, interrupted edits and failed deployments still need review.
+
 ## Automatic local router checks
 
 Ask “How are my models doing?” in HQ for the last six model revisions. The background queue runs at most one synthetic prompt per minute when idle. It covers the active fast model, BAKEOFF_FAST_MODELS and installed small candidates matching a watched revision. No tools, downloads, paid judge or automatic switch. Set MODEL_SCREEN=off, BAKEOFF_BACKGROUND=off or use local off to stop automatic screening. Three consecutive errors stop a candidate. Run `bakeoff screen [tag]` to finish a partial comparison, or retry a stopped one. Completed results are cached by model digest and suite signature. The v1 screen.json stores categories, latency and outcomes under ~/hub/bakeoff. p95 includes local model verification and loading time.

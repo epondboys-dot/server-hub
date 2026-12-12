@@ -62,7 +62,7 @@ test('founder reports respect both channel and command permissions',async t=>{
 
 test('project follow-ups respect permissions and cannot become HQ operations',()=>{
   for(const rule of [b,x]){
-    for(const ask of ['What’s left?','Where did we leave off?','Did the tests pass?','keep going']){
+    for(const ask of ['What’s left?','Where did we leave off?','Did the tests pass?','keep going','catch me up','what did you fix?','contiue wokring','what should we try next?']){
       assert.equal(parse(rule,ask)?.cmd,'tasks',ask);
       assert.notEqual(parse({...rule,commands:['chat']},ask)?.cmd,'tasks');
     }
