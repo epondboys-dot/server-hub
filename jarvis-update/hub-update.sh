@@ -25,37 +25,81 @@ interrupted() {
   exit 143
 }
 
+run_x3_tests() {
+  local dir=$1 python=$2 home=$3 counts ran skipped
+  counts=$(as_j "cd '$dir' && env -i HOME='$home' PATH='/usr/bin:/bin:/opt/homebrew/bin' '$python' -B -m unittest discover -s tests -q" 2>&1 |
+    awk '/^Ran [0-9]+ tests? in / {n=$2} /^OK .*skipped=/ {split($0,a,"skipped="); s=a[2]+0} END {print n+0,s+0}') || return 1
+  read -r ran skipped <<< "$counts"
+  [ "$ran" -gt "$skipped" ] || return 1
+  note "X3 tests passed ($ran tests, $skipped skipped)."
+}
+
+test_x3_candidate() {
+  local repo=$1 revision=$2 candidate=$3
+  if ! as_j "git init -q '$candidate/code' && cd '$candidate/code' &&
+    git fetch -q --no-tags '$repo' refs/remotes/origin/main && git checkout -q --detach '$revision' &&
+    test -f requirements.txt && test -f run_bot.py &&
+    '$repo/.venv/bin/python' -m venv '$candidate/env' &&
+    '$candidate/env/bin/python' -m pip install -q -r requirements.txt"; then
+    bad "X3 staging or package install failed at ${revision:0:7}. Live checkout unchanged."
+    return 1
+  fi
+  run_x3_tests "$candidate/code" "$candidate/env/bin/python" "$candidate" ||
+    { bad "X3 tests failed or empty at ${revision:0:7}. Live checkout unchanged."; return 1; }
+  if ! as_j "cd '$candidate/code' && test \"\$(git rev-parse HEAD)\" = '$revision' && git diff --quiet HEAD --"; then
+    bad "X3 candidate changed during testing. Restart skipped."
+    return 1
+  fi
+}
+
+running_x3_pid() {
+  launchctl print system/com.pondboys.x3-bot 2>/dev/null |
+    awk '$1=="state" && $2=="=" && !s {s=$3} $1=="pid" && $2=="=" && !p {p=$3}
+         END {if(s=="running" && p ~ /^[1-9][0-9]*$/) print p; else exit 1}'
+}
+
 update_x3() {
-  local repo="$JH/projects/x3-discord-admin-ai" revision installed counts ran skipped
-  if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main && test -z \"\$(git status --porcelain)\" && GIT_TERMINAL_PROMPT=0 git fetch -q origin && git merge --ff-only -q origin/main && test \"\$(git rev-parse HEAD)\" = \"\$(git rev-parse origin/main)\""; then
+  local repo="$JH/projects/x3-discord-admin-ai" revision installed candidate current
+  if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main && changes=\$(git status --porcelain) && test -z \"\$changes\" && GIT_TERMINAL_PROMPT=0 git fetch -q origin && git merge-base --is-ancestor HEAD origin/main"; then
     bad "X3 sync failed. Check main, local changes and Git access."
     return 1
   fi
-  revision=$(g -C "$repo" rev-parse HEAD) || { bad "X3 revision unavailable"; return 1; }
-  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { bad "Invalid X3 revision"; return 1; }
+  revision=$(g -C "$repo" rev-parse origin/main) || { bad "X3 revision unavailable"; return 1; }
+  current=$(g -C "$repo" rev-parse HEAD) || { bad "X3 current revision unavailable"; return 1; }
+  [[ "$revision" =~ ^[0-9a-f]{40}$ && "$current" =~ ^[0-9a-f]{40}$ ]] || { bad "Invalid X3 revision"; return 1; }
   installed=$(cat "$OUTD/x3-version" 2>/dev/null || true)
-  [ "$revision" != "$installed" ] || return 0
-  if [ -f "$repo/requirements.txt" ] && ! as_j "cd '$repo' && .venv/bin/python -m pip install -q -r requirements.txt"; then
-    bad "X3 package install failed at ${revision:0:7}. Restart skipped."
+  if [ "$revision" = "$installed" ] && [ "$revision" = "$current" ]; then return 0; fi
+  candidate=$(mktemp -d /tmp/x3candidate.XXXXXX) || { bad "X3 staging directory unavailable"; return 1; }
+  if ! chown "$J":staff "$candidate" || ! test_x3_candidate "$repo" "$revision" "$candidate"; then
+    rm -rf "$candidate"
+    bad "X3 preflight stopped before deployment."
     return 1
   fi
-  # Keep test output out of the updater log. Python's successful exit includes empty suites.
-  counts=$(as_j "cd '$repo' && .venv/bin/python -B -m unittest discover -s tests -q" 2>&1 |
-    awk '/^Ran [0-9]+ tests? in / {n=$2} /^OK .*skipped=/ {split($0,a,"skipped="); s=a[2]+0} END {print n+0,s+0}') ||
-    { bad "X3 tests failed at ${revision:0:7}. Restart skipped."; return 1; }
-  read -r ran skipped <<< "$counts"
-  if [ "$ran" -le "$skipped" ]; then
-    bad "X3 reported no passing tests at ${revision:0:7}. Restart skipped."
+  rm -rf "$candidate"
+  if ! as_j "cd '$repo' && test \"\$(git branch --show-current)\" = main &&
+    test \"\$(git rev-parse HEAD)\" = '$current' && test \"\$(git rev-parse origin/main)\" = '$revision' &&
+    changes=\$(git status --porcelain) && test -z \"\$changes\" &&
+    git merge --ff-only -q '$revision' && test \"\$(git rev-parse HEAD)\" = '$revision' &&
+    .venv/bin/python -m pip install -q -r requirements.txt && .venv/bin/python -m pip check" ||
+    ! run_x3_tests "$repo" "$repo/.venv/bin/python" "$JH" ||
+    ! as_j "cd '$repo' && test \"\$(git rev-parse HEAD)\" = '$revision' && git diff --quiet HEAD --"; then
+    bad "X3 activation failed at ${revision:0:7}. Check the live checkout and packages. Restart skipped."
     return 1
   fi
-  if ! as_j "cd '$repo' && test \"\$(git rev-parse HEAD)\" = '$revision' && git diff --quiet HEAD --"; then
-    bad "X3 changed during testing. Restart skipped."
-    return 1
-  fi
+  local pid before after
+  before=$(running_x3_pid || true)
   launchctl kickstart -k system/com.pondboys.x3-bot || { bad "X3 restart failed"; return 1; }
+  sleep 5
+  pid=$(running_x3_pid) || { bad "X3 failed to start at ${revision:0:7}. Check the X3 service log."; return 1; }
+  sleep 15
+  after=$(running_x3_pid || true)
+  if [ "$pid" = "$before" ] || [ "$after" != "$pid" ]; then
+    bad "X3 process did not stay up on ${revision:0:7}. Check the X3 service log."
+    return 1
+  fi
   echo "$revision" > "$OUTD/x3-version.tmp" && mv "$OUTD/x3-version.tmp" "$OUTD/x3-version" ||
     { bad "X3 restarted but version recording failed"; return 1; }
-  note "X3 bot updated to ${revision:0:7} and restarted ($ran tests, $skipped skipped)."
+  note "X3 bot updated to ${revision:0:7} and restarted."
 }
 
 # Sourcing exposes helpers for isolated shell regression tests.

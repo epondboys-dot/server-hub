@@ -231,9 +231,32 @@ function refresh(src, background=false) {
   if (background && git(src,['status','--porcelain'])) throw Error('Local changes need review.');
   git(src, ['fetch', '--quiet', 'origin']);
   const head = git(src, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  if(src===path.join(PROJECTS_DIR,PROJECTS.x3)) {
+    if(head!=='main' || git(src,['status','--porcelain'])) throw Error('X3 needs a clean main checkout.');
+    git(src,['merge-base','--is-ancestor','HEAD','origin/main']);
+    return git(src,['rev-parse','origin/main']);
+  }
   git(src, ['merge', '--ff-only', '--quiet', `origin/${head}`]);
   if (background && git(src,['rev-parse','HEAD'])!==git(src,['rev-parse','origin/'+head])) throw Error('Local commits need review.');
   return background ? git(src,['rev-parse','HEAD']) : git(src, ['log', '-1', '--format=%h %s']);
+}
+
+// The main checkout is also the running X3 service. Keep the planner on a
+// separate detached worktree and refuse to overwrite unexpected local edits.
+function x3PlanningCopy(src,revision) {
+  const dir=path.join(WORK_DIR,'x3-planning');
+  fs.mkdirSync(WORK_DIR,{recursive:true});
+  if(!fs.existsSync(dir)) {
+    git(src,['worktree','add','--detach',dir,revision]);
+  } else {
+    const common=git(dir,['rev-parse','--path-format=absolute','--git-common-dir']);
+    if(fs.lstatSync(dir).isSymbolicLink() || !fs.existsSync(path.join(dir,'.git')) ||
+       fs.realpathSync(common)!==fs.realpathSync(path.join(src,'.git')) ||
+       git(dir,['branch','--show-current']) || git(dir,['status','--porcelain']))
+      throw Error('X3 planning copy needs inspection.');
+    git(dir,['checkout','--detach','--quiet',revision]);
+  }
+  return dir;
 }
 
 // ---- model tiers (owner, Nov 28): stronger models for Sixes and the hub's own brain, lighter for quick work ----
@@ -1187,7 +1210,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const id = `T${n}`;
     let latest = machine ? `latest on the ${machine.name}` : null;
     if (!machine) {
-      try { latest = refresh(proj.dir,!!ctx.pilot); } catch (e) {
+      try {
+        latest=refresh(proj.dir,!!ctx.pilot);
+        if(proj.repo===PROJECTS.x3) proj.dir=x3PlanningCopy(proj.dir,latest);
+      } catch (e) {
         if (ctx.pilot) ctx.pilot.paused='check Git access, branch and local changes';
         state.next--; save();
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
@@ -1456,7 +1482,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           save();
         }
       }
-      t.base = git(src, ['rev-parse', 'HEAD']);
+      t.base = t.repo===PROJECTS.x3 ? refreshed : git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       const prompt = [
         ctx.pilot ? 'The owner delegated a scoped goal. Work only in this branch on that goal. Do not install, publish, access private data or live services, change permissions, or weaken tests. Stop if scope is uncertain.' :

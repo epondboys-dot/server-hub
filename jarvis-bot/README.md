@@ -2,6 +2,8 @@
 
 ## Delegating ongoing project work
 
+X3 planning reads a detached copy at `~/work/x3-planning`. An edited planning copy stops the next plan for inspection. Task branches use the fetched main revision. The scheduled project refresh fetches X3 changes and leaves service deployment to the hub updater.
+
 Jarvis allows 12 paid agent launch attempts per rolling 24 hours across standing goals by default. Set `AUTOPILOT_DAILY_CALLS` to 0–99 in the bot settings to adjust this. Zero or invalid values suspend automatic calls. The counter persists before each launch including retries, fallback agents, repairs and reviews. Manual requests, local work and unrelated practice runs are separate. Each attempt can consume a different number of tokens.
 
 The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. A change with a skipped review needs owner attention.
