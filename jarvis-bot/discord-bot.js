@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- HQ: “Keep working automatically on X3: check bookings; Retro: test saves”. Ask “What’s blocked?” for automatic retries and owner decisions.',
   '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates.',
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
@@ -889,6 +890,8 @@ setInterval(async () => {
     await tasks.reconcileMerged(cfg, true).catch(() => 0);
     const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
     const followUp=tasks.autopilot.projectReport(channelId,{alerts:true});
+    const decisions=tasks.autopilot.decisions(channelId);
+    if(decisions)parts.push(decisions);
     if(followUp) parts.push(followUp);
     const practice = require('./model-bakeoff').practiceSummary();
     if (practice) parts.push(practice);

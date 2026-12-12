@@ -422,3 +422,51 @@ test('ordered projects wait for their own exact predecessor and survive unrelate
   assert.match(f.say('how is bridges doing?'),/prerequisite changed/);
   assert.match(f.say('how is x3 doing?'),/waiting for T2/);
 });
+test('separate goals keep restrictions, downloads and proposed work with the intended project', async()=>{
+  const f=fixture();
+  const preview=f.say('Keep working automatically on X3: plan only for booking; Retro: test saves offline; Bridges: improve forms');
+  assert.match(preview,/Read-only plans for x3, bridges/);
+  assert.doesNotMatch(preview,/may download/);
+  f.say('confirm autopilot');
+  for(let i=0;i<3;i++){await f.tick();f.advance();}
+  assert.deepEqual(f.actions,['plan x3 plan only for booking','plan retro test saves offline','approve T2','plan bridges improve forms']);
+  assert.match(f.say('What’s blocked?'),/review plan/);
+  assert.doesNotMatch(f.say('What’s blocked?'),/booking|saves|forms/);
+  assert.equal(f.p.decisions('other'),'');
+  for(const msg of ['x3: fix; x3: review','x3: improve; hub: password=exampleexample','x3: fix; broken']){
+    f.say('start autopilot for '+msg);
+    assert.match(f.say('confirm autopilot'),/No current/);
+  }
+});
+test('network planning recovery waits, persists and never retries twice or bypasses pauses', async()=>{
+  const f=fixture();f.enable('hub');
+  const fail=async(cmd,c)=>c.defer('temporary Git outage');
+  await f.tick({handle:fail});
+  assert.match(f.say('what needs my attention'),/retry when idle/);
+  f.advance();await f.tick();assert.equal(f.actions.length,0);
+  f.advance();
+  const cloned=JSON.parse(JSON.stringify(f.state));
+  const restored=pilot.create({state:cloned,projects:tasks._test.PROJECTS,save:()=>{},now:()=>1900000});
+  await restored.tick({channel:'hq',owners:['1'],idle:()=>true,notify:()=>{},handle:fail});
+  assert.match(restored.summary(),/review setup/);
+  assert.equal(cloned.autopilot.jobs.hub.count,2);
+  f.say('pause autopilot hub');await f.tick();
+  assert.equal(f.actions.length,0);
+  for(const msg of ['permission denied','could not resolve hostname: authentication denied','local changes','invalid branch']){
+    assert.equal(pilot.temporaryFetch(Error(msg)),false);
+  }
+  assert.equal(pilot.temporaryFetch(Error('Could not resolve host: github.com')),true);
+});
+test('a limit retries read-only planning only after capacity returns',async()=>{
+  const f=fixture();f.enable('x3');
+  await f.tick({handle:async(cmd,c)=>{
+    const t=f.state.tasks.T88={id:'T88',status:'failed',approved:true};
+    c.register(t);
+    assert.equal(c.defer('agent limit'),false);
+    delete t.approved;
+    assert.equal(c.defer('agent limit'),true);
+  }});
+  f.advance(1900000);
+  await f.tick({agentsReady:()=>false});assert.equal(f.actions.length,0);
+  await f.tick();assert.match(f.actions[0],/^plan x3/);
+});

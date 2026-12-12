@@ -229,7 +229,8 @@ function git(cwd, args) {
 // Fast-forward only: if the copy has local changes or has drifted, stop and say so instead of guessing.
 function refresh(src, background=false) {
   if (background && git(src,['status','--porcelain'])) throw Error('Local changes need review.');
-  git(src, ['fetch', '--quiet', 'origin']);
+  try { git(src, ['fetch', '--quiet', 'origin']); }
+  catch(error) { if(background && pilot.temporaryFetch(error))error.temporaryFetch=true; throw error; }
   const head = git(src, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if(src===path.join(PROJECTS_DIR,PROJECTS.x3)) {
     if(head!=='main' || git(src,['status','--porcelain'])) throw Error('X3 needs a clean main checkout.');
@@ -1220,7 +1221,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         latest=refresh(proj.dir,!!ctx.pilot);
         if(proj.repo===PROJECTS.x3) proj.dir=x3PlanningCopy(proj.dir,latest);
       } catch (e) {
-        if (ctx.pilot) ctx.pilot.paused='check Git access, branch and local changes';
+        if (ctx.pilot && !(e.temporaryFetch && ctx.defer?.('temporary Git outage'))) ctx.pilot.paused='check Git access, branch and local changes';
         state.next--; save();
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
       }
@@ -1343,6 +1344,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (t.status === 'superseded') return; // stopped because the owner corrected the project
       if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
+      if(ctx.pilot && !machine && LIMIT_RE.test(e.message))ctx.defer?.('agent limit');
       return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
     });
