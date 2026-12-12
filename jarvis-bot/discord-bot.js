@@ -34,6 +34,7 @@ const cfg = {
 };
 
 knowledge.configure(cfg);
+tasks.autopilot.configureBudget(cfg.AUTOPILOT_DAILY_CALLS);
 try { require('./training').configure(cfg); } catch {} // separate Bridges / X3 learning spaces (BRIDGES_LEARNING, X3_LEARNING)
 const token = cfg.DISCORD_BOT_TOKEN || '';
 const owners = (cfg.OWNER_DISCORD_ID || '').split(',').map(s => s.trim()).filter(Boolean);

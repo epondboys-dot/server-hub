@@ -118,6 +118,57 @@ test('a saved active cycle requires review on restart',async()=>{
   assert.match(restored.summary(),/interrupted/);
 });
 
+test('paid attempts count before launch, survive restart and spare manual work',async()=>{
+  const f=fixture();
+  f.p.configureBudget('2');
+  f.enable('x3');
+  let persisted;
+  await f.tick({handle:async(cmd,ctx)=>{
+    const task=f.state.tasks.T1={id:'T1',status:'planning'};
+    ctx.register(task);
+    f.p.reserve('unrelated');
+    f.p.reserve('T1');
+    f.p.reserve('T1');
+    assert.throws(()=>f.p.reserve('T1'),/budget exhausted/);
+    persisted=structuredClone(f.state);
+    throw Error('external agent failed');
+  }});
+  assert.equal(persisted.autopilot.calls.length,2);
+  const restored=pilot.create({state:persisted,projects:tasks._test.PROJECTS,now:()=>1001});
+  restored.configureBudget('2');
+  assert.equal(restored.available(),false);
+  assert.match(restored.summary(),/next slot/);
+  restored.reserve('T1');
+  assert.equal(persisted.autopilot.calls.length,2);
+  f.advance(86400000);
+  assert.equal(f.p.available(),true);
+});
+
+test('budget exhaustion saves an eligible plan for the next paid slot',async()=>{
+  const f=fixture();
+  f.enable('hub');
+  for(const setting of ['0','-1','invalid','100']) {
+    f.p.configureBudget(setting);
+    await f.tick();
+    assert.equal(f.actions.length,0);
+  }
+  f.p.configureBudget('1');
+  await f.tick({handle:async(cmd,ctx)=>{
+    const t=f.state.tasks.T1={id:'T1',status:'planned',kind:'plan',profile:'owner',channel:'hq',
+      training:'off',repo:ctx.pilot.repo,request:ctx.pilot.goal,plan:ready};
+    ctx.register(t);
+    t.workflow=require('../project-flow').propose(t);
+    f.p.reserve(t.id);
+  }});
+  assert.match(f.p.summary(),/plan saved/);
+  await f.tick();
+  assert.equal(f.actions.length,0);
+  f.advance(86400000);
+  await f.tick();
+  assert.deepEqual(f.actions,['approve T1']);
+  assert.equal(f.state.autopilot.jobs.hub.count,1);
+});
+
 test('a completed plan deferred for foreground work survives restart without a second planning call',async()=>{
   const f=fixture();
   f.enable('x3');
@@ -264,6 +315,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   const second=tasks._test.state().tasks.T2;
   assert.equal(prep.mock.callCount(),2);
+  assert.match(p.budget(),/9\/12 paid attempts/);
   assert.equal(second.status,'done',second.error);
   assert.equal(writes,2);
   assert.equal(reviews,2);

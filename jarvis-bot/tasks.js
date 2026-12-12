@@ -608,7 +608,10 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', local: "Jarvis's local ag
 const cancelled = id => !!(state.tasks[id] && state.tasks[id].cancelRequested);
 const CANCELLED = id => Object.assign(new Error(`${id} was cancelled by the owner.`), { cancelled: true });
 async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remote) {
-  if (testHooks.runAuto) return testHooks.runAuto({cwd,prompt,write,id,remote,order});
+  if (testHooks.runAuto) {
+    autopilot.reserve(id);
+    return testHooks.runAuto({cwd,prompt,write,id,remote,order});
+  }
   let lastError;
   for (const agent of order) {
     try {
@@ -618,20 +621,25 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
       let m = modelFor(agent, tier, cfg), started = Date.now(), r;
       const named = t && t.modelAsk && (t.agent === agent || !t.agent) ? modelSlug(agent, t.modelAsk) : null;
       if (named) m = { ...m, model: named };
-      try { r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier, named) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m); }
+      async function invoke(model) {
+        autopilot.reserve(id);
+        return remote ? runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier, model) :
+          runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+      }
+      try { r = await invoke(named); }
       catch (e) {
         if (cancelled(id)) throw CANCELLED(id);
         if (named && !LIMIT_RE.test(e.message)) {
           // The model the owner named wasn't accepted (or an old worker refused the extra word): once more on the default.
           if (note) await note(`${NAMES[agent]} didn't accept the model "${named}" (${plainError(e).slice(0, 120)}); running it on its default model instead.`);
           m = modelFor(agent, tier, cfg); started = Date.now(); if (t) { t.modelRejected = named; save(); }
-          r = remote ? await runRemote(remote, agent, cfg, prompt, write, timeoutMs, id, tier) : await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+          r = await invoke();
         } else {
         // A model the plan doesn't include (or a typo in the settings): run once more on the agent's default model.
         if (!/model|not available|not found|invalid|access|permission to use/i.test(e.message) || LIMIT_RE.test(e.message) || remote) throw e;
         if (note) await note(`${NAMES[agent]} couldn't use ${modelLabel(agent, m)} (${e.message.slice(0, 120)}); using its default model.`);
         m = {}; started = Date.now();
-        r = await runAgent(agent, cfg, cwd, prompt, write, timeoutMs, id, m);
+        r = await invoke();
         }
       }
       const out = r.text;
@@ -1086,6 +1094,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const fmtTok = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
     const sum = list => { const tok = list.reduce((a, e) => a + (e.tokens ? e.tokens.in + e.tokens.out : 0), 0); const min = list.reduce((a, e) => a + (e.ms || 0), 0) / 60000; return `${list.length} run${list.length === 1 ? '' : 's'} · ${Math.round(min)} min · ${fmtTok(tok)} tokens`; };
     const lines = ['**Agent usage**'];
+    lines.push(autopilot.budget());
     for (const [label, since] of spans) lines.push(`- ${label}: ${sum(all.filter(e => Date.parse(e.at) >= since))}`);
     const week = all.filter(e => Date.parse(e.at) >= now - 7 * 864e5);
     const by = (key) => { const g = {}; for (const e of week) { const k = key(e); (g[k] = g[k] || []).push(e); } return Object.entries(g).sort((a, b) => b[1].length - a[1].length); };
@@ -1497,7 +1506,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         t.reviewRequired=true;
         const head=git(wt,['rev-parse','HEAD']);
         t.review=await pilot.review(t,{
-          available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),
+          available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && autopilot.available() && restingUntil(agent)<=Date.now(),
           diff:()=>git(wt,['diff','--no-ext-diff',t.base+'..HEAD']),
           run:async(agent,question)=>(await runAuto([agent],cfg,wt,question,false,5*60000,t.id,reply)).out
         });
@@ -1510,7 +1519,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         await reviewChange();
         const repaired=await pilot.repair(t,{
           reviewRepair:ctx.pilot.reviewRepair,
-          allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length &&
+          allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && autopilot.available() &&
             restingUntil(t.doneBy)<=Date.now() && t.files.length>0,
           save,verify:verifyChange,
           fix:async evidence=>{

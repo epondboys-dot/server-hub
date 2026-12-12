@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 11, 2026 · Owner-delegated project work
 
+The idle scheduler limits both project starts and paid attempts. The default rolling allowance is twelve paid calls per day across standing goals, including retries and independent reviews.
+
 New editable goals use optional local file selection from the checked-out revision and fixed diagnostics for failed checks. Weekly reports measure shortlist overlap with eventual changes. The paid planner still verifies the repository and scope.
 
 Owner HQ compares first-pass and repaired builds over consecutive seven-day windows. The morning briefing flags recurring check failures and aging work. Planners receive scoped check history using fixed check names and task IDs.

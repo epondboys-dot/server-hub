@@ -53,6 +53,33 @@ const eligible=(job,t)=>canEdit(job.name,job.goal) && t?.repo===job.repo && t.ch
 function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
   const pending=new Map();
   let active=null;
+  let limit=12;
+  function configureBudget(value) {
+    const raw=String(value ?? '12').trim();
+    limit=/^(?:0|[1-9]\d?)$/.test(raw)?Number(raw):0;
+  }
+  function attempts() {
+    return (state.autopilot?.calls || []).filter(time=>time>now()-DAY);
+  }
+  function budget() {
+    const calls=attempts();
+    const used=calls.length;
+    let text='Autopilot · '+used+'/'+limit+' paid attempts in 24h';
+    if(!limit) text+=' · automatic calls disabled';
+    else if(used>=limit) {
+      const resume=calls[used-limit]+DAY;
+      text+=' · next slot <t:'+Math.ceil(resume/1000)+':R>';
+    }
+    return text;
+  }
+  const available=()=>attempts().length<limit;
+  function reserve(id) {
+    if(!active || active.task!==id) return;
+    if(!live(active) || state.tasks[id]?.cancelRequested) throw Object.assign(Error('Stopped'),{cancelled:true});
+    if(!available()) throw Error('Autopilot paid attempt budget exhausted');
+    state.autopilot.calls=[...attempts(),now()];
+    save(); // Reserve before launch so failed attempts and restarts count.
+  }
   const jobs=()=>Object.values(state.autopilot?.jobs || {});
   const live=j=>!j.paused && j.until>now() && state.autopilot?.jobs[j.name]===j;
   const blocked=t=>!t.merged && !t.dismissed && (['planning','planned','working','interrupted'].includes(t.status) ||
@@ -100,13 +127,15 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     return other?'waiting for '+other.id:'ready';
   }
   function summary() {
-    return jobs().map(j=>{
+    const lines=jobs().map(j=>{
       const t=state.tasks[j.task];
       const progress=[j.name,status(j),j.count+'/3',j.task,t?.review && 'review '+t.review.result];
       if(t?.repair?.finished && t.checkResults?.every(r=>r.status==='passed')) progress.push('retest passed');
       if(t?.merged && status(j)==='ready') progress.push('next step queued');
       return progress.filter(Boolean).join(' · ');
-    }).join('\n');
+    });
+    if(lines.length) lines.push(budget());
+    return lines.join('\n');
   }
   function command(input,{user,channel,owner}) {
     const text=input.trim();
@@ -133,7 +162,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
           t.merged && mask(t.summary).split('\n')[0].slice(0,130)].filter(Boolean).join(' · ')),
         ...(job.next || []).map(step=>'Proposed next · '+step),
         ...outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle}).issues,
-        'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/4 starts in 24 hours'
+        'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/4 starts in 24 hours',budget()
       ].join('\n').slice(0,1900);
     }
     if(/^(?:autopilot(?: status)?|what are you working on automatically)[?!.]*$/i.test(text))
@@ -176,6 +205,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const engines=local.includes('retro')?browsers(goal):[];
     pending.set(key,{list,goal,engines,expires:now()+300000});
     return ['Standing goal — '+goal,
+      budget()+' including retries and reviews.',
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
       local.length && 'When local help is on, Ollama can shortlist tracked source and test filenames for the planner.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
@@ -185,7 +215,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       'Say “confirm autopilot” within five minutes or “pause autopilot” to stop.'].filter(Boolean).join('\n');
   }
   async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true}) {
-    if(active || !state.autopilot || !idle() || !agentsReady()) return;
+    if(active || !state.autopilot || !idle() || !agentsReady() || !available()) return;
     const a=state.autopilot;
     a.starts=a.starts.filter(at=>at>now()-DAY);
     const candidates=jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
@@ -217,7 +247,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       }
       if(t.status==='planned' && j.continuity) j.next=t.suggestions || [];
       if(eligible(j,t)) {
-        if(idle() && agentsReady() && !competingWork(j,t)) await handle('approve '+t.id,ctx);
+        if(idle() && agentsReady() && available() && !competingWork(j,t)) await handle('approve '+t.id,ctx);
         else if(j.continuity) j.checkpoint=fingerprint(j,t);
       }
     } catch { j.paused='stopped, review required'; }
@@ -228,6 +258,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       const t=state.tasks[j.task];
       const detail=t?.status==='planned'?t.plan:t?.summary;
       await notify(['Autopilot · '+j.name+' · '+(j.task || '')+' · '+status(j),
+        !available() && budget(),
         t && flow.report(t),diagnostics.advice(t?.checkResults),
         t?.repair && (t.repair.review?'Review repair attempted.':'One repair attempted.'),
         t?.prepared?.length && 'Installed '+t.prepared.join(', '),
@@ -236,7 +267,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
         detail && mask(detail).slice(0,900),t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }
   }
-  return {command,tick,summary,waitingForIdle,projectReport,active:()=>active};
+  return {command,tick,summary,waitingForIdle,projectReport,configureBudget,reserve,budget,available,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair}) {

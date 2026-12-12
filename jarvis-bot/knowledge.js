@@ -317,6 +317,7 @@ Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal h
 Proposed next steps need fresh planning. A saved plan waiting for idle time resumes automatically when eligible. Interrupted agent runs require review.
 In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. These are historical observations. Use the recorded suite and age when explaining them.
 For new editable goals with local help on, Ollama can recommend tracked filenames for paid planning. Details show the suggestions. Overlap with files changed is a relevance measure. Setup problems need attention before automatic repair.
+Autopilot status shows the rolling paid attempt allowance. Manual requests are separate. Each retry, fallback and review consumes an attempt. Subscription usage can differ.
 
 ## Who does what (which agent and model each project uses, and what kind of work each handles well)
 ## How the agents work (patterns in how they plan and build: files they touch, how long runs take, what gets merged vs dismissed)
