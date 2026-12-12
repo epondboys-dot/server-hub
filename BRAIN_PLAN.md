@@ -194,3 +194,7 @@ X3 update recovery now attempts to restore the previous clean checkout and Pytho
 HQ can select independent projects or sequence their first milestones. Keep the approval window, expiry and paid budget shared. X3 leads equal priorities without starving other projects, and explicit dependencies take precedence.
 
 Bridges founders and X3 owners share the follow-up vocabulary from HQ. Retrieve the requester's own task and report patch evidence, failures and the next permitted action. Keep project conversations out of training and require review before publication.
+
+## Release monitoring
+
+The daily model watch separates published library tags from proposed Ollama support. Compare observed revisions locally before switching. A listing alone grants no permission to install weights.

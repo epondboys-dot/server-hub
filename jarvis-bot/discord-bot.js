@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
   '- Owner HQ: “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. “How are my projects doing?” shows checks, overdue reviews and weekly results.',
   '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
@@ -589,6 +590,12 @@ async function onText(msg, text) {
       setTimeout(() => process.exit(1), 1500); // launchd restarts on a non-zero exit (KeepAlive SuccessfulExit=false)
       return;
     }
+    if (/^(?:model watch|any new models|what models are coming out|check for new models)[?!.]*$/.test(cmd)) {
+      if (msg.guild && msg.channelId !== channelId) return;
+      const watch=require('./model-watch');
+      try {return send(msg.channel,watch.report(await withTyping(msg.channel,()=>watch.refresh(cfg))));}
+      catch {return send(msg.channel,'Model watch unavailable.');}
+    }
     if (cmd === 'retro checks') {
       if (msg.guild && msg.channelId !== channelId) return;
       return send(msg.channel, require('./retro-checks').status(os.homedir()));
@@ -881,6 +888,11 @@ setInterval(async () => {
     const practice = require('./model-bakeoff').practiceSummary();
     if (practice) parts.push(practice);
     parts.push(require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()));
+    if(cfg.MODEL_WATCH!=='off') {
+      const watch=require('./model-watch');
+      try { parts.push(watch.report(await watch.refresh(cfg),true)); }
+      catch { parts.push('Model watch unavailable.'); }
+    }
     const n = needsYou();
     if (n) parts.push('**Needs you**\n' + n);
     // Once a day: logs that only grow keep the last 60 days.
