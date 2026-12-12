@@ -337,11 +337,17 @@ function repoSlug(repo, cfg) {
 async function gh(cfg, method, url, body) {
   const token = githubToken(cfg);
   if (!token) throw new Error('no GitHub token found on Jarvis');
-  const res = await fetch(`https://api.github.com/repos/${url}`, { method, body: body ? JSON.stringify(body) : undefined,
+  const res = await fetch(`https://api.github.com/repos/${url}`, { method, signal:AbortSignal.timeout(30000), body: body ? JSON.stringify(body) : undefined,
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'jarvis-hub', 'X-GitHub-Api-Version': '2022-11-28' } });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`GitHub ${res.status}: ${j.message || res.statusText}`);
   return j;
+}
+function hubBatch(cfg) {
+  return require('./hub-batch').create({
+    slug:(cfg.GITHUB_OWNER || 'epondboys-dot')+'/server-hub',
+    request:(method,url,body)=>gh(cfg,method,url,body)
+  });
 }
 // Technical errors in plain words (owner sweep, Nov 29: raw "GitHub 404" / "spawn ENOENT" told him nothing).
 function plainError(e, where = '') {
@@ -1704,7 +1710,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const repo = prm[3] ? PROJECTS[prm[3].toLowerCase()] : 'server-hub';
     if (!repo) return reply(`I don't know the project "${prm[3]}". Try: ${PROJECT_LIST}.`);
     if (repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app).');
-    const slug = repoSlug(repo, cfg), key = `${slug}#${num}`;
+    const slug = repoSlug(repo, cfg), key = `${ctx.channel || ''}/${ctx.userId || author}/${slug}#${num}`;
     try {
       const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
       if (pr.merged) return reply(`PR #${num} on ${slug} is already merged.`);
@@ -1727,7 +1733,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const p = pendingMerge.get(key);
       if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` first so you can see what it changes.`);
       pendingMerge.delete(key);
-      if (sha !== p.sha) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
+      if (sha !== p.sha || !!pr.draft!==p.draft) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
       let m, how;
       try {
         if (pr.draft) throw Object.assign(new Error('draft'), { draft: true });
@@ -2514,5 +2520,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

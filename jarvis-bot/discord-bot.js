@@ -35,6 +35,7 @@ const cfg = {
 
 knowledge.configure(cfg);
 tasks.autopilot.configureBudget(cfg.AUTOPILOT_DAILY_CALLS);
+const hubBatch=tasks.hubBatch(cfg);
 try { require('./training').configure(cfg); } catch {} // separate Bridges / X3 learning spaces (BRIDGES_LEARNING, X3_LEARNING)
 const token = cfg.DISCORD_BOT_TOKEN || '';
 const owners = (cfg.OWNER_DISCORD_ID || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -193,14 +194,17 @@ function updateWhenIdle(modes, target, why) {
   tasks.stopBakeoff();
   const label = tasks.busyLabel();
   if (label && target) send(target, `${why} I'll start it when ${label} finishes, so nothing gets cut off.`).catch(() => {});
+  let accepted=true;
   tasks.whenIdle(() => {
     try { requestUpdate(modes); } catch (e) {
       console.error('queue update:', e.message);
+      accepted=false;
       if (target) send(target, 'Jarvis could not queue the update. Please try again.').catch(() => {});
       return;
     }
     if (target) send(target, `Queued the ${modes.join(' + ')} update. I'll post the updater's result in my home channel.`).catch(() => {});
   });
+  return accepted;
 }
 // Post the updater's result once (works across the restart an update causes).
 const postResult = resultPoller(RESULT_FILE, `${UPD_DIR}/announced`, async (ok, body) => {
@@ -261,6 +265,7 @@ const HELP = [
   '- **Per project:** `use sixes codex model astra 6 medium effort` (or "for sixes use codex astra 6 on medium"); `use retro plans codex low effort` + `use retro builds claude high effort` to split; `use sixes default` clears. `models` shows all. Words in a request still win.',
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
   '- `merge pr <n> [project]` does the same for a pull request someone else opened, like Codex (hub by default); `confirm merge pr <n>`.',
+  '- Owner HQ: “merge 76” previews one Jarvis PR. “Merge 76 through 83 and update” previews the whole range with one confirmation.',
   '- `prs` lists open pull requests; `pr <n>` (or `show pr <n>`) shows one without merging. `clear tasks` empties the `tasks` list (nothing deleted; `tasks all` shows past ones).',
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
@@ -421,6 +426,15 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    const action=require('./hub-batch').parse(text);
+    if(action) {
+      if(action.single) return onText(msg,(action.confirm?'confirm ':'')+'merge pr '+action.first);
+      const response=await withTyping(msg.channel,()=>hubBatch.run(action,{
+        owner:true,user:msg.author.id,channel:msg.channelId,
+        update:()=>updateWhenIdle(['hub'],msg.channel,'Agent work is running.')
+      }));
+      return send(msg.channel,response);
+    }
     const response=tasks.autopilot.command(text,{user:msg.author.id,channel:msg.channelId,owner:true});
     if (response!==null) return send(msg.channel,response);
   }
@@ -701,7 +715,7 @@ async function onText(msg, text) {
       if (modes.includes('hub')) {
         const p = await pendingHub();
         if (p.error) return send(msg.channel, `Can't check for updates: ${p.error}.`);
-        if (!p.list.length && modes.length === 1) return send(msg.channel, `Already up to date (${installedVersion().slice(0, 7)}).`);
+        if (!p.list.length && modes.length === 1) await send(msg.channel, `Hub code is current (${installedVersion().slice(0, 7)}). Checking X3 through the updater.`);
         if (p.list.length) await send(msg.channel, `**New since ${installedVersion().slice(0, 7)}:**\n${p.list.slice(0, 10).map(l => '- ' + l).join('\n')}`);
       }
       updateWhenIdle(modes, msg.channel, 'Agent work is running.');
