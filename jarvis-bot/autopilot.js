@@ -305,7 +305,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       for(const name of p.list) {
         const repo=projects[name];
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
-          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,engines:name==='retro'?p.engines:[],
+          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,engines:name==='retro'?p.engines:[],
           key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key};
       }
@@ -336,6 +336,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       budget()+' including retries and reviews.',
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
       local.length && 'One local test retry per cycle for a busy resource or port, with no extra download.',
+      local.length && 'Missing local setup gets two idle rechecks after 30 minutes and then two hours. Planning resumes if fixed.',
       assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',
@@ -368,6 +369,19 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       const allowed=()=>live(j) && active===j;
       const ctx={ownerProfile:true,userId:j.user,channel,training:'off',pilot:j,allowed,editable:canEdit(j.name,j.goal),
         register(t){j.task=t.id; t.autopilot=j.key;},
+        waitForSetup(label){
+          const attempts=j.setupRetries || 0;
+          const delay=[30,120][attempts]*60000;
+          if(!j.setupRecovery || !canEdit(j.name,j.goal) || !allowed() || j.task || saved || j.retryAt ||
+            !delay || now()+delay>=j.until || !/^[a-zA-Z0-9 ._-]{1,48}$/.test(label)) return false;
+          // No task or paid call was started. Keep the rolling start charged.
+          j.count--;
+          j.setupRetries=attempts+1;
+          j.reason='setup required · '+label+' · recheck '+j.setupRetries+'/2';
+          j.retryAt=now()+delay;
+          save();
+          return true;
+        },
         defer(reason){
           if(!j.recovery || !allowed() || j.retried || j.count>=3 || now()+1800000>=j.until ||
             !['temporary Git outage','agent limit'].includes(reason))return false;

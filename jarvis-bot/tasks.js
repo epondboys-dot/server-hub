@@ -1228,15 +1228,20 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     if(ctx.pilot && ctx.editable) {
       const required={
-        x3:[X3_PY,path.join(proj.dir,'tests')],
-        hub:[process.execPath,path.join(proj.dir,'jarvis-bot')],
-        retro:[path.join(HOME,'bin','retro-test'),path.join(proj.dir,'node_modules/vite/bin/vite.js'),
-          path.join(proj.dir,'node_modules/@playwright/test/cli.js')]
+        x3:[[X3_PY,'X3 Python','run'],[path.join(proj.dir,'tests'),'X3 tests','directory']],
+        hub:[[process.execPath,'Node runtime','run'],[path.join(proj.dir,'jarvis-bot'),'Hub test directory','directory']],
+        retro:[[path.join(HOME,'bin','retro-test'),'Retro test helper','run'],
+          [path.join(proj.dir,'node_modules/vite/bin/vite.js'),'Vite'],
+          [path.join(proj.dir,'node_modules/@playwright/test/cli.js'),'Playwright']]
       };
-      for(const [index,file] of required[ctx.pilot.name].entries()) {
-        try { fs.accessSync(file,index===0?fs.constants.X_OK:fs.constants.R_OK); }
-        catch {
-          ctx.pilot.paused='setup required · missing or inaccessible '+path.basename(file);
+      for(const [file,label,type] of required[ctx.pilot.name]) {
+        try {
+          const stat=fs.statSync(file);
+          if(type==='directory'?!stat.isDirectory():!stat.isFile())throw Error('Unexpected file type');
+          fs.accessSync(file,type==='run'?fs.constants.X_OK:fs.constants.R_OK);
+        } catch(error) {
+          if(error.code!=='ENOENT' || !ctx.waitForSetup?.(label))
+            ctx.pilot.paused='setup required · missing or inaccessible '+label;
           state.next--; save(); return;
         }
       }
