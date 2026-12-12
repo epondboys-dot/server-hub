@@ -25,7 +25,10 @@ else as_jarvis "git clone --quiet https://github.com/epondboys-dot/x3-discord-ad
 
 say "2. Python environment and tests"
 as_jarvis "cd '$REPO' && { [ -x .venv/bin/python ] || '$PY' -m venv .venv; } && .venv/bin/python -m pip install --quiet --upgrade pip && .venv/bin/python -m pip install --quiet -r requirements.txt"
-as_jarvis "cd '$REPO' && .venv/bin/python -m unittest discover -s tests -q 2>&1 | tail -3"
+as_jarvis "cd '$REPO' && .venv/bin/python -B -m unittest discover -s tests -q" 2>&1 |
+  awk '/^Ran [0-9]+ tests? in / {n=$2} /^OK .*skipped=/ {split($0,a,"skipped="); s=a[2]+0}
+    END {if (n<=s) exit 1; print n " tests, " s+0 " skipped"}' ||
+  die "X3 tests failed or no tests passed. Setup stopped before service installation."
 
 say "3. Settings file"
 mkdir -p "$DATA"; chown jarvis:staff "$DATA"; chmod 700 "$DATA"

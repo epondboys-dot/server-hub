@@ -755,7 +755,7 @@ async function verifyProject(t,cfg,wt,machine) {
       try {
         const hub=key==='hub';
         return await runProc(hub ? process.execPath : X3_PY,{},hub ? path.join(wt,'jarvis-bot') : wt,
-          hub ? ['--test'] : ['-m','unittest','discover','-s','tests'],600000,t.id,'Project tests','',true,true,temp);
+          hub ? ['--test'] : ['-B','-m','unittest','discover','-s','tests'],600000,t.id,'Project tests','',true,true,temp);
       } finally { fs.rmSync(temp,{recursive:true,force:true}); }
     }
     if (key==='sixes' || key==='crease') {

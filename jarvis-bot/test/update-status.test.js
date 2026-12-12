@@ -7,6 +7,45 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { resultPoller, updateStatus } = require('../discord-work');
 
+test('X3 restarts only after sync, packages, nonempty passing tests and revision check',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'x3-update-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const script=path.resolve(__dirname,'../../jarvis-update/hub-update.sh').replaceAll('\\','/');
+  const bash=process.platform==='win32'?path.join(process.env.ProgramFiles,'Git/bin/bash.exe'):'/bin/bash';
+  const run=spawnSync(bash,['-c',`
+    set -uo pipefail
+    source "$1"
+    JH=. OUTD=.
+    mkdir -p projects/x3-discord-admin-ai
+    touch projects/x3-discord-admin-ai/requirements.txt
+    bad() { echo "$*"; }
+    note() { echo "$*"; }
+    g() { echo 0123456789012345678901234567890123456789; }
+    launchctl() { touch restarted; }
+    as_j() {
+      case "$1" in
+        *fetch*) [ "$mode" != sync ] ;;
+        *pip*) [ "$mode" != packages ] ;;
+        *unittest*)
+          echo private
+          if [ "$mode" = empty ]; then echo "Ran 0 tests in 0s"; return; fi
+          echo "Ran 2 tests in 1s"
+          if [ "$mode" = skipped ]; then echo "OK (skipped=2)"; return; fi
+          [ "$mode" != failed ] ;;
+        *diff*) [ "$mode" != changed ] ;;
+        *) return 1 ;;
+      esac
+    }
+    for mode in sync packages failed empty skipped changed; do
+      if update_x3 || [ -e restarted ] || [ -e x3-version ]; then exit 2; fi
+    done
+    mode=ok
+    update_x3 && test -f restarted && test -s x3-version
+  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:15000});
+  assert.equal(run.status,0,run.stderr+run.stdout);
+  assert.doesNotMatch(run.stdout,/private/);
+});
+
 test('Discord can read active, interrupted and completed shell updater results', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-step-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
