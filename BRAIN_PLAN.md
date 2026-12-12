@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 12, 2026 · Continuing a goal
 
+New editable goals allow one local retry for a busy port or resource. Weekly reports separate these from first passes. Unclassified failures need inspection before paid repair.
+
 Owner HQ roadmaps show recorded merges and proposed next steps. The owner can renew eligible goals together for seven days with a fresh confirmation. The planner receives up to six recent merged milestones for the same goal to limit context growth. Renewal preserves the original project permissions and rolling budgets.
 
 ## December 11, 2026 · Owner-delegated project work

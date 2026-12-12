@@ -43,6 +43,11 @@ test('lower pass counts flag a coverage change against the latest verified merge
   assert.doesNotMatch(analyze(rows,scope).issues.join(' '),/coverage/);
 });
 
+test('retries never inflate first pass results',()=>{
+  const row=build(1,0,{checkResults:[{key:'x3',status:'passed',retry:'resource busy'}]});
+  assert.match(analyze([row],scope).lines.join(' '),/0\/1 passed first try · 1\/1 passed after local retry alone/);
+});
+
 test('weekly results separate first passes, verified recoveries and manual retries',()=>{
   const rows=[
     build(1,8,{merged:true}),build(2,7,{repair:{finished:1}}),build(3,1,{merged:true}),

@@ -334,3 +334,5 @@ Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollam
 ## Test evidence
 
 Unit and browser runs require a passing count even when approved manually. The project report flags fewer passes or more skips than the previous verified merged task with a recorded count for the same suite. This calls for checking coverage, since a change in count alone cannot prove a regression. Referenced owner task excerpts stay within the project and conversation.
+
+New editable autopilot approvals include a single three-second retry for a busy port or resource during local tests. It repeats only the affected test command and never installs anything during the retry. Weekly results separate these recoveries from first passes. An unexplained failure needs inspection before a paid code repair. Approved browser installations must pass a second executable check.

@@ -13,7 +13,9 @@ function verified(t) {
 function rates(rows) {
   const attempts=rows.filter(t=>t.autopilot && t.approvedBy==='Autopilot' && t.workflow?.checks?.length);
   if(!attempts.length) return '';
-  const first=attempts.filter(t=>!t.repair && verified(t)).length;
+  const retried=t=>t.checkResults?.some(r=>r.retry) || t.repair?.before?.some(r=>r.retry);
+  const retries=attempts.filter(retried);
+  const first=attempts.filter(t=>!t.repair && !retried(t) && verified(t)).length;
   const repairs=attempts.filter(t=>t.repair);
   const recovered=repairs.filter(t=>t.repair.finished && verified(t) &&
     (!t.repair.review || t.review?.head && t.review.head!==t.repair.review.head)).length;
@@ -21,6 +23,7 @@ function rates(rows) {
   const suggested=attempts.filter(t=>t.suggestedFiles?.length && t.files?.length);
   const matched=suggested.filter(t=>t.suggestedFiles.some(file=>t.files.includes(file))).length;
   return [first+'/'+attempts.length+' passed first try',
+    retries.length && retries.filter(t=>!t.repair && verified(t)).length+'/'+retries.length+' passed after local retry alone',
     repairs.length && recovered+'/'+repairs.length+' passed after repair',
     suggested.length && matched+'/'+suggested.length+' local shortlists included a changed file',
     merged+' verified and merged'].filter(Boolean).join(' · ');

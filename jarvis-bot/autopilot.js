@@ -305,7 +305,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       for(const name of p.list) {
         const repo=projects[name];
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
-          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,engines:name==='retro'?p.engines:[],
+          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,engines:name==='retro'?p.engines:[],
           key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key};
       }
@@ -335,6 +335,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       'One delayed planning retry for a temporary Git outage or agent limit, within existing caps.',
       budget()+' including retries and reviews.',
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
+      local.length && 'One local test retry per cycle for a busy resource or port, with no extra download.',
       assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',

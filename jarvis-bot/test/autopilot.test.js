@@ -446,13 +446,15 @@ test('review fails closed on unavailable agents, sensitive diffs and ambiguous r
 test('WebKit setup runs only on a missing binary and cancellation stops installation',async()=>{
   const flow=require('../project-flow');
   const calls=[];
-  const execute=async(bin,source,args)=>{calls.push(args);return 'missing';};
+  const execute=async(bin,source,args)=>{calls.push(args);return calls.length===3?'present':'missing';};
   const dirs={node:'node',source:'shared',stopped:()=>false};
   assert.equal(await flow.prepareBrowser('webkit',execute,dirs),true);
   assert.deepEqual(calls[1],['node_modules/@playwright/test/cli.js','install','webkit']);
-  await assert.rejects(flow.prepareBrowser('webkit',execute,{...dirs,stopped:()=>calls.length===3}),/Cancelled/);
+  assert.deepEqual(calls[2],calls[0]);
+  await assert.rejects(flow.prepareBrowser('webkit',execute,{...dirs,stopped:()=>calls.length===4}),/Cancelled/);
   await assert.rejects(flow.prepareBrowser('chrome',execute,dirs),/Unknown/);
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
+  await assert.rejects(flow.prepareBrowser('webkit',async()=>'missing',dirs),/missing after setup/);
 });
 test('one preview covers selected projects and never expands plan-only permissions',async()=>{
   const f=fixture();

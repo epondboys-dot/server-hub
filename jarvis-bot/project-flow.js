@@ -47,7 +47,7 @@ function preview(flow) {
 function report(task) {
   if (!task.checkResults?.length) return '';
   return 'Jarvis checks: '+task.checkResults.map(r=>labels[r.key]+' '+r.status+
-    (r.reason?' ('+r.reason+')':'')).join(' · ')+'.';
+    (r.reason?' ('+r.reason+')':'')+(r.retry?' · retried after '+r.retry:'')).join(' · ')+'.';
 }
 
 function testEvidence(key,raw) {
@@ -66,20 +66,39 @@ function testEvidence(key,raw) {
   return {status:'passed',passed:key==='x3'?ran-skipped:passed,skipped};
 }
 
-async function verify(task, execute, save) {
+async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()=>new Promise(resolve=>setTimeout(resolve,3000))}={}) {
   if (!task.workflow) return;
   const expected=propose(task);
   if (!expected || JSON.stringify(expected)!==JSON.stringify(task.workflow)) throw Error('Check scope changed. Review a new plan.');
+  const guard=()=>{
+    if(task.cancelRequested || !allowed()) throw Object.assign(Error('Cancelled'),{cancelled:true});
+  };
   task.checkResults=[];
   for (const key of expected.checks) {
-    if (task.cancelRequested) throw Error('Cancelled');
+    guard();
     const result={key,status:'running',started:Date.now()};
     task.checkResults.push(result);
     save();
     try {
-      const info=await execute(key,expected.installFirefox);
+      let info;
+      try {
+        info=await execute(key,expected.installFirefox);
+      } catch(error) {
+        const reason=diagnostics.classify(error);
+        if(!retry || !task.autopilot || task.repair || task.checkResults.some(r=>r.retry) ||
+          error.cancelled || !['hub','x3','unit','browser','firefox'].includes(key) ||
+          !['port in use','resource busy'].includes(reason))throw error;
+        guard();
+        await wait();
+        guard();
+        if(JSON.stringify(propose(task))!==JSON.stringify(expected) ||
+          JSON.stringify(task.workflow)!==JSON.stringify(expected))throw Object.assign(Error('Scope changed'),{cancelled:true});
+        result.retry=reason;
+        save();
+        info=await execute(key,false);
+      }
+      guard();
       result.status='passed';
-      if (task.cancelRequested) throw Error('Cancelled');
       const output=typeof info==='string' ? info : info?.output || '';
       const evidence=testEvidence(key,output);
       if(evidence)Object.assign(result,evidence);
@@ -179,6 +198,9 @@ async function prepareBrowser(engine,execute,{source,node,stopped}) {
   if (status==='present') return false;
   if (status!=='missing') throw Error('Browser probe failed');
   await execute(node,source,['node_modules/@playwright/test/cli.js','install',engine],10);
+  if(stopped()) throw Error('Cancelled');
+  if(await execute(node,source,['-e',probe],1)!=='present')throw Error('Browser executable missing after setup');
+  if(stopped()) throw Error('Cancelled');
   return true;
 }
 
