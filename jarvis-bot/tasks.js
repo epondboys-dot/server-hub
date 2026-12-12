@@ -17,6 +17,7 @@ const { randomBytes } = require('node:crypto');
 const localAgent = require('./local-agent');
 const researchCheck = require('./research-check');
 const flow = require('./project-flow');
+const pilot = require('./autopilot');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 let training = null; try { training = require('./training'); } catch {}
 
@@ -157,6 +158,24 @@ async function exclusive(label, reply, fn) {
     if (next) exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${plainError(e)}`));
   }
 }
+let backgroundHoldUntil=0;
+function stopCycle(job) {
+  const t=state.tasks[job.task];
+  if (!t || t.autopilot!==job.key || !['planning','working'].includes(t.status)) return;
+  t.cancelRequested=new Date().toISOString();
+  if (running?.id===t.id) running.child.kill('SIGTERM');
+}
+const autopilot=pilot.create({state,projects:PROJECTS,save,stop:stopCycle,isStale:task=>isStale(task)});
+function holdBackground() {
+  backgroundHoldUntil=Date.now()+30*60000;
+  const job=autopilot.active();
+  if(job) { job.paused='interrupted for update'; stopCycle(job); save(); }
+}
+const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
+function backgroundWork(cfg,channel,owners,notify) {
+  return autopilot.tick({channel,owners,notify,idle:pilotIdle,
+    handle:(cmd,ctx)=>handleCommand(cmd,'Autopilot',cfg,async()=>{},ctx)});
+}
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
 const restartRequests = new Map(); // owner + channel, kept separate from build/push approvals
 const restartDialogue = require('./restart-dialogue');
@@ -185,10 +204,12 @@ function git(cwd, args) {
 
 // Bring the hub's copy up to date with GitHub before planning or working, so a task never starts from old code.
 // Fast-forward only: if the copy has local changes or has drifted, stop and say so instead of guessing.
-function refresh(src) {
+function refresh(src, background=false) {
+  if (background && git(src,['status','--porcelain'])) throw Error('Local changes need review.');
   git(src, ['fetch', '--quiet', 'origin']);
   const head = git(src, ['rev-parse', '--abbrev-ref', 'HEAD']);
   git(src, ['merge', '--ff-only', '--quiet', `origin/${head}`]);
+  if (background && git(src,['rev-parse','HEAD'])!==git(src,['rev-parse','origin/'+head])) throw Error('Local commits need review.');
   return git(src, ['log', '-1', '--format=%h %s']);
 }
 
@@ -564,10 +585,12 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', local: "Jarvis's local ag
 const cancelled = id => !!(state.tasks[id] && state.tasks[id].cancelRequested);
 const CANCELLED = id => Object.assign(new Error(`${id} was cancelled by the owner.`), { cancelled: true });
 async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remote) {
+  if (testHooks.runAuto) return testHooks.runAuto({cwd,prompt,write,id,remote});
   let lastError;
   for (const agent of order) {
     try {
       const t = state.tasks[id];
+      if (cancelled(id)) throw CANCELLED(id);
       const tier = tierFor(t);
       let m = modelFor(agent, tier, cfg), started = Date.now(), r;
       const named = t && t.modelAsk && (t.agent === agent || !t.agent) ? modelSlug(agent, t.modelAsk) : null;
@@ -818,7 +841,9 @@ async function routeProject(text, cfg) {
 const testHooks = { handle: null };
 function handle(...args) { return (testHooks.handle || handleCommand)(...args); }
 async function handleCommand(text, author, cfg, reply, ctx = {}) {
-  if (await declineRestart(text, author, reply, ctx)) return;
+  if (ctx.pilot) {
+    if (!ctx.allowed() || !pilotIdle()) return;
+  } else if (await declineRestart(text, author, reply, ctx)) return;
   const [verb, ...rest] = text.trim().split(/\s+/);
   let v = verb.toLowerCase();
   if ((v === 'stop' || v === 'abort') && /^T\d+$/i.test(rest[0] || '')) v = 'cancel'; // owner, Dec 3: "stop t53"
@@ -855,6 +880,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const pend = pendingConfirm.get(author);
     if (!pend || pend.action !== 'killswitch' || Date.now() - pend.at > 2 * 60000) return reply('Nothing to confirm. Type `kill switch` first.');
     pendingConfirm.delete(author);
+    autopilot.command('pause autopilot',{owner:true,user:author,channel:ctx.channel || 'shutdown'});
     const done = [];
     require('./model-bakeoff').stop();
     if (running) { try { if (state.tasks[running.id]) state.tasks[running.id].cancelRequested=new Date().toISOString(); running.child.kill('SIGTERM'); done.push(`Stopped ${running.id}.`); } catch {} }
@@ -1098,6 +1124,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     let pi = words.findIndex(w => resolveProject(w.toLowerCase().replace(/[^a-z0-9-]/g, '')));
     if (pi < 0) pi = 0;
     const proj = resolveProject(String(words[pi] || '').toLowerCase().replace(/[^a-z0-9-]/g, ''));
+    if (ctx.pilot && (!proj || proj.repo!==ctx.pilot.repo || v!=='plan')) return;
     if (!proj) {
       const req = words.join(' ').trim();
       if (req) { pendingAsk.set(ctx.channel || 'dm', { kind: v, request: req }); return reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`); }
@@ -1107,7 +1134,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     // `plan retro` on its own means "what's next on retro" (owner, Nov 27).
     const onlyChoice = t => !String(t).replace(/\b(?:using|use|usage|uses|with|via|by|on)\s+(?:codex|claude(?:\s+code)?)\b|\b(?:low|medium|high)[- ]effort\b|\beffort\s+(?:low|medium|high)\b|\b(?:top|mid|light)[- ]tier\b|\bmodel\s+[A-Za-z][\w.-]*(?:\s(?:\d[\w.]*|astra|sol|luna|terra)\b)?|\b(?:codex|claude|best|quick)\b|\bmodel\b|[:,.()]/gi, ' ').trim();
     if (restWords.length && onlyChoice(restWords.join(' '))) restWords.push('—', 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.');
-    const request = restWords.join(' ').trim() || (proj ? 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.' : '');
+    const request = ctx.pilot?.goal || restWords.join(' ').trim() || (proj ? 'What is next? Read the status, plan, handoff and work-order documents and plan the most valuable next step.' : '');
     if (!proj || !request) return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
     const kind = v;
     if (!ctx.live && ctx.liveFor) { try { ctx = { ...ctx, live: await ctx.liveFor(proj.repo) }; } catch {} }
@@ -1124,7 +1151,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const id = `T${n}`;
     let latest = machine ? `latest on the ${machine.name}` : null;
     if (!machine) {
-      try { latest = refresh(proj.dir); } catch (e) {
+      try { latest = refresh(proj.dir,!!ctx.pilot); } catch (e) {
+        if (ctx.pilot) ctx.pilot.paused='check Git access, branch and local changes';
         state.next--; save();
         return reply(`Couldn't update ${proj.repo} from GitHub first, so I didn't plan: ${plainError(e, 'GitHub')}`);
       }
@@ -1134,8 +1162,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (ctx.originalMessage) t.originalMessage=training.mask(ctx.originalMessage);
       if (ctx.multiProject) t.multiProject=true;
     }
+    if (ctx.pilot) ctx.register(t);
     if (origin) origin.tasks.push(id);
-    if (ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
+    if (!ctx.pilot && ctx.channel) { state.focus = state.focus || {}; state.focus[ctx.channel] = proj.repo; }
     save();
     // A named model is used only when it's one of the configured tier models; otherwise say what will actually run.
     const known = false && modelAsk && [...Object.values(CLAUDE_MODELS), ...['TOP', 'MID', 'LIGHT'].flatMap(T => [cfg[`CLAUDE_MODEL_${T}`], cfg[`CODEX_MODEL_${T}`]])].filter(Boolean).some(x => x.toLowerCase() === modelAsk.toLowerCase());
@@ -1163,6 +1192,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       `If what the owner asks for clearly lives in a different project than this one (${[...new Set(Object.values(NAME_OF))].join(', ')}), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else.`,
       'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
+      ctx.pilot ? pilot.planning : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',
       `Request: ${request}`,
     ].filter(Boolean).join('\n');
@@ -1205,7 +1235,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       // The agent says this belongs in another project (T36, Nov 28): re-plan there instead of a dead-end plan.
       const wrong = /^\s*WRONG PROJECT:\s*([\w-]+)\s*[-–:]?\s*(.*)$/im.exec(res.out || '');
       const other = wrong ? resolveProject(wrong[1].toLowerCase()) : null;
-      if (other && other.repo !== proj.repo && !ctx.redirected) {
+      if (other && other.repo !== proj.repo && !ctx.redirected && !ctx.pilot) {
         t.status = 'superseded'; t.finished = new Date().toISOString(); save();
         await reply(`${id}: that lives in **${NAME_OF[other.repo] || other.repo}**, not ${NAME_OF[proj.repo] || proj.repo}${wrong[2] ? ` (${short(wrong[2], 120)})` : ''}. Planning it there instead.`);
         setImmediate(() => handle(`${kind} ${NAME_OF[other.repo] || other.repo} ${request}${forced ? ` --${forced}` : ''}`, author, cfg, reply, { ...ctx, redirected: true }).catch(e => reply(`Couldn't re-plan: ${plainError(e)}`)));
@@ -1258,6 +1288,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'approve') {
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
     if (!t) return reply('Usage: `approve <id>` (see `tasks`)');
+    if (ctx.pilot && (!ctx.allowed() || !pilot.eligible(ctx.pilot,t) || REMOTE[t.repo] || AUTO_PUSH.has(t.repo))) return;
     if (t.workflow && (!ctx.ownerProfile || t.channel!==ctx.channel)) return reply('Approve this plan in its original owner conversation.');
     if (t.workflow && JSON.stringify(flow.propose(t))!==JSON.stringify(t.workflow)) return reply('Check scope changed. Ask for a fresh plan.');
     // A failed task can be run again from its plan (`approve T11` or `retry T11`, owner Nov 27).
@@ -1282,7 +1313,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (dp.tier) t.tier = dp.tier;
       save();
       await reply(`Building ${t.id} with ${choiceText(dp)} (${NAME_OF[t.repo]}'s build setting).`); }
-    if (t.queued || t.status !== approvedStatus) return;
+    if (t.queued || t.status !== approvedStatus || (ctx.pilot && (!ctx.allowed() || !pilotIdle()))) return;
     delete t.checkResults;
     t.queued = true;
     return exclusive(`${t.id}`, reply, async () => {
@@ -1334,11 +1365,14 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     await reply(`**${t.id}** approved. Working in a separate copy on branch \`${branch}\`. This can take a while.`);
     try {
       fs.mkdirSync(WORK_DIR, { recursive: true });
-      refresh(src);
+      const refreshed=refresh(src,!!ctx.pilot);
+      if (ctx.pilot && (!ctx.allowed() || refreshed!==t.plannedOn)) throw Error('Project changed since planning. Review required.');
       t.base = git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       const prompt = [
+        ctx.pilot ? 'The owner delegated a scoped goal. Work only in this branch on that goal. Do not install, publish, access private data or live services, change permissions, or weaken tests. Stop if scope is uncertain.' :
         `If the owner requested a file, save it in ${require('./outbox').directory(t.id,true)}. Use plain names. Charts can be static SVG or CSV. Never copy credentials or settings.`,
+        ctx.pilot ? 'The proposed plan is advisory. The standing goal is the limit of your authority.' :
         'Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         executionGuidance(t),
@@ -1346,7 +1380,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
         `Original request: ${t.request}`,
-        `Approved plan:\n${t.plan}`,
+        `${ctx.pilot?'Proposed':'Approved'} plan:\n${t.plan}`,
       ].filter(Boolean).join('\n');
       const first = t.agent || 'claude', other = first === 'claude' ? 'codex' : 'claude';
       if (training?.mayLearn(t)) training.savePrompt(t.id, 'do', prompt);
@@ -1354,11 +1388,27 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.doneBy = res.agent; t.summary = res.out;
       const exports = require('./outbox').files(t.id);
       if (exports.length) t.summary += '\nFiles: '+exports.map(f=>f.name).join(', ')+'. Send files '+t.id+'.';
-      if (git(wt, ['status', '--porcelain'])) {
+      function commitWork() {
+        if(cancelled(t.id) || (ctx.pilot && !ctx.allowed())) throw CANCELLED(t.id);
+        if(ctx.pilot && git(wt,['branch','--show-current'])!==branch) throw Error('Unexpected worktree branch.');
+        if (!git(wt, ['status', '--porcelain'])) return;
         git(wt, ['add', '-A']);
         git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', `Jarvis ${t.id}: ${short(t.request, 60)}`]);
       }
+      commitWork();
       await verifyProject(t,cfg,wt);
+      if (ctx.pilot) await pilot.repair(t,{
+        allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length &&
+          !git(wt,['status','--porcelain']) && git(wt,['rev-parse','HEAD'])!==t.base,
+        save,verify:()=>{ if(cancelled(t.id)) throw CANCELLED(t.id); return verifyProject(t,cfg,wt); },
+        fix:async evidence=>{
+          const request=[prompt,'The previous attempt is committed on this branch.',evidence,
+            'Inspect the diff and reproduce the failing check locally. Fix only regressions within the goal. Keep tests and assertions intact. No installs or external calls. Explain unresolved failures.'].join('\n');
+          const repaired=await runAuto([t.doneBy],cfg,wt,request,true,15*60000,t.id,reply);
+          t.summary=repaired.out;
+          commitWork();
+        }
+      });
       if (t.workflow && !t.workflow.checks.includes('patch')) {
         try { git(wt,['diff','--check',t.base+'..HEAD']); }
         catch { t.checkResults.push({key:'patch',status:'failed'}); }
@@ -1877,6 +1927,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   if (APPROVE_RE.test(t0)) {
     const t = latestTask(channel, ['planned']);
+    if (t?.autopilot) { await reply('Review the background plan first, then approve '+t.id+' explicitly.'); return true; }
     if (!t) {
       // One plan waiting, but older than six hours: show it and how to approve it, rather than approving it on a bare "go".
       const old = plansWaiting()[0];
@@ -1906,7 +1957,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   if (lead) {
     const t = latestTask(channel, ['planned']);
-    if (t?.workflow) {
+    if (t?.workflow || t?.autopilot) {
       // A compound request may change scope or refer to another project.
       // Route it as a conversation instead of approving the old scope.
       return converse(lead[2],author,cfg,reply,ctx);
@@ -2130,6 +2181,7 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   const finished = all.filter(t => since(t)('finished') && !since(t)('merged'));
   const name = t => `${t.id} (${NAME_OF[t.repo] || t.repo})`;
   const lines = [];
+  if (autopilot.summary()) lines.push('Autopilot\n'+autopilot.summary());
   if (merged.length) lines.push(`- Merged: ${merged.map(name).join(', ')}`);
   const by = st => finished.filter(t => st.includes(t.status));
   const done=by(['done']).filter(t=>!t.checkResults?.some(r=>r.status!=='passed'));
@@ -2302,5 +2354,5 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

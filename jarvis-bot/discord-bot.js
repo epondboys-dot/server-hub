@@ -188,6 +188,7 @@ function requestUpdate(modes) {
   queueUpdate(UPD_DIR, modes);
 }
 function updateWhenIdle(modes, target, why) {
+  tasks.holdBackground();
   tasks.stopBakeoff();
   const label = tasks.busyLabel();
   if (label && target) send(target, `${why} I'll start it when ${label} finishes, so nothing gets cut off.`).catch(() => {});
@@ -232,6 +233,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Review the scope first. “Autopilot status” shows progress. “Pause autopilot” stops it.',
   '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
@@ -414,6 +416,11 @@ client.on(Events.MessageCreate, async msg => {
     if (!action || meta.attachments || ['cancel','help','status','tasks'].includes(action.cmd)) return run();
     if (tasks.busyLabel()) return reply('Project work is busy. Try again shortly.');
     return tasks.exclusive('project channel task',reply,run);
+  }
+  // Standing authorization only comes from direct owner text in the configured home.
+  if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    const response=tasks.autopilot.command(text,{user:msg.author.id,channel:msg.channelId,owner:true});
+    if (response!==null) return send(msg.channel,response);
   }
   const audio = [...msg.attachments.values()].find(a => /^audio\//i.test(a.contentType || '') || /\.(ogg|opus|m4a|mp3|wav|webm)$/i.test(a.name || ''));
   const voiceCommand = /^(use|teach) voice (\d+)(?: as (look|work) (hub|crease|sixes|retro|trading))?$/i.exec(text);
@@ -747,6 +754,17 @@ setInterval(async () => {
     if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
   } catch (e) { console.error('health:', e.message); } finally { healthRunning = false; }
 }, 10 * 60 * 1000);
+
+// No agent calls until an owner has confirmed a standing goal in this home.
+setInterval(async()=>{
+  if (!channelId || !client.isReady() || busy || !tasks.autopilot.summary()) return;
+  const hour=new Date().getHours();
+  if (hour<5) return; // leave the nightly backups and updater a clear window
+  try {
+    const target=client.channels.cache.get(channelId);
+    if (target?.isTextBased()) await tasks.backgroundWork(cfg,channelId,owners,text=>send(target,text));
+  } catch { console.error('Autopilot could not complete its check or post its report.'); }
+},60000);
 
 // Daily morning post
 let lastPosted = '', lastBackup = '', lastUpdateDay = '';

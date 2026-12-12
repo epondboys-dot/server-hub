@@ -2,6 +2,10 @@
 
 Draft started October 29, 2026; updated November 20, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). Phase 0 (read-only daily briefing) and the Phase 1 Discord bot (`jarvis-bot/`) are built; everything after that is planning. Decisions marked **Open** need the owner (PondBoys).
 
+## December 11, 2026 · Owner-delegated project work
+
+Jarvis can now take a seven-day goal in owner HQ after a scope preview and confirmation. The idle scheduler tracks outcomes, waits for merges and reports blockers. X3, Hub and Retro can run local branch work with fixed tests and one repair. Other projects require implementation approval. Background work is excluded from training. See the bot README for limits and controls.
+
 ## December 11, 2026 · Conversational project work
 
 Owner follow-ups can recall a project’s results and request the next plan in the same channel. New plans can bundle fixed checks into one approval. The planner gets recent task outcomes and common blocker names alongside existing owner feedback. This is context at request time. It changes neither model weights nor training permissions. See [the bot guide](jarvis-bot/README.md#working-by-conversation).

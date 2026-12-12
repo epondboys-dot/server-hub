@@ -1,5 +1,13 @@
 # Jarvis Discord bot
 
+## Delegating ongoing project work
+
+In the owner's home Discord channel, type `Keep working on X3 automatically: improve scheduling reliability` or `start autopilot for all`. All uses a default goal of finding a reproducible reliability issue or regression gap, starting with X3. Review the scope and type `confirm autopilot` from the same account and channel within five minutes. Use `autopilot status` for progress and `pause autopilot` or `pause autopilot x3` to stop.
+
+Jarvis checks for idle time each minute from 5 am to midnight on the Mac. A goal lasts seven days and allows three cycles per project, with four starts across projects per rolling 24 hours and at least 15 minutes between starts. A cycle can use multiple paid agent calls. It plans one step, reports in the home channel and waits for a recorded merge before continuing. Interrupted runs, outstanding work, local changes and failed checks need review. Background tasks have training disabled.
+
+X3, Hub and Retro can run a scoped change on a separate branch with fixed checks and one repair and retest for ordinary test failures. Tests run as the Jarvis user and can execute project code. Use trusted checkouts. Downloads, pushing and merging require separate owner action. Sixes, Crease, Trading, Bridges and Bridges-test stop at a plan because they use shared machines, publishing workflows or lack a fixed local test suite. Include `plan only` to limit any project to planning.
+
 ## Working by conversation
 
 In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.
