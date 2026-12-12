@@ -333,6 +333,10 @@ Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollam
 
 ## Test evidence
 
+Autopilot records the Git commit and file tree around a repair. Repair credit requires changed files, passing checks and a clear review of the tested commit. A merged task also needs a matching branch revision. Older retests without these records remain in history. When the same failure category recurs in the same suite and approved goal, Jarvis can point the repair agent to up to two matching merged Git ranges. The agent must reproduce the issue independently. This uses task history without updating model weights.
+
+For tasks with recorded revisions, Jarvis warns on push and merge preview when the tested revision differs or verification is incomplete. A push still publishes the requested branch for review. Confirm a task merge from the same account and channel that saw the preview.
+
 Unit and browser runs require a passing count even when approved manually. The project report flags fewer passes or more skips than the previous verified merged task with a recorded count for the same suite. This calls for checking coverage, since a change in count alone cannot prove a regression. Referenced owner task excerpts stay within the project and conversation.
 
 New editable autopilot approvals include a single three-second retry for a busy port or resource during local tests. It repeats only the affected test command and never installs anything during the retry. Weekly results separate these recoveries from first passes. An unexplained failure needs inspection before a paid code repair. Approved browser installations must pass a second executable check.

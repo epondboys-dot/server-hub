@@ -3,12 +3,8 @@
 const {labels}=require('./project-flow');
 const DAY=86400000;
 
-function verified(t) {
-  if(t.status!=='done' || t.empty || !t.workflow?.checks?.length) return false;
-  if((t.reviewRequired || t.review) && t.review?.result!=='clear') return false;
-  return t.checkResults?.every(r=>r.status==='passed') &&
-    t.workflow.checks.every(key=>t.checkResults.some(r=>r.key===key));
-}
+const evidence=require('./repair-evidence');
+const {verified}=evidence;
 
 function rates(rows) {
   const attempts=rows.filter(t=>t.autopilot && t.approvedBy==='Autopilot' && t.workflow?.checks?.length);
@@ -17,14 +13,15 @@ function rates(rows) {
   const retries=attempts.filter(retried);
   const first=attempts.filter(t=>!t.repair && !retried(t) && verified(t)).length;
   const repairs=attempts.filter(t=>t.repair);
-  const recovered=repairs.filter(t=>t.repair.finished && verified(t) &&
-    (!t.repair.review || t.review?.head && t.review.head!==t.repair.review.head)).length;
+  const recovered=repairs.filter(evidence.recovered).length;
+  const unproven=repairs.filter(t=>verified(t) && !evidence.recovered(t)).length;
   const merged=attempts.filter(t=>t.merged && verified(t)).length;
   const suggested=attempts.filter(t=>t.suggestedFiles?.length && t.files?.length);
   const matched=suggested.filter(t=>t.suggestedFiles.some(file=>t.files.includes(file))).length;
   return [first+'/'+attempts.length+' passed first try',
     retries.length && retries.filter(t=>!t.repair && verified(t)).length+'/'+retries.length+' passed after local retry alone',
     repairs.length && recovered+'/'+repairs.length+' passed after repair',
+    unproven && unproven+' passing retest(s) without verified repair evidence',
     suggested.length && matched+'/'+suggested.length+' local shortlists included a changed file',
     merged+' verified and merged'].filter(Boolean).join(' · ');
 }
@@ -65,6 +62,8 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
     .filter(t=>t.days>=3 && t.days<14).sort((a,b)=>b.days-a.days);
   if(stalled.length) issues.push(stalled.length+' waiting 3+ days, oldest '+stalled[0].id+' ('+stalled[0].days+'d)');
   const latest=finished.filter(t=>t.checkResults?.length).at(-1);
+  if(latest?.checkedHead && latest.merged && latest.mergedHead!==latest.checkedHead)
+    issues.push(latest.id+' · merged revision '+(latest.mergedHead?'differs from tested revision':'unconfirmed'));
   if(latest)for(const r of latest.checkResults) {
     if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
     const base=finished.findLast(t=>t!==latest && t.merged && verified(t) &&

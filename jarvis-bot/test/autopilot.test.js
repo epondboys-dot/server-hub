@@ -346,6 +346,10 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.match(calls[2],/Jarvis tests failed/);
   assert.equal(t.repair.before[0].status,'failed');
   assert.equal(t.repair.before[0].reason,'assertion failed');
+  assert.equal(t.checkedHead,git('rev-parse','jarvis/T1'));
+  assert.equal(t.checkedTree,git('rev-parse','jarvis/T1^{tree}'));
+  assert.equal(t.repair.beforeHead,git('rev-parse','jarvis/T1^'));
+  assert.equal(require('../repair-evidence').recovered(t),true);
   assert.match(tasks.dailyDigest(),/Local file suggestions · 1\/1/);
   assert.equal(t.checkResults[0].status,'passed');
   assert.match(reports[0],/waiting for merge/);
@@ -407,6 +411,20 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.match(reports.at(-1),/setup required/);
   assert.match(reports.at(-1),/Hub test directory · recheck 1\/2/);
   assert.equal(calls.length,4);
+  const original=t.checkedHead,wt=path.join(home,'work','T1');
+  const local=(...args)=>git('-C',wt,...args);
+  const change=()=>local('-c','user.name=Test','-c','user.email=test@localhost','commit','--allow-empty','-m','later change');
+  change();
+  const previewed=local('rev-parse','HEAD');
+  assert.notEqual(previewed,original);
+  const replies=[];
+  await tasks.handle('push T1','owner',{},async message=>{
+    replies.push(message);
+    if(message.includes('changed since testing'))change();
+  },{channel:'hq'});
+  assert.match(replies[0],/changed since testing/);
+  assert.equal(git('--git-dir='+remote,'rev-parse','refs/heads/jarvis/T1'),previewed);
+  assert.notEqual(local('rev-parse','HEAD'),previewed);
 });
 
 test('missing setup rechecks survive restart and resume the original goal within daily limits',async()=>{
@@ -477,12 +495,12 @@ test('only an added line can trigger a review repair and prior approvals keep th
 
 test('agent selection and milestones stay within owner project boundaries',()=>{
   const task={repo:'server-hub',channel:'hq',profile:'owner',autopilot:'goal',status:'done',merged:true,
-    checkResults:[{key:'hub',status:'passed'}]};
+    workflow:{checks:['hub']},checkResults:[{key:'hub',status:'passed'}]};
   const rows=Array.from({length:6},(_,n)=>({...task,id:'T'+n,n,doneBy:n<3?'claude':'codex',repair:n<3?{finished:1}:null}));
   assert.equal(pilot.builder(task,rows),'codex');
   assert.equal(pilot.builder(task,rows.slice(1)),undefined);
   assert.equal(pilot.builder({...task,channel:'elsewhere'},rows),undefined);
-  assert.match(pilot.roadmap(task,rows),/T0.*required repair/);
+  assert.match(pilot.roadmap(task,rows),/T0.*repair attempted/);
   const extended=pilot.roadmap(task,[...rows,{...task,n:6,id:'T6'},{...task,n:7,id:'T7',profile:'founder'}]);
   assert.match(extended,/latest six of 7/);
   assert.doesNotMatch(extended,/T0|T7/);

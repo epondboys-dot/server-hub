@@ -56,7 +56,7 @@ test('weekly results separate first passes, verified recoveries and manual retri
   ];
   const result=analyze(rows,scope).lines.join('\n');
   assert.match(result,/Last 7d · 1\/5 passed first try · 0\/1 passed after repair · 1 verified and merged/);
-  assert.match(result,/Previous 7d · 1\/2 passed first try · 1\/1 passed after repair/);
+  assert.match(result,/Previous 7d · 1\/2 passed first try · 0\/1 passed after repair · 1 passing retest/);
   assert.match(result,/Last checks T8 · unverified/);
 });
 
