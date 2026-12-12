@@ -775,7 +775,7 @@ function completionTitle(t) {
   return '**'+t.id+' '+(NAME_OF[t.repo] || t.repo)+' - '+state+'**';
 }
 
-async function verifyProject(t,cfg,wt,machine) {
+async function verifyProject(t,cfg,wt,machine,policy) {
   if (!t.workflow) return;
   const execute = (bin,cwd,args,minutes) => runProc(bin,{},cwd,args,minutes*60000,t.id,'Project check','',true,true);
   await flow.verify(t,async (key,installFirefox)=>{
@@ -794,7 +794,7 @@ async function verifyProject(t,cfg,wt,machine) {
     const helper=path.join(HOME,'bin','retro-test');
     return flow.retroCheck(key,installFirefox && !t.prepared,execute,
       {helper,wt,source:path.join(PROJECTS_DIR,t.repo),node:process.execPath,stopped:()=>t.cancelRequested});
-  },save);
+  },save,policy);
 }
 
 function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true, check = false, home = HOME) {
@@ -1529,7 +1529,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       async function verifyChange() {
         if(cancelled(t.id) || (ctx.pilot && !ctx.allowed())) throw CANCELLED(t.id);
         const head=ctx.pilot && git(wt,['rev-parse','HEAD']);
-        await verifyProject(t,cfg,wt);
+        await verifyProject(t,cfg,wt,null,ctx.pilot ? {
+          allowed:()=>ctx.allowed() && !cancelled(t.id),retry:ctx.pilot.localRetry===true
+        } : undefined);
         if(ctx.pilot) assertCheckedTree(head);
         if (t.workflow && !t.workflow.checks.includes('patch')) {
           try { git(wt,['diff','--check',t.base+'..HEAD']); }

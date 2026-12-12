@@ -81,15 +81,52 @@ test('an empty test suite does not earn a pass',async()=>{
 
 test('Firefox is provisioned only for a missing binary in an approved run',async()=>{
   const dirs={source:'main',wt:'copy',node:'node',helper:'helper',stopped:()=>false};
-  for (const [allow,probe,expected] of [[true,'missing',3],[true,'present',2],[false,'missing',1]]) {
+  for (const [allow,probe,expected] of [[true,'missing',4],[true,'present',2],[false,'missing',1]]) {
     const calls=[];
-    const run=async(bin,dir,args)=>{calls.push({bin,dir,args});return probe;};
+    const run=async(bin,dir,args)=>{calls.push({bin,dir,args});return calls.length===3?'present':probe;};
     await flow.retroCheck('firefox',allow,run,dirs);
     assert.equal(calls.length,expected);
     assert.equal(calls.at(-1).dir,'copy');
-    if (expected===3) assert.deepEqual(calls[1],{bin:'node',dir:'main',args:['node_modules/@playwright/test/cli.js','install','firefox']});
+    if (expected===4) assert.deepEqual(calls[1],{bin:'node',dir:'main',args:['node_modules/@playwright/test/cli.js','install','firefox']});
   }
   await assert.rejects(flow.retroCheck('other',true,assert.fail,dirs),/Unknown/);
+});
+
+test('one scoped resource retry per cycle, without install or raw error storage',async()=>{
+  const t={...make(),autopilot:'goal'};
+  t.workflow=flow.propose(t);
+  const calls=[];
+  await flow.verify(t,async(key,install)=>{
+    calls.push([key,install]);
+    if(calls.length===1 || key==='browser') throw Error('EADDRINUSE private');
+    return '4 passed';
+  },()=>{},{retry:true,wait:async()=>{}});
+  assert.deepEqual(calls.map(c=>c[0]),['unit','unit','build','browser','firefox']);
+  assert.equal(calls[1][1],false);
+  assert.match(flow.report(t),/4 passed.*retried after port in use.*WebKit failed/);
+  assert.doesNotMatch(JSON.stringify(t),/private/);
+});
+
+test('automatic retries respect scope, cancellation, existing approvals and repair limits',async()=>{
+  for(const mode of ['cancel','expire','change','manual','old','repair','defect','unknown','remote','disk']){
+    const t=make(mode==='remote'?'lax-sixes':'x3-discord-admin-ai');
+    if(mode!=='manual') t.autopilot='goal';
+    if(mode==='repair') t.repair={};
+    t.workflow=flow.propose(t);
+    let calls=0,live=true;
+    const run=flow.verify(t,async()=>{
+      calls++;
+      throw Error(({defect:'AssertionError',unknown:'private',disk:'ENOSPC EBUSY'})[mode] || 'EBUSY');
+    },()=>{},{allowed:()=>live,retry:mode!=='old',wait:async()=>{
+      if(mode==='cancel')t.cancelRequested=true;
+      if(mode==='expire')live=false;
+      if(mode==='change')t.request='No tests';
+    }});
+    if(['cancel','expire','change'].includes(mode))await assert.rejects(run,/Cancelled|Scope changed/);
+    else await run;
+    assert.equal(calls,1,mode);
+    if(mode==='unknown')assert.equal(require('../check-diagnostics').canRepair(t.checkResults),false);
+  }
 });
 
 test('independent checks continue, cancellation stops work, raw output stays private',async()=>{

@@ -5,6 +5,7 @@ const blockers=[
   [/\b(?:ENOSPC|no space left on device|disk quota exceeded)\b/i,'disk full'],
   [/\b(?:EACCES|EPERM|permission denied|operation not permitted)\b/i,'permission denied'],
   [/\b(?:EADDRINUSE|address already in use)\b/i,'port in use'],
+  [/\b(?:EAGAIN|EBUSY|resource temporarily unavailable)\b/i,'resource busy'],
   [/\b(?:ECONNREFUSED|ENETUNREACH|EAI_AGAIN|unreachable|could not resolve|connection refused)\b/i,'connection unavailable'],
   [/timed out|time limit|\bETIMEDOUT\b/i,'time limit'],
   [/executable doesn.t exist|browserType\.launch:.*executable.*missing/i,'browser unavailable'],
@@ -16,7 +17,7 @@ const defects=[
   [/\b(?:AssertionError|ERR_ASSERTION|testCodeFailure|AssertionFailedError)\b|\bassertion failed\b/i,'assertion failed']
 ];
 const unknown='check did not complete successfully';
-const repairable=new Set([unknown,'runner reported failures',...defects.map(([,reason])=>reason)]);
+const repairable=new Set(['runner reported failures',...defects.map(([,reason])=>reason)]);
 
 function classify(output) {
   if(output instanceof Error) {
@@ -27,6 +28,7 @@ function classify(output) {
   const text=String(output).replace(/\x1b\[[0-9;]*m/g,'');
   for(const [pattern,reason] of blockers) if(pattern.test(text)) return reason;
   for(const [pattern,reason] of defects) if(pattern.test(text)) return reason;
+  if(/^\s*(?:not ok \d+\b|(?:#|ℹ) fail [1-9]\d*\s*$|FAILED \((?:errors|failures)=|[1-9]\d* failed\b)/mi.test(text))return 'runner reported failures';
   if(/not found|missing|doesn.t exist/i.test(text)) return 'missing prerequisite';
   return unknown;
 }
@@ -37,6 +39,8 @@ function canRepair(results) {
 }
 
 const guidance={
+  [unknown]:'Inspect the runner exit and local logs before changing code.',
+  'resource busy':'Check for a busy file or process limit before retrying.',
   'runner reported failures':'Inspect failed, flaky or interrupted tests before accepting the result.',
   'disk full':'Check free disk space before retrying.',
   'permission denied':'Check file access for the Jarvis account.',
