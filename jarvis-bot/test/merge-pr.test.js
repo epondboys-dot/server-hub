@@ -35,6 +35,17 @@ test('merge pr previews, then merges exactly the previewed commit', async t => {
   assert.equal(calls.at(-1).payload.sha, A);
 });
 
+test('single PR confirmations belong to the owner and channel that saw the preview',async t=>{
+  const {calls}=scenario(t);
+  const run=(text,userId,channel)=>tasks.handle(text,'owner',{GITHUB_OWNER:'org',JARVIS_PUSH_TOKEN:'test-only'},async()=>{},{userId,channel});
+  await run('merge pr 19','1','hq');
+  await run('confirm merge pr19','2','hq');
+  await run('confirm merge pr19','1','dm');
+  assert.equal(calls.filter(c=>c.method==='PUT').length,0);
+  await run('confirm merge pr19','1','hq');
+  assert.equal(calls.filter(c=>c.method==='PUT').length,1);
+});
+
 test('a draft merges through the commit, not the PR endpoint', async t => {
   const { calls, send } = scenario(t, { draft: true });
   assert.match(await send('merge pr 19'), /draft/);

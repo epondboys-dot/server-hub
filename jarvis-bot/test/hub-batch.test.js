@@ -1,0 +1,137 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {parse,create}=require('../hub-batch');
+const slug='org/server-hub';
+const repo={full_name:slug};
+
+function fixture() {
+  const prs={},writes=[];
+  let updates=0,time=100;
+  for(let n=76;n<=83;n++) {
+    prs[n]={number:n,title:'Change '+n,changed_files:3,state:'open',mergeable:true,mergeable_state:'clean',
+      head:{repo,ref:'work/'+n,sha:String(n).repeat(20)},base:{repo,ref:'main'}};
+  }
+  const batch=create({slug,now:()=>time,wait:async()=>{},request:async(method,path,data)=>{
+    const n=Number(path.split('/')[3]);
+    const pr=prs[n];
+    if(!pr) throw Error('sensitive API response');
+    if(method==='GET') return structuredClone(pr);
+    writes.push([method,n,data]);
+    if(method==='PATCH') {pr.base.ref=data.base;return pr;}
+    if(pr.reject) throw Error('sensitive API response');
+    if(!pr.uncertain) pr.merged=true;
+    return {merged:true};
+  }});
+  const send=(text,options={})=>batch.run(parse(text),{user:'1',channel:'hq',owner:true,update:()=>updates++,...options});
+  return {prs,writes,send,updates:()=>updates,expire:()=>time+=600000};
+}
+
+test('owner phrasing routes ranges, PR aliases and task IDs separately',()=>{
+  for(const text of ['merge 76','merge pr76','confirm merge pr77','confirm merge #77']) assert.equal(parse(text).single,true);
+  for(const text of ['merge 76-83','merge PR #76 through PR #83','please merge all the Jarvis updates from #76–#83']) {
+    assert.equal(parse(text).label,'76-83');
+    assert.equal(parse(text).update,false);
+  }
+  for(const text of ['update 76-83','execute all Jarvis updates from #76 to #83','merge and update 76–83','merge PRs 76-83 then update Jarvis']) {
+    assert.equal(parse(text).update,true);
+  }
+  for(const text of ['merge T76','merge 76 x3','merge pr 76 bridges','update','update everything','merge 76-83 except 79']) assert.equal(parse(text),null);
+  for(const text of ['merge 83-76','merge 0-5','merge 1-5000']) assert.ok(parse(text).error);
+});
+
+test('stacked PRs merge in order with exact commits and one update',async()=>{
+  const f=fixture();
+  f.prs[77].base={repo,ref:'work/76',sha:f.prs[76].head.sha};
+  assert.match(await f.send('execute all Jarvis updates from #76-#83'),/retarget.*confirm merge 76-83 and update/s);
+  assert.deepEqual(f.writes,[]);
+  const message=await f.send('confirm merge 76-83 and update');
+  assert.match(message,/merged into main/);
+  assert.deepEqual(f.writes.map(([m,n])=>m+n),['PUT76','PATCH77','PUT77','PUT78','PUT79','PUT80','PUT81','PUT82','PUT83']);
+  for(const [m,n,data] of f.writes) if(m==='PUT') assert.equal(data.sha,f.prs[n].head.sha);
+  assert.equal(f.updates(),1);
+  await f.send('confirm merge 76-83 and update');
+  assert.equal(f.updates(),1);
+});
+
+test('scope, expiry, changed head and late conflicts block writes',async()=>{
+  const f=fixture();
+  await f.send('merge 76-78');
+  for(const options of [{channel:'other'},{user:'2'},{owner:false}]) await f.send('confirm merge 76-78',options);
+  await f.send('confirm merge 76-78 and update');
+  f.expire();
+  await f.send('confirm merge 76-78');
+  await f.send('merge 76-78');
+  f.prs[78].head.sha='a'.repeat(40);
+  assert.match(await f.send('confirm merge 76-78'),/changed since/);
+  await f.send('merge 76-78');
+  f.prs[78].mergeable=false;
+  assert.match(await f.send('confirm merge 76-78'),/conflict/);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.updates(),0);
+});
+
+test('blocked or unrelated PRs and incomplete ranges never silently merge',async()=>{
+  for(const changes of [{draft:true},{base:{repo,ref:'feature'}},{state:'closed'},{head:{repo:{full_name:'fork/hub'}}}]) {
+    const f=fixture();
+    Object.assign(f.prs[77],changes);
+    assert.match(await f.send('merge 76-78'),/Stopped at #77/);
+    assert.deepEqual(f.writes,[]);
+  }
+  const f=fixture();
+  assert.match(await f.send('merge 76-84'),/Stopped at #84/);
+  f.prs[76].mergeable_state='blocked';
+  await f.send('merge 76-78');
+  assert.match(await f.send('confirm merge 76-78'),/pending/);
+  assert.deepEqual(f.writes,[]);
+});
+
+test('partial failure reports progress privately and retry skips merged work',async()=>{
+  const f=fixture();
+  f.prs[77].reject=true;
+  await f.send('update 76-78');
+  const result=await f.send('confirm merge 76-78 and update');
+  assert.match(result,/Stopped at #77.*Confirmed merges #76/);
+  assert.doesNotMatch(result,/sensitive/);
+  assert.equal(f.updates(),0);
+  f.prs[77].reject=false;
+  await f.send('update 76-78');
+  await f.send('confirm merge 76-78 and update');
+  assert.deepEqual(f.writes.map(row=>row[1]),[76,77,77,78]);
+  assert.equal(f.updates(),1);
+});
+
+test('uncertain merge results, concurrent confirmations and update queue failures are explicit',async()=>{
+  const f=fixture();
+  f.prs[76].uncertain=true;
+  await f.send('merge 76-77 and update');
+  const first=f.send('confirm merge 76-77 and update');
+  assert.match(await f.send('confirm merge 76-77 and update'),/already running/);
+  assert.match(await first,/merge unconfirmed/);
+  assert.equal(f.updates(),0);
+  assert.equal(f.writes.length,1);
+  f.prs[76].uncertain=false;
+  await f.send('merge 76-77 and update');
+  assert.match(await f.send('confirm merge 76-77 and update',{update:()=>false}),/queue failed/);
+  assert.equal(f.prs[77].merged,true);
+});
+
+test('merged range still allows a single explicit installation with zero writes',async()=>{
+  const f=fixture();
+  f.prs[76].merged=true;
+  f.prs[77].merged=true;
+  await f.send('update 76 through 77');
+  await f.send('confirm merge 76-77 and update');
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.updates(),1);
+});
+
+test('the owner can stop a batch before the next write',async()=>{
+  const f=fixture();
+  await f.send('update 76-77');
+  const pending=f.send('confirm merge 76-77 and update');
+  assert.match(await f.send('stop the batch'),/Stopping/);
+  assert.match(await pending,/Batch stopped/);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.updates(),0);
+});

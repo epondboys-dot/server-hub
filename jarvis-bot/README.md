@@ -1,5 +1,13 @@
 # Jarvis Discord bot
 
+## Installing several Jarvis PRs from owner HQ
+
+Send “Merge 76 through 83 and update” or “Execute all Jarvis updates from #76–#83”. Review the titles, authors, revisions and any branch changes. Send `confirm merge 76-83 and update` from the same account and channel within ten minutes. Use “merge 76-83” to merge only. “Merge 76” previews a single hub PR and “merge T76” refers to task T76.
+
+Ranges cover up to 20 consecutive server-hub PRs. Jarvis checks the entire range, skips PRs already merged into main and processes the rest in order. A stacked PR can move to main after the exact earlier branch revision in the preview merges. Drafts, forks, missing numbers, changes or unresolved GitHub checks stop the batch. Use `cancel batch` to stop after any in-flight request. Earlier merges remain in main. Repeat the original request to preview the remaining work.
+
+Installation uses the usual hub updater once after the whole range succeeds. It installs the latest main, including other changes already there, and checks X3. A standalone `update` also checks X3 when the hub version is current.
+
 ## Delegating ongoing project work
 
 X3 planning reads a detached copy at `~/work/x3-planning`. An edited planning copy stops the next plan for inspection. Task branches use the fetched main revision. The scheduled project refresh fetches X3 changes and leaves service deployment to the hub updater.
