@@ -201,6 +201,8 @@ Separate owner goals share one confirmation. Preserve distinct restrictions and 
 
 ## Model qualification
 
+Save versioned owner comparison results separately from synthetic screens. Require stable digests and a unique leader. Flag a changed assignment, changed weights or evidence older than 30 days for retesting.
+
 Idle router screening is separate from learning. Every tested installation digest and suite version gets independent synthetic scores across eight projects. Continue to require real held-out comparison and owner approval to switch.
 
 ## Release monitoring

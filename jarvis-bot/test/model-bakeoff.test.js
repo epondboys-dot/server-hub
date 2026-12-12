@@ -15,6 +15,19 @@ const fixture = (i, extra={}) => ({
     {role:'assistant',content:'{"intent":"look","project":"hub","action":null}'}]
 });
 
+test('recommendations require stable revisions, sufficient owner evidence and independent research',()=>{
+  const rows=[{name:'old',ownerPassed:7,researchPassed:true},{name:'new',ownerPassed:8,researchPassed:true}];
+  const decide=(n,stable=true)=>bench.evidence('agent',Array(n),rows,stable);
+  assert.match(decide(2),/Need 10/);
+  assert.match(decide(10,false),/revisions/);
+  assert.deepEqual(decide(10),{pick:'new'});
+  assert.match(decide(11),/accuracy/);
+  rows[1].researchPassed=false;
+  assert.match(decide(10),/research/);
+  rows[0].errors=1;
+  assert.match(decide(10),/Incomplete/);
+});
+
 test('private data, masked examples and disabled profiles stay out of comparisons',()=>{
   for (const meta of [{profile:'bridges'},{repo:'x3-bot'},{training:'off'},{profile:'founder'},{training:false}])
     assert.equal(bench.eligible(fixture(1,meta)), false);
@@ -32,7 +45,7 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   const server=http.createServer(async(req,res)=>{
     res.setHeader('content-type','application/json');
     if(req.url==='/api/show') return res.end('{"details":{"family":"qwen"}}');
-    if(req.url==='/api/tags') return res.end(JSON.stringify({models:names.map(name=>({name,size:2e9}))}));
+    if(req.url==='/api/tags') return res.end(JSON.stringify({models:names.map((name,i)=>({name,size:2e9,digest:String(i).repeat(64)}))}));
     if(req.url==='/api/ps') return res.end(JSON.stringify({models:loaded}));
     if(req.url==='/api/version') return res.end('{"version":"stand-in"}');
     let data='';
@@ -67,7 +80,14 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.equal(prompts.length,2*expected);
   assert.deepEqual(prompts.slice(0,expected).map(p=>p.messages),prompts.slice(expected).map(p=>p.messages));
   assert.ok(prompts.every(p=>p.messages.every(m=>m.role!=='assistant')));
-  assert.equal(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8').trim(),report);
+  assert.equal(fs.readFileSync(path.join(dir,fs.readdirSync(dir).find(f=>f.endsWith('-fast.md'))),'utf8').trim(),report);
+  const evidence=JSON.parse(fs.readFileSync(path.join(dir,'model-evidence.jsonl'),'utf8'));
+  assert.equal(evidence.recommendation,'candidate:2');
+  assert.equal(evidence.scores[1].ownerPassed,expected);
+  assert.match(await bench.modelReview(cfg,dir),/review candidate candidate:2/);
+  assert.match(await bench.modelReview({...cfg,OLLAMA_FAST_MODEL:'candidate:2'},dir),/weights changed/);
+  assert.match(await bench.modelReview(cfg,dir,Date.now()+31*86400000),/older than 30 days/);
+  assert.doesNotMatch(JSON.stringify(evidence),/case 1|Route this/);
   const sample = fixture(99999);
   const conflict = structuredClone(sample);
   conflict.messages[2].content=JSON.stringify({intent:'chat',project:null,action:null});

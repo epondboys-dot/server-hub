@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “Should we switch models?” compares installed roles with the last held-out tests. Model changes require owner action.',
   '- HQ: “Keep working automatically on X3: check bookings; Retro: test saves”. Ask “What’s blocked?” for automatic retries and owner decisions.',
   '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates.',
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
@@ -591,6 +592,11 @@ async function onText(msg, text) {
       await send(msg.channel, 'Settings and channels look valid. Restarting to load them, back in about 15 seconds.');
       setTimeout(() => process.exit(1), 1500); // launchd restarts on a non-zero exit (KeepAlive SuccessfulExit=false)
       return;
+    }
+    if (/^(?:should (?:we|i) switch models|model review|which models should (?:we|i) use)[?!.]*$/.test(cmd)) {
+      if (msg.guild && msg.channelId !== channelId) return;
+      try { return send(msg.channel,await require('./model-bakeoff').modelReview(cfg)); }
+      catch {return send(msg.channel,'Unable to verify installed revisions and local evidence.');}
     }
     if (/^(?:how are my models doing|model tests|model scores)[?!.]*$/.test(cmd)) {
       if (msg.guild && msg.channelId !== channelId) return;
