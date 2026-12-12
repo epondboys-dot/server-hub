@@ -109,7 +109,7 @@ function citations(s) {
 async function generate(cfg, model, e) {
   const started = performance.now();
   const res = await request(cfg, 'chat', { model, messages: e.meta.kind === 'route'
-      ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: none\nNew message: ' + e.messages[1].content}]
+      ? [{role:'system',content:router.systemPrompt()}, {role:'user',content:'Current focus project: '+(cfg.syntheticFocus||'none')+'\nNew message: ' + e.messages[1].content}]
       : e.messages.slice(0,2), stream: true, think: cfg.benchmarkThinking || false,
     ...(e.meta.kind === 'route' && { format: router.schema() }),
     // Thinking tokens count toward num_predict: give a thinking trial the same room for its visible answer.
@@ -199,11 +199,31 @@ async function health(cfg) {
   return result;
 }
 
+async function screen(cfg,explicit=[],manual=false,dir=hub()){
+  const signal=cfg.benchmarkSignal;
+  return require('./model-screen').screen(cfg,{dir,manual,explicit,signal,
+    inventory:async()=>(await (await request(cfg,'tags')).json()).models,
+    infer:async(name,c)=>{
+      const context={...cfg,syntheticFocus:c.focus,benchmarkThinking:false,
+        benchmarkSignal:AbortSignal.any([signal,AbortSignal.timeout(manual?90000:30000)])};
+      const model=await localTag(context,name);
+      const result=await generate(context,model,{meta:{kind:'route'},messages:[null,{content:c.text}]});
+      markUse(model);
+      return result.answer;
+    }});
+}
+async function idleScreen(cfg,dir=hub()){
+  if(controller || cfg.BAKEOFF_BACKGROUND==='off' || cfg.MODEL_SCREEN==='off')return;
+  controller=new AbortController();
+  try{return await screen({...cfg,benchmarkSignal:controller.signal},[],false,dir);}
+  finally{controller=undefined;}
+}
 async function run(cfg,role,explicit,judge,options) {
   if (controller) return 'A bake-off is already running.';
   controller = new AbortController();
   try {
     const context = {...cfg,benchmarkSignal:controller.signal};
+    if(role==='screen')return await screen(context,explicit,true,options?.dir);
     return role === 'memory' ? await memoryCheck(context,explicit,options) : await compare(context,role,explicit,judge,options);
   }
   finally { controller = undefined; }
@@ -479,7 +499,7 @@ async function practice(cfg,tasks,judge,dir=hub()) {
   }
 }
 
-module.exports = { readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor, localTag, markUse };
+module.exports = { idleScreen, readiness, practice, practiceSummary, run, stop, inventory, health, eligible, heldOut, casesFor, localTag, markUse };
 
 const feedback = require('./feedback');
 function routeSummary(cfg,phrases,dir=hub()) {
