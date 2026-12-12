@@ -6,6 +6,29 @@ const pilot=require('../autopilot');
 const now=Date.parse('2026-12-11T12:00:00Z');
 const ago=days=>new Date(now-days*86400000).toISOString();
 const scope={channel:'hq',repo:'x3-discord-admin-ai',now};
+test('all project modes appear, while local planning requires a disclosed local goal',()=>{
+  const names=['x3','retro','hub','bridges','trading','bridges-test','sixes','crease'];
+  const projects=Object.fromEntries(names.map(n=>[n,n]));
+  const state={tasks:{T7:build(7,0,{repo:'bridges',status:'planned',checkResults:[]}),
+    T8:build(8,0,{repo:'bridges',profile:'bridges-founders'}),
+    T9:build(9,0,{repo:'bridges',channel:'private'})}};
+  const p=pilot.create({state,projects,now:()=>now,save:()=>{}});
+  const owner={channel:'hq',user:'1',owner:true};
+  const report=p.command('How are my projects doing?',owner);
+  for(const name of names) assert.ok(report.includes(name+' · '));
+  assert.match(report,/bridges · plan only · no standing goal · T7 · planned · review plan/);
+  assert.doesNotMatch(report,/T8|T9/);
+  assert.equal(p.projectReport('hq',{alerts:true}),'');
+  assert.match(p.command('start autopilot for all',owner),/suggest files for x3, hub, retro, trading, bridges/);
+  p.command('confirm autopilot',owner);
+  for(const name of names) {
+    const j=state.autopilot.jobs[name];
+    assert.equal(pilot.planningAccess(j,false,null,true),names.indexOf(name)<5);
+    assert.equal(pilot.planningAccess(j,false,{},true),false);
+    assert.equal(pilot.planningAccess(j,false,null,false),false);
+    assert.equal(pilot.planningAccess({...j,planAssist:undefined},false,null,true),false);
+  }
+});
 function build(n,days,extra={}) {
   return {id:'T'+n,n,channel:scope.channel,repo:scope.repo,profile:'owner',kind:'plan',status:'done',
     autopilot:'goal',approvedBy:'Autopilot',finished:ago(days),workflow:{checks:['x3']},

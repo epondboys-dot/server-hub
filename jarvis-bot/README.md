@@ -16,7 +16,7 @@ Jarvis allows 12 paid agent launch attempts per rolling 24 hours across standing
 
 The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. A change with a skipped review needs owner attention.
 
-With local help enabled, newly confirmed editable goals on X3, Hub and Retro give the installed Ollama agent model up to 15 seconds to choose up to five likely files from 80 filtered Git paths. The model receives the standing goal and filenames only. The paid planner verifies the choices. Missing or invalid responses fall back to normal planning. `local off` skips this assistance. Task details show the shortlist and weekly results count overlap with changed files. Overlap measures relevance only. Paid planning still runs.
+With local help enabled, newly confirmed goals on X3, Hub, Retro, Bridges and Trading give the installed Ollama agent model up to 15 seconds to choose up to five likely files from 80 filtered Git paths. The model receives the standing goal and filenames only. The paid planner verifies the choices. Missing or invalid responses fall back to normal planning. `local off` skips this assistance. Remote PA PC and Base44 work skips this step. Planning help grants no edit permissions. The HQ project report includes planning-only projects and shows missing check history explicitly.
 
 Jarvis classifies failed checks locally before saving results. The agent receives fixed failure categories and suggested checks. Setup failures and unverified checks block automatic code repair, including when another test fails in the same run.
 
