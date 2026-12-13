@@ -408,6 +408,8 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.match(calls[2],/Jarvis tests failed/);
   assert.equal(t.repair.before[0].status,'failed');
   assert.equal(t.repair.before[0].reason,'assertion failed');
+  assert.equal(t.repair.before[0].counts.total,1);
+  assert.equal(t.checkResults[0].counts.total,1);
   assert.equal(t.checkedHead,git('rev-parse','jarvis/T1'));
   assert.equal(t.checkedTree,git('rev-parse','jarvis/T1^{tree}'));
   assert.equal(t.repair.beforeHead,git('rev-parse','jarvis/T1^'));

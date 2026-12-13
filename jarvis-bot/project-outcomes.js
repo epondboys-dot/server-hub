@@ -65,6 +65,8 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
   if(latest?.checkedHead && latest.merged && latest.mergedHead!==latest.checkedHead)
     issues.push(latest.id+' · merged revision '+(latest.mergedHead?'differs from tested revision':'unconfirmed'));
   if(latest)for(const r of latest.checkResults) {
+    if(Object.hasOwn(labels,r.key) && r.status==='unverified' && r.reason==='test coverage changed')
+      issues.push(labels[r.key]+' · '+latest.id+' repair needs review · compare test discovery, skips and expected failures');
     if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
     const base=finished.findLast(t=>t!==latest && t.merged && verified(t) &&
       t.checkResults.some(c=>c.key===r.key && Number.isSafeInteger(c.passed)));
@@ -72,6 +74,8 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
     const prior=base.checkResults.find(c=>c.key===r.key);
     if(r.passed<prior.passed || r.skipped>prior.skipped)
       issues.push(labels[r.key]+' · check test coverage · '+base.id+' → '+latest.id+' · '+prior.passed+' → '+r.passed+' passed, '+(prior.skipped||0)+' → '+(r.skipped||0)+' skipped');
+    if(prior.counts && r.counts && r.counts.expectedFailures>prior.counts.expectedFailures)
+      issues.push(labels[r.key]+' · '+base.id+' → '+latest.id+' · expected failures increased from '+prior.counts.expectedFailures+' to '+r.counts.expectedFailures);
   }
   const current=rates(recent), prior=rates(previous);
   const lines=[...issues];

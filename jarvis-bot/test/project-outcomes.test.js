@@ -43,6 +43,17 @@ test('lower pass counts flag a coverage change against the latest verified merge
   assert.doesNotMatch(analyze(rows,scope).issues.join(' '),/coverage/);
 });
 
+test('one weakened repair alerts immediately and new expected failures surface even with more passes',()=>{
+  const row=(n,expectedFailures)=>build(n,3-n,{merged:true,checkResults:[
+    {key:'x3',status:'passed',passed:n,counts:{expectedFailures}}]});
+  const rows=[row(1,0),row(2,1)];
+  assert.match(analyze(rows,scope).issues.join(' '),/expected failures increased from 0 to 1/);
+  rows.push(build(3,0,{checkResults:[{key:'x3',status:'unverified',reason:'test coverage changed',detail:'private'}]}));
+  const alerts=analyze(rows,scope).issues.join(' ');
+  assert.match(alerts,/T3 repair needs review/);
+  assert.doesNotMatch(alerts,/private/);
+});
+
 test('retries never inflate first pass results',()=>{
   const row=build(1,0,{checkResults:[{key:'x3',status:'passed',retry:'resource busy'}]});
   assert.match(analyze([row],scope).lines.join(' '),/0\/1 passed first try · 1\/1 passed after local retry alone/);

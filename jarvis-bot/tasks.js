@@ -863,7 +863,10 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
       else {
         const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(err || out).trim().slice(-600);
         const failure = new Error(`${label} stopped (code ${code}). ${detail}`);
-        if(check) failure.checkReason=detail;
+        if(check) {
+          failure.checkReason=detail;
+          if(!expired)failure.testCounts=bin===X3_PY?flow.counts('x3',err):flow.counts('unit',out);
+        }
         if (id === 'sixes-build') failure.buildReport = require('./build-failure').buildFailure(out,err);
         reject(failure);
       }
