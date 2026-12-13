@@ -40,6 +40,7 @@ function canRepair(results) {
 }
 
 const guidance={
+  'test coverage changed':'Compare test discovery, skips and expected failures before accepting this repair.',
   'layout defect':'Reproduce overflow, clipping or an obstructed control at the reported viewport before editing.',
   'layout check unavailable':'Check the built home page, catalog navigation and WebKit before retrying.',
   'build required':'The layout check needs a successful build.',

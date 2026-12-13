@@ -51,6 +51,30 @@ function report(task) {
     (r.reason?' ('+r.reason+')':'')+(r.detail?' · '+r.detail:'')+(r.retry?' · retried after '+r.retry:'')).join(' · ')+'.';
 }
 
+// Retain only numeric summaries, including when the runner exits nonzero.
+function counts(key,raw) {
+  if(!['hub','x3','unit','browser','firefox'].includes(key))return {};
+  const text=String(raw).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').replace(/\r/g,'\n');
+  const n=re=>Number([...text.matchAll(re)].at(-1)?.[1] || 0);
+  let total,skipped,expectedFailures=0;
+  if(key==='x3'){
+    const summary=[...text.matchAll(/^Ran (\d+) tests? in [^\n]+\s+^(?:OK|FAILED)(?: \(([^\n]*)\))?\s*$/gm)].at(-1);
+    if(!summary)return {};
+    total=Number(summary[1]);
+    skipped=Number(summary[2]?.match(/\bskipped=(\d+)/)?.[1] || 0);
+    expectedFailures=Number(summary[2]?.match(/\bexpected failures=(\d+)/)?.[1] || 0);
+  }else if(/^[ \t]*(?:#|ℹ) tests \d+/m.test(text)){
+    total=n(/^[ \t]*(?:#|ℹ) tests (\d+)\s*$/gm);
+    skipped=n(/^[ \t]*(?:#|ℹ) skipped (\d+)\s*$/gm)+n(/^[ \t]*(?:#|ℹ) todo (\d+)\s*$/gm);
+  }else{
+    skipped=n(/^\s*(\d+) skipped\b/gm);
+    total=skipped+['passed','failed','interrupted','flaky','did not run'].reduce((sum,label)=>
+      sum+n(new RegExp('^\\s*(\\d+) '+label+'\\b','gm')),0);
+  }
+  if(!Number.isSafeInteger(total)||total<=0||skipped+expectedFailures>total)return {};
+  return {total,skipped,expectedFailures};
+}
+
 function testEvidence(key,raw) {
   if(key==='layout')return require('./layout-check').evidence(raw);
   if(!['hub','x3','unit','browser','firefox'].includes(key))return null;
@@ -63,9 +87,11 @@ function testEvidence(key,raw) {
   const failed=count(/^\s*(?:#|ℹ)?\s*(?:fail|cancelled)\s+([1-9]\d*)\s*$/gim) ||
     count(/^\s*(\d+) (?:failed|flaky|interrupted|did not run)\b/gim) || /^\s*FAILED\b/m.test(text);
   if(failed)return {status:'failed',reason:'runner reported failures'};
-  const verified=key==='x3'?ran>skipped && /^OK(?:\s*\(.*\))?\s*$/m.test(text):passed>0;
+  const summary=key==='x3'?counts(key,text):{};
+  const actual=ran-summary.skipped-summary.expectedFailures;
+  const verified=key==='x3'?summary.total===ran && actual>0 && /^OK(?:\s*\(.*\))?\s*$/m.test(text):passed>0;
   if(!verified)return {status:'unverified',reason:'no passing tests reported'};
-  return {status:'passed',passed:key==='x3'?ran-skipped:passed,skipped};
+  return {status:'passed',passed:key==='x3'?actual:passed,skipped:summary.skipped??skipped};
 }
 
 async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()=>new Promise(resolve=>setTimeout(resolve,3000))}={}) {
@@ -109,9 +135,23 @@ async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()
       result.status='passed';
       const output=typeof info==='string' ? info : info?.output || '';
       const evidence=testEvidence(key,output);
-      if(evidence)Object.assign(result,evidence);
+      if(evidence){
+        Object.assign(result,evidence);
+        const current=counts(key,output);
+        if(current.total)result.counts=current;
+        const before=task.repair?.before?.find(r=>r.key===key)?.counts;
+        if(before && result.status==='passed' && (!current.total || current.total<before.total ||
+          current.skipped>before.skipped || current.expectedFailures>before.expectedFailures)){
+          result.status='unverified';
+          result.reason='test coverage changed';
+          result.detail='tests '+before.total+' → '+(current.total||'unknown')+
+            (current.total?', skipped or todo '+before.skipped+' → '+current.skipped+
+              ', expected failures '+before.expectedFailures+' → '+current.expectedFailures:'');
+        }
+      }
       if(result.status==='passed')result.reason=[info?.installed?'Firefox installed':'',
-        result.passed && result.passed+' passed',result.skipped && result.skipped+' skipped'].filter(Boolean).join(', ');
+        result.passed && result.passed+' passed',result.skipped && result.skipped+' skipped',
+        result.counts?.expectedFailures && result.counts.expectedFailures+' expected failures'].filter(Boolean).join(', ');
     } catch (error) {
       if (task.cancelRequested || error.cancelled) {
         result.status='stopped';
@@ -120,6 +160,7 @@ async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()
       }
       result.status='failed';
       result.reason=diagnostics.classify(error);
+      if(['x3','hub','unit','browser','firefox'].includes(key) && error.testCounts?.total)result.counts=error.testCounts;
     }
     result.ms=Date.now()-result.started;
     save();
@@ -230,4 +271,4 @@ function followUp(text) {
   return null;
 }
 
-module.exports={testEvidence,mentionedIds,referenced,labels,prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};
+module.exports={counts,testEvidence,mentionedIds,referenced,labels,prepareBrowser,retroCheck,followUp,propose,preview,report,verify,recent,context,recap};

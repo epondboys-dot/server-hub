@@ -37,6 +37,8 @@ New goals include project readiness checks, merged milestones from the same goal
 
 Jarvis can now take a seven-day goal in owner HQ after a scope preview and confirmation. The idle scheduler tracks outcomes, waits for merges and reports blockers. X3, Hub and Retro can run local branch work with fixed tests and one repair. Other projects require implementation approval. Background work is excluded from training. See the bot README for limits and controls.
 
+For repairs, compare available test totals before and after the change. Flag lost tests and new skips or expected failures before counting a recovery as verified.
+
 ## December 11, 2026 · Conversational project work
 
 Owner follow-ups can recall a project’s results and request the next plan in the same channel. New plans can bundle fixed checks into one approval. The planner gets recent task outcomes and common blocker names alongside existing owner feedback. This is context at request time. It changes neither model weights nor training permissions. See [the bot guide](jarvis-bot/README.md#working-by-conversation).

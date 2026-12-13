@@ -48,6 +48,8 @@ For a confirmed standing goal, ask “How’s X3 doing?” in owner HQ to see mi
 
 Newly confirmed goals share one repair attempt across test failures and reviewer findings. A reviewer must identify a changed file and added line. The builder checks the reported defect independently. Jarvis reruns checks and requests one more paid review if a fix changed the commit and passed. Unresolved findings appear in “what needs me?” and the initial finding stays in task details. Older confirmations keep their previous repair scope.
 
+When a runner reports test counts before a repair, Jarvis compares the retest against those counts. Fewer discovered tests, more skips or TODOs, more expected failures, or a missing retest count require review. X3 expected failures do not count as passes. The comparison stores counts only. It cannot detect a weakened assertion or a replacement test with the same totals.
+
 ## Working by conversation
 
 In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.
