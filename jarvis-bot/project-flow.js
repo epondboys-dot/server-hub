@@ -135,7 +135,7 @@ function context(task,tasks) {
     const blocked=t.empty || t.status!=='done' || t.checkResults?.some(r=>r.status==='failed');
     const topics=blocked ? ['firefox','webkit','playwright','dependencies','permissions','timeout','build','tests']
       .filter(word=>result.toLowerCase().includes(word)) : [];
-    const recovered=t.repair?.finished && t.merged && t.checkResults?.every(r=>r.status==='passed')
+    const recovered=t.merged && require('./repair-evidence').recovered(t)
       ? t.repair.before.filter(r=>r.status==='failed').map(r=>labels[r.key]).join(', ') : '';
     return [t.id,t.empty?'no changes':t.status,t.request && 'asked: '+JSON.stringify(mask(String(t.request)).replace(/\s+/g,' ').trim().slice(0,120)),
       topics.join(', '),report(t),

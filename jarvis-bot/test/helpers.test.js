@@ -155,12 +155,14 @@ test('tasks merged on GitHub by hand are noticed: merged PR, or nothing left tha
     const u = String(url);
     const json = body => ({ ok: true, json: async () => body });
     if (/pulls\?state=closed/.test(u)) return json(/T28/.test(decodeURIComponent(u)) ? [{ number: 2, merged_at: '2026-11-28T15:00:00Z',
-      base: { ref: 'main' }, head: { ref: 'jarvis/T28', repo: { full_name: 'epondboys-dot/ai-daytrading-bot' } } }] : []);
-    if (/compare\/main\.\.\..*T29/.test(decodeURIComponent(u))) return json({ ahead_by: 0, behind_by: 4 });
+      base: { ref: 'main' }, head: { sha:'a'.repeat(40),ref: 'jarvis/T28', repo: { full_name: 'epondboys-dot/ai-daytrading-bot' } } }] : []);
+    if (/compare\/main\.\.\..*T29/.test(decodeURIComponent(u))) return json({ ahead_by: 0, behind_by: 4, merge_base_commit:{sha:'b'.repeat(40)} });
     return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ message: 'Not Found' }) };
   });
   assert.equal(await tasks.reconcileMerged({ JARVIS_PUSH_TOKEN: 'test' }, true), 2);
   assert.equal(s.tasks.T28.pr, 2);
+  assert.equal(s.tasks.T28.mergedHead,'a'.repeat(40));
+  assert.equal(s.tasks.T29.mergedHead,'b'.repeat(40));
   assert.ok(s.tasks.T29.merged);
   assert.equal(s.tasks.T30.merged, undefined); // branch gone and no merged PR: left alone
   assert.doesNotMatch(attention('c', 1), /T28|T29/);

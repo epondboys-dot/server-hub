@@ -18,6 +18,7 @@ const localAgent = require('./local-agent');
 const researchCheck = require('./research-check');
 const flow = require('./project-flow');
 const pilot = require('./autopilot');
+const evidence = require('./repair-evidence');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 let training = null; try { training = require('./training'); } catch {}
 
@@ -378,14 +379,18 @@ async function reconcileMerged(cfg, force = false) {
       let cmp;
       try { cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`); }
       catch (e) { if (!/GitHub 404/.test(e.message)) throw e; } // GitHub may delete a branch after merge.
-      if (cmp?.ahead_by === 0) { t.merged = new Date().toISOString(); t.mergedOutside = true; found++; continue; }
+      if (cmp?.ahead_by === 0) {
+        t.merged = new Date().toISOString(); t.mergedOutside = true;
+        if(cmp.merge_base_commit?.sha)t.mergedHead=cmp.merge_base_commit.sha;
+        found++; continue;
+      }
       const head = cmp?.commits?.at(-1)?.sha;
       if (cmp && !head) continue;
       const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&base=main&head=${encodeURIComponent(`${owner}:${branch}`)}`);
       const pr = prs.find(p => p.merged_at && p.base?.ref === 'main' && p.head?.ref === branch &&
         p.head.repo?.full_name?.toLowerCase() === slug.toLowerCase() &&
         (cmp ? p.head.sha === head : !(Date.parse(t.pushed) > Date.parse(p.merged_at))));
-      if (pr) { t.merged = pr.merged_at; t.pr = pr.number; t.mergedOutside = true; found++; }
+      if (pr) { t.merged = pr.merged_at; t.mergedHead=pr.head.sha; t.pr = pr.number; t.mergedOutside = true; found++; }
     } catch (e) { if (/no GitHub token|401|403/.test(e.message)) break; } // 404 = branch gone and no merged PR: leave it
   }
   if (found) save();
@@ -1430,7 +1435,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     t.queued = false;
     if (t.status !== approvedStatus) { save(); return; }
     // Review and verification evidence belongs to one worktree attempt.
-    for(const key of ['checkResults','repair','review','reviewRequired','prepared','finished','doneBy']) delete t[key];
+    for(const key of ['checkResults','checkedHead','checkedTree','repair','review','reviewRequired','prepared','finished','doneBy']) delete t[key];
     const machine = machineFor(t.repo, cfg);
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.
@@ -1537,7 +1542,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         await verifyProject(t,cfg,wt,null,ctx.pilot ? {
           allowed:()=>ctx.allowed() && !cancelled(t.id),retry:ctx.pilot.localRetry===true
         } : undefined);
-        if(ctx.pilot) assertCheckedTree(head);
+        if(ctx.pilot) {
+          assertCheckedTree(head);
+          t.checkedHead=head;
+          t.checkedTree=git(wt,['rev-parse',head+'^{tree}']);
+        }
         if (t.workflow && !t.workflow.checks.includes('patch')) {
           try { git(wt,['diff','--check',t.base+'..HEAD']); }
           catch { t.checkResults.push({key:'patch',status:'failed'}); }
@@ -1561,6 +1570,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if(ctx.pilot) {
         await reviewChange();
         const repaired=await pilot.repair(t,{
+          history:Object.values(state.tasks),
           reviewRepair:ctx.pilot.reviewRepair,
           allowed:()=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && autopilot.available() &&
             restingUntil(t.doneBy)<=Date.now() && t.files.length>0,
@@ -1669,10 +1679,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       }
       const commits = git(dir, ['rev-list', '--count', `${t.base}..${branch}`]);
       if (commits === '0') return reply(`${t.id} has no changes to push.`);
+      const pushHead=git(dir,['rev-parse','refs/heads/'+branch]);
+      const warning=evidence.warning(t,pushHead);
+      if(warning) await reply(warning+'Pushing this branch for review only.');
       // A separate JARVIS_PUSH_TOKEN if set; otherwise Jarvis's saved GitHub login (owner, Nov 28: it has read and write).
       const authArgs = token ? ['-c', `http.https://github.com/.extraheader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`, '-c', 'credential.helper='] : [];
       execFileSync('git', ['-C', dir, ...authArgs,
-        'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+        'push', '--quiet', 'origin', `${pushHead}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
       t.pushed = new Date().toISOString(); save();
       const url = remoteWebUrl(src);
       return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\nNext: \`merge ${t.id}\`${t.repo === 'bridges-app' ? ' is done by a founder on GitHub' : ''}.${url ? ` To read the changes on GitHub: <${url}/compare/main...${branch}?expand=1>` : ''}`);
@@ -1805,16 +1818,17 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         const sha = await head();
         const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${sha}`);
         if (!cmp.ahead_by) return reply(`${t.id}'s branch has nothing that isn't already on main.`);
-        pendingMerge.set(t.id, { at: Date.now(), slug, sha });
+        const warning=evidence.warning(t,sha);
+        pendingMerge.set(t.id, { at: Date.now(), slug, sha, warning, author, channel:ctx.channel });
         const files = (cmp.files || []).map(f => f.filename);
-        return reply(`Merge **${t.id}** at \`${sha.slice(0, 8)}\` into main of ${slug}: ${cmp.ahead_by} commit(s), ${files.length} file(s)${files.length ? `: ${short(files.slice(0, 8).join(', '), 300)}` : ''}.` +
+        return reply(warning+`Merge **${t.id}** at \`${sha.slice(0, 8)}\` into main of ${slug}: ${cmp.ahead_by} commit(s), ${files.length} file(s)${files.length ? `: ${short(files.slice(0, 8).join(', '), 300)}` : ''}.` +
           `${cmp.behind_by ? ` Main has ${cmp.behind_by} newer commit(s); GitHub will refuse if they conflict.` : ''}\nSend \`confirm merge ${t.id}\` within 10 minutes to do it.`);
       }
       const p = pendingMerge.get(t.id);
-      if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge ${t.id}\` first so you can see what it changes.`);
+      if (!p || p.author!==author || p.channel!==ctx.channel || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge ${t.id}\` first so you can see what it changes.`);
       pendingMerge.delete(t.id);
       const changed = `The branch or pull request changed since your preview. Send \`merge ${t.id}\` to review it again.`;
-      if (p.slug !== slug || await head() !== p.sha) return reply(changed);
+      if (p.slug !== slug || await head() !== p.sha || evidence.warning(t,p.sha)!==p.warning) return reply(changed);
       const owner = slug.split('/')[0];
       let pr = null, m;
       try {

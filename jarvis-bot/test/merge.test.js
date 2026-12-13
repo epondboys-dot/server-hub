@@ -28,8 +28,8 @@ function scenario(t, { fallback = false, moveDuringMerge = false, repo = 'server
     if (url.endsWith('/merges')) return response(201, { sha: second });
     throw Error('Unexpected call: ' + url);
   });
-  const send = async command => {
-    await tasks.handle(command, 'owner', { GITHUB_OWNER: 'org', JARVIS_PUSH_TOKEN: 'test-only' }, async msg => replies.push(msg));
+  const send = async (command,user='owner',channel='hq') => {
+    await tasks.handle(command, user, { GITHUB_OWNER: 'org', JARVIS_PUSH_TOKEN: 'test-only' }, async msg => replies.push(msg),{channel});
     return replies.at(-1);
   };
   return { calls, task, send, move: () => { sha = second; } };
@@ -45,6 +45,25 @@ for (const fallback of [false, true]) {
     assert.equal(task.mergedHead, first);
   });
 }
+
+test('merge preview discloses stale evidence and must be repeated if warnings change',async t=>{
+  const {task,send,calls}=scenario(t);
+  task.checkedHead=second;
+  assert.match(await send('merge T51'),/changed since testing/);
+  task.checkedHead=first;
+  assert.match(await send('confirm merge T51'),/review it again/);
+  assert.match(await send('merge T51'),/lacks a complete/);
+  assert.ok(calls.every(c=>c.method==='GET'));
+});
+
+test('only the previewing account and channel can confirm a task merge',async t=>{
+  const {send,calls}=scenario(t);
+  await send('merge T51');
+  assert.match(await send('confirm merge T51','other'),/first so you can see/);
+  assert.match(await send('confirm merge T51','owner','other'),/first so you can see/);
+  assert.ok(calls.every(c=>c.method==='GET'));
+  assert.match(await send('confirm merge T51'),/Merged/);
+});
 
 test('a changed branch consumes the preview without sending any merge request', async t => {
   const { calls, move, task, send } = scenario(t);
