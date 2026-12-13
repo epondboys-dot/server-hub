@@ -271,6 +271,40 @@ test('changed or cancelled plans, pauses and expiration prevent deferred approva
   }
 });
 
+test('queue preview follows actual starts, scopes goals and shows limits without changing state',async()=>{
+  const f=fixture();
+  f.enable('retro and x3 and bridges');
+  const before=JSON.stringify(f.state);
+  assert.match(f.say('What’s next on autopilot?'),/1\. x3 · plan and check[\s\S]*bridges · plan only/);
+  assert.equal(f.say('project queue',{...owner,owner:false}),null);
+  for(const diff of [{user:'other'},{channel:'other'}])
+    assert.match(f.say('Which project is next?',{...owner,...diff}),/No standing goals/);
+  assert.equal(JSON.stringify(f.state),before);
+  await f.tick();
+  assert.match(f.actions[0],/^plan x3 /);
+  assert.match(f.say('Show me my project queue'),/Fresh starts allowed[\s\S]*1\. retro[\s\S]*x3 · waiting for merge/);
+  f.p.configureBudget(0);
+  assert.match(f.say('What can you work on next?'),/waiting for paid capacity/);
+  f.advance();
+  await f.tick();
+  assert.equal(f.actions.length,2);
+});
+
+test('due setup retries yield to an untouched project and saved plans bypass the fresh-start delay',async()=>{
+  const f=fixture();f.enable('x3 and hub');
+  await f.tick({handle:async(cmd,c)=>c.waitForSetup('X3 Python')});
+  f.advance(1800001);
+  assert.match(f.say('autopilot queue'),/1\. hub[\s\S]*2\. x3 · retry planning/);
+  await f.tick({idle:()=>!f.actions.length});
+  assert.match(f.actions[0],/^plan hub /);
+  assert.match(f.say('project queue'),/1\. hub · resume T1/);
+  await f.tick();
+  assert.equal(f.actions[1],'approve T1');
+  f.advance();
+  await f.tick();
+  assert.match(f.actions[2],/^plan x3 /);
+});
+
 test('X3 leads equal priorities and suggestions are short and filtered',async()=>{
   const f=fixture();
   f.enable('retro');

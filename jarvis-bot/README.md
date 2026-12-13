@@ -333,6 +333,8 @@ Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollam
 
 ## Test evidence
 
+Ask “What will you work on next?” in HQ to see your approved autopilot queue, current blockers, rolling start limits and paid capacity. This read-only preview uses the scheduler's current ordering. Saved plans resume first. Projects with fewer cycles used come next. At equal cycle counts fresh work precedes retries and X3 leads ties. The preview covers your goals here, while daily limits are shared. The actual start depends on idle time, agent availability and other work.
+
 Autopilot records the Git commit and file tree around a repair. Repair credit requires changed files, passing checks and a clear review of the tested commit. A merged task also needs a matching branch revision. Older retests without these records remain in history. When the same failure category recurs in the same suite and approved goal, Jarvis can point the repair agent to up to two matching merged Git ranges. The agent must reproduce the issue independently. This uses task history without updating model weights.
 
 For tasks with recorded revisions, Jarvis warns on push and merge preview when the tested revision differs or verification is incomplete. A push still publishes the requested branch for review. Confirm a task merge from the same account and channel that saw the preview.

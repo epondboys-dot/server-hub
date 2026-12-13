@@ -211,6 +211,34 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       renewable(j) && 'To continue, say “renew autopilot for '+j.name+'”.'
     ].filter(Boolean).join('\n');
   }
+  // The preview and scheduler share selection. A saved plan costs no new start.
+  function queueFor(scoped) {
+    const candidates=scoped.filter(j=>live(j) && !j.inFlight);
+    const saved=candidates.filter(j=>resumable(j,state.tasks[j.task]));
+    const ready=candidates.filter(j=>status(j)==='ready').sort((x,y)=>
+      x.count-y.count || Number(Boolean(x.retryAt))-Number(Boolean(y.retryAt)) ||
+      Number(y.name==='x3')-Number(x.name==='x3') || (x.started || 0)-(y.started || 0));
+    const starts=state.autopilot.starts.filter(at=>at>now()-DAY).sort((a,b)=>a-b);
+    const earliest=Math.max(starts.length>=4?starts[starts.length-4]+DAY:0,
+      starts.length?starts.at(-1)+15*60000:0);
+    return {saved,ready,starts,earliest};
+  }
+  function queueReport(channel,user) {
+    const scoped=jobs().filter(j=>j.channel===channel && j.user===user && projects[j.name]===j.repo);
+    if(!scoped.length)return 'No standing goals for you here.';
+    const {saved,ready,starts,earliest}=queueFor(scoped);
+    const order=[...saved,...ready];
+    const pending=scoped.filter(j=>!order.includes(j));
+    return ['Your autopilot queue · '+starts.length+'/4 starts in 24h',
+      budget(),!available() && 'Automatic work is waiting for paid capacity.',
+      !order.length && 'No eligible work right now.',
+      ready.length && earliest>now() && 'Fresh starts allowed <t:'+Math.ceil(earliest/1000)+':R> at the earliest.',
+      ...order.map((j,i)=>(i+1)+'. '+j.name+' · '+(saved.includes(j)?'resume '+j.task:
+        j.retryAt?'retry planning':canEdit(j.name,j.goal)?'plan and check':'plan only')+' · '+j.count+'/3 cycles used'),
+      ...pending.map(j=>j.name+' · '+status(j)+(renewable(j)?' · eligible for renewal':'')),
+      'Order can change as agents become idle, goals expire or other work arrives.'
+    ].filter(Boolean).join('\n');
+  }
   function decisions(channel) {
     const lines=[];
     for(const j of jobs().filter(j=>j.channel===channel && projects[j.name]===j.repo)) {
@@ -228,6 +256,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
+    if(/^(?:what(?:'s| is) next (?:on|for) autopilot|what (?:will|can) you work on next|which project is next|(?:show (?:me )?)?(?:my |the )?(?:project|autopilot) queue)[?!.]*$/i.test(text.replace(/’/g,"'")))
+      return queueReport(channel,user);
     const map=/^(?:show (?:me )?)?(?:(?:the|my) )?(?:([\w-]+) )?roadmap[?!.]*$/i.exec(text);
     const renew=/^(?:renew autopilot(?: for)? ([\w-]+)|keep ([\w-]+) going for another week)[.!]?$/i.exec(text);
     if(map || renew) {
@@ -348,13 +378,12 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
   async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true}) {
     if(active || !state.autopilot || !idle() || !agentsReady() || !available()) return;
     const a=state.autopilot;
-    a.starts=a.starts.filter(at=>at>now()-DAY);
-    const candidates=jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
-      projects[job.name]===job.repo && live(job) && !job.inFlight);
-    const saved=candidates.find(job=>resumable(job,state.tasks[job.task]));
-    if(!saved && (a.starts.length>=4 || a.starts.some(at=>at>now()-15*60000))) return;
-    const j=saved || candidates.filter(job=>status(job)==='ready').sort((x,y)=>
-      x.count-y.count || Number(y.name==='x3')-Number(x.name==='x3') || (x.started || 0)-(y.started || 0))[0];
+    const queue=queueFor(jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
+      projects[job.name]===job.repo));
+    a.starts=queue.starts;
+    const saved=queue.saved[0];
+    if(!saved && queue.earliest>now())return;
+    const j=saved || queue.ready[0];
     if(!j) return;
     active=j;
     if(!saved) {
