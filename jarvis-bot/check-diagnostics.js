@@ -4,12 +4,14 @@
 const blockers=[
   [/\b(?:ENOSPC|no space left on device|disk quota exceeded)\b/i,'disk full'],
   [/\b(?:EACCES|EPERM|permission denied|operation not permitted)\b/i,'permission denied'],
-  [/\b(?:EADDRINUSE|address already in use)\b/i,'port in use'],
-  [/\b(?:EAGAIN|EBUSY|resource temporarily unavailable)\b/i,'resource busy'],
   [/\b(?:ECONNREFUSED|ENETUNREACH|EAI_AGAIN|unreachable|could not resolve|connection refused)\b/i,'connection unavailable'],
   [/timed out|time limit|\bETIMEDOUT\b/i,'time limit'],
   [/executable doesn.t exist|browserType\.launch:.*executable.*missing/i,'browser unavailable'],
-  [/\b(?:ModuleNotFoundError|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ENOENT)\b|cannot find module|no module named|command not found|dependencies missing|no such file or directory/i,'missing prerequisite']
+  [/\b(?:ModuleNotFoundError|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ENOENT)\b|cannot find module|no module named|command not found|dependencies missing|no such file or directory/i,'missing prerequisite'],
+  // Only retry contention after excluding hard setup failures and timeouts.
+  [/\b(?:EADDRINUSE|address already in use)\b/i,'port in use'],
+  [/\b(?:SQLITE_(?:BUSY|LOCKED)(?:_[A-Z]+)?|sqlite3\.OperationalError:\s*database(?: table| schema)? is locked)\b/i,'database busy'],
+  [/\b(?:EAGAIN|EBUSY|resource temporarily unavailable|device or resource busy)\b/i,'resource busy']
 ];
 const defects=[
   [/\b(?:SyntaxError|IndentationError|TS\d{4})\b/i,'syntax or compiler error'],
@@ -46,6 +48,7 @@ const guidance={
   'build required':'The layout check needs a successful build.',
   [unknown]:'Inspect the runner exit and local logs before changing code.',
   'resource busy':'Check for a busy file or process limit before retrying.',
+  'database busy':'Check for overlapping SQLite writers or an open transaction. Leave database and lock files intact.',
   'runner reported failures':'Inspect failed, flaky or interrupted tests before accepting the result.',
   'disk full':'Check free disk space before retrying.',
   'permission denied':'Check file access for the Jarvis account.',

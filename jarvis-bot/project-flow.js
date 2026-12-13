@@ -121,13 +121,14 @@ async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()
         const reason=diagnostics.classify(error);
         if(!retry || !task.autopilot || task.repair || task.checkResults.some(r=>r.retry) ||
           error.cancelled || !['hub','x3','unit','browser','firefox'].includes(key) ||
-          !['port in use','resource busy'].includes(reason))throw error;
+          !['port in use','resource busy','database busy'].includes(reason))throw error;
         guard();
         await wait();
         guard();
         if(JSON.stringify(propose(task))!==JSON.stringify(expected) ||
           JSON.stringify(task.workflow)!==JSON.stringify(expected))throw Object.assign(Error('Scope changed'),{cancelled:true});
         result.retry=reason;
+        if(error.testCounts?.total)result.retryCounts=error.testCounts;
         save();
         info=await execute(key,false);
       }
@@ -139,7 +140,7 @@ async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()
         Object.assign(result,evidence);
         const current=counts(key,output);
         if(current.total)result.counts=current;
-        const before=task.repair?.before?.find(r=>r.key===key)?.counts;
+        const before=result.retryCounts || task.repair?.before?.find(r=>r.key===key)?.counts;
         if(before && result.status==='passed' && (!current.total || current.total<before.total ||
           current.skipped>before.skipped || current.expectedFailures>before.expectedFailures)){
           result.status='unverified';
