@@ -29,6 +29,8 @@ New editable goals use optional local file selection from the checked-out revisi
 
 Owner HQ compares first-pass and repaired builds over consecutive seven-day windows. The morning briefing flags recurring check failures and aging work. Planners receive scoped check history using fixed check names and task IDs.
 
+Repeated local retries and verified merged repairs provide prevention suggestions for the same goal. Derive them from 14 days of existing task outcomes, without retaining new logs or changing model weights.
+
 New goals persist up to two suggested next steps. A completed plan deferred by foreground work can continue from the saved task after restart. The scheduler rechecks scope, eligibility and checkout revision before editing and prioritizes X3 among equally served projects.
 
 New goal confirmations allow the single repair attempt to cover an independent review finding on an added line. A changed repair commit needs fresh checks and a fresh review. HQ project progress uses persisted tasks and the rolling scheduler budget.
