@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 12, 2026 · Continuing a goal
 
+Search records the embedding model and vector width. On a model-name change the bot stages replacement vectors at startup while searches use the prior index. This rebuild leaves skill cards, training records and source freshness unchanged.
+
 Local project research checks source freshness, stops duplicate tool loops and reports fixed handoff reasons over seven days. Track completion separately from owner-verified correctness.
 
 HQ and restricted project channels share a read-only prioritization rule. The owner can compare open work across projects. Founders see only their own outstanding channel tasks in this answer.

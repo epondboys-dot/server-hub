@@ -18,7 +18,8 @@ const KB_DIR = process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge');
 const TASKS_FILE = path.join(HOME, 'hub', 'tasks', 'tasks.json');
 const BRIEFINGS = path.join(HOME, 'hub', 'briefings');
 let OLLAMA = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
-const EMBED_MODEL = process.env.KB_EMBED_MODEL || 'nomic-embed-text';
+const legacyModel='nomic-embed-text';
+let EMBED_MODEL = process.env.KB_EMBED_MODEL || legacyModel;
 let CHAT_MODEL = process.env.OLLAMA_AGENT_MODEL || process.env.OLLAMA_MODEL || 'qwen3:30b';
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', 'dist', 'build', '__pycache__', '.next', 'coverage', 'vendor', 'Binaries', 'Intermediate', 'Saved', 'DerivedDataCache', 'qa', 'runtime', '.pytest_cache', '.mypy_cache']);
 const TEXT_EXT = new Set(['.md', '.txt']);
@@ -52,13 +53,18 @@ async function ollama(route, body, timeoutMs = 600000, stop) {
   if (!res.ok) throw new Error(`Ollama ${route} answered HTTP ${res.status}`);
   return res.json();
 }
-async function embed(texts,stop) {
+async function checkWeights(model,stop) {
+  if(!/^[\w./:-]+$/.test(model) || /cloud/i.test(model))throw Error('Knowledge requires installed local weights.');
+  const info=await ollama('/api/show',{model},10000,stop);
+  if(!info.details?.family || info.remote_model || info.remote_host)throw Error('Knowledge requires installed local weights.');
+}
+async function embed(texts,stop,model=EMBED_MODEL) {
   const out = [];
   for (let i = 0; i < texts.length; i += 16) {
     const input = texts.slice(i, i + 16).map(t => t.slice(0, 6000));
-    const j = await ollama('/api/embed', { model: EMBED_MODEL, input },undefined,stop);
+    const j = await ollama('/api/embed', { model, input },undefined,stop);
     if (!Array.isArray(j.embeddings) || j.embeddings.length !== input.length ||
-        j.embeddings.some(v => !Array.isArray(v) || !v.length || !v.every(Number.isFinite))) {
+        j.embeddings.some(v => !Array.isArray(v) || !v.length || !v.every(x=>Number.isFinite(x) && Number.isFinite(Math.fround(x))) || !v.some(x=>Math.fround(x)!==0))) {
       throw new Error('Ollama returned incomplete search vectors. Try learning again.');
     }
     out.push(...j.embeddings);
@@ -66,6 +72,7 @@ async function embed(texts,stop) {
   return out;
 }
 async function generate(prompt, numCtx = 16384, fromAsk = false) {
+  await checkWeights(CHAT_MODEL);
   const j = await ollama('/api/chat', { model: CHAT_MODEL, stream: false, think: false, options: { num_ctx: numCtx, temperature: 0.2 },
     messages: [{ role: 'system', content: 'You write short, accurate notes for a private engineering knowledge base. Use only the material given. Say "not in the material" rather than guess. Never include secrets.' }, { role: 'user', content: prompt }] });
   if (fromAsk && j.message?.content) observedModel = j.model || null;
@@ -186,8 +193,16 @@ function reviewerFeedback() {
   }));
 }
 
+let background;
+function stopReindex(){ background?.abort(); }
+async function reindex(){
+  if(background)return {busy:true};
+  background=new AbortController();
+  try{return await learn({cards:false,reindexOnly:true,stop:background.signal});}
+  finally{background=undefined;}
+}
 // ---------- learning ----------
-async function learn({ cards = true, log = console.log } = {}) {
+async function learn({ cards = true, log = console.log, reindexOnly=false, stop } = {}) {
   // A separate SQLite file arbitrates between the Discord process and the nightly CLI.
   // Its OS lock releases on exit, and readers of the actual index remain independent.
   const lock = new DatabaseSync(path.join(KB_DIR, 'learn-lock.sqlite'));
@@ -204,8 +219,14 @@ async function learn({ cards = true, log = console.log } = {}) {
       } catch (e) { console.error('learn progress:', e.message); }
     };
     try {
+      const model=EMBED_MODEL;
+      const stored=d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value;
+      const rebuild=stored!==model;
+      if(reindexOnly && (!rebuild || !d.prepare('SELECT 1 FROM chunks LIMIT 1').get()))return {unchanged:true};
       progress(phase);
-      const result = await refreshIndex(d, cards, log, progress);
+      await checkWeights(model,stop);
+      const result = reindexOnly ? await migrate(d,model,progress,stop) :
+        await refreshIndex(d, cards, log, progress,model,rebuild);
       progress(`${result.projects} projects, ${result.passages} passages, ${result.embedded} newly indexed`, 'complete');
       return result;
     } catch (e) {
@@ -216,7 +237,48 @@ async function learn({ cards = true, log = console.log } = {}) {
   } finally { lock.close(); }
 }
 
-async function refreshIndex(d, cards, log, progress) {
+function validateWidth(vector,width) {
+  if(width && vector.length!==width)throw Error('Embedding dimensions changed. The previous index is preserved.');
+  return vector.length;
+}
+function publishModel(d,model,width) {
+  if(model!==EMBED_MODEL)throw Error('Embedding configuration changed during refresh.');
+  const set=d.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)');
+  set.run('embedModel',model);
+  set.run('embedWidth',String(width));
+}
+
+// Only replace vectors. Do not collect examples, rewrite cards, or change source freshness.
+async function migrate(d,model,progress,stop) {
+  d.exec('CREATE TEMP TABLE vectors(hash TEXT PRIMARY KEY, embedding BLOB NOT NULL)');
+  const insert=d.prepare('INSERT INTO vectors VALUES (?,?)');
+  const batch=d.prepare('SELECT hash, project, source, heading, text FROM chunks WHERE hash>? ORDER BY hash LIMIT 64');
+  const {total,projects}=d.prepare('SELECT count(*) total, count(DISTINCT project) projects FROM chunks').get();
+  let cursor='',embedded=0,width=0;
+  for(;;){
+    const rows=batch.all(cursor);
+    if(!rows.length)break;
+    progress('Rebuilding search vectors · '+embedded+' of '+total);
+    const vectors=await embed(rows.map(b=>b.project+' · '+b.source+' · '+b.heading+'\n'+b.text),stop,model);
+    rows.forEach((b,i)=>{
+      width=validateWidth(vectors[i],width);
+      insert.run(b.hash,Buffer.from(new Float32Array(vectors[i]).buffer));
+    });
+    cursor=rows.at(-1).hash;
+    embedded+=rows.length;
+  }
+  stop?.throwIfAborted();
+  if(!width || embedded!==total)throw Error('Incomplete index rebuild.');
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    d.exec('UPDATE chunks SET embedding=(SELECT embedding FROM vectors WHERE vectors.hash=chunks.hash)');
+    publishModel(d,model,width);
+    d.exec('COMMIT');
+  } catch(e){if(d.isTransaction)d.exec('ROLLBACK');throw e;}
+  return {projects,passages:total,embedded};
+}
+
+async function refreshIndex(d, cards, log, progress,model,rebuild) {
   // Training examples for the local model (owner, Dec 2). Separate file; a failure here never stops learning.
   try { const tr = require('./training').collect(); log(`training examples: ${tr.total} (${tr.good} approved or merged)`); }
   catch (e) { log(`training examples not updated: ${e.message}`); }
@@ -270,21 +332,25 @@ ${material}\n\n${tasks}${verified}`);
   progress('Checking passages against the last completed index');
   for (const doc of docs) for (const p of splitPassages(doc.text)) {
     const h = sha(`${doc.project}\n${doc.source}\n${p.text}`); if (seen.has(h)) continue; seen.add(h);
-    if (!has.get(h)) fresh.push({ h, project: doc.project, source: doc.source, heading: p.heading, text: p.text });
+    if (rebuild || !has.get(h)) fresh.push({ h, project: doc.project, source: doc.source, heading: p.heading, text: p.text });
   }
   log(`${repos.length} projects, ${seen.size} passages, ${fresh.length} new to embed`);
   d.exec('CREATE TEMP TABLE staged AS SELECT * FROM chunks WHERE 0; CREATE TEMP TABLE retained(hash TEXT PRIMARY KEY)');
   const retain = d.prepare('INSERT INTO retained VALUES (?)');
   for (const h of seen) retain.run(h);
   const ins = d.prepare('INSERT INTO staged (hash, project, source, heading, text, embedding, seen) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  let width=rebuild?0:Number(d.prepare("SELECT value FROM meta WHERE key='embedWidth'").get()?.value || 0);
   for (let i = 0; i < fresh.length; i += 64) {
     progress(`Indexing new passages with Ollama: ${i} of ${fresh.length} staged`);
-    const batch = fresh.slice(i, i + 64), vecs = await embed(batch.map(b => `${b.project} · ${b.source} · ${b.heading}\n${b.text}`));
+    const batch = fresh.slice(i, i + 64), vecs = await embed(batch.map(b => `${b.project} · ${b.source} · ${b.heading}\n${b.text}`),undefined,model);
+    for(const v of vecs)width=validateWidth(v,width);
     batch.forEach((b, k) => ins.run(b.h, b.project, b.source, b.heading, b.text, Buffer.from(new Float32Array(vecs[k]).buffer), now));
   }
   progress('Publishing the new search index');
   d.exec('BEGIN IMMEDIATE');
   try {
+    if(rebuild)d.exec('DELETE FROM chunks');
+    publishModel(d,model,width);
     d.exec('INSERT INTO chunks (hash, project, source, heading, text, embedding, seen) SELECT hash, project, source, heading, text, embedding, seen FROM staged');
     const gone = d.prepare('DELETE FROM chunks WHERE hash NOT IN (SELECT hash FROM retained)').run().changes;
     d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', new Date().toISOString());
@@ -354,10 +420,17 @@ function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length;
 async function search(question, k = 8, project = null, stop) {
   const d = db();
   const columns = 'SELECT project, source, heading, text, embedding FROM chunks';
-  const rows = project ? d.prepare(columns + ' WHERE project = ?').all(project) : d.prepare(columns).all();
-  d.close();
+  let model,rows;
+  try {
+    d.exec('BEGIN');
+    model=d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value || legacyModel;
+    rows=project ? d.prepare(columns + ' WHERE project = ?').all(project) : d.prepare(columns).all();
+    d.exec('COMMIT');
+  } finally {d.close();}
   if (!rows.length) return [];
-  const [q] = await embed([question],stop);
+  await checkWeights(model,stop);
+  const [q] = await embed([question],stop,model);
+  if(rows.some(r=>r.embedding.byteLength!==q.length*4))throw Error('Search vector dimensions differ from the published index.');
   return rows.map(r => ({ ...r, score: cosine(q, new Float32Array(r.embedding.buffer, r.embedding.byteOffset, r.embedding.byteLength / 4)) }))
     .sort((a, b) => b.score - a.score).slice(0, k).map(({ embedding, ...r }) => r);
 }
@@ -398,11 +471,18 @@ function configure(cfg) {
   const url = cfg.OLLAMA_URL || OLLAMA;
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) throw Error('Knowledge requires local Ollama');
   OLLAMA = url;
+  EMBED_MODEL = cfg.KB_EMBED_MODEL?.trim() || process.env.KB_EMBED_MODEL || legacyModel;
   CHAT_MODEL = cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || CHAT_MODEL;
   observedModel = null;
 }
 function modelStatus() {
-  return 'Knowledge generation: '+CHAT_MODEL+' · last ask reply this session: '+(observedModel || 'unobserved');
+  const d=db();
+  try {
+    const model=d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value;
+    return 'Knowledge generation: '+CHAT_MODEL+' · last ask reply this session: '+(observedModel || 'unobserved')+
+      '\nSearch index · '+(model || 'unversioned')+' · configured '+EMBED_MODEL+
+      (model!==EMBED_MODEL?' · check learn status':'');
+  } finally {d.close();}
 }
 function stats() {
   const d = db(); const n = d.prepare('SELECT project, COUNT(*) n FROM chunks GROUP BY project ORDER BY n DESC').all();
@@ -426,7 +506,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent };
+module.exports = { citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

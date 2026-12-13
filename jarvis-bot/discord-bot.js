@@ -191,6 +191,7 @@ function requestUpdate(modes) {
   queueUpdate(UPD_DIR, modes);
 }
 function updateWhenIdle(modes, target, why) {
+  knowledge.stopReindex();
   tasks.holdBackground();
   tasks.stopBakeoff();
   const label = tasks.busyLabel();
@@ -301,6 +302,7 @@ async function homeChannel() {
 }
 
 client.once(Events.ClientReady, async c => {
+  knowledge.reindex().catch(()=>console.error('Search index refresh stopped. Check learn status. Previous index retained.'));
   setTimeout(() => announceResult().catch(() => {}), 5000);
   console.log(`${new Date().toISOString()} Jarvis online as ${c.user.tag}; obeys ${owners.length} owner account(s)`);
   const resumable = tasks.interruptedAtStart.length ? `\nInterrupted by the restart: ${tasks.interruptedAtStart.map(id => `**${id}**`).join(', ')}. Send \`approve <id>\` to run it again from a clean copy, or \`discard <id>\`.` : '';
@@ -707,7 +709,7 @@ async function onText(msg, text) {
     }
     if (cmd === 'learn status') {
       const queued = requestLearn.isQueued() ? 'A Discord learning request is queued.\n' : '';
-      return send(msg.channel, queued + knowledge.learnStatus());
+      return send(msg.channel, queued + knowledge.learnStatus()+'\n'+knowledge.modelStatus());
     }
     if (cmd === 'learn') return await requestLearn(msg.channel, text => send(msg.channel, text));
     if (/^ask\s+\S/i.test(text)) {
