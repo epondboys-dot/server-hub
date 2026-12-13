@@ -28,6 +28,16 @@ const bugs=[
   ['const sort = a => a.sort()','Order numbers from smallest to largest','a.sort((x,y)=>x-y)','a.sort((x,y)=>y-x)'],
   ['const has = (a,x) => a.indexOf(x)>0','Detect matches at any index','a.includes(x)','a.indexOf(x)>=1']
 ];
+const python=[
+  ['start <= t <= end','Adjacent slots must share no instants and include their own start','start <= t < end','start < t <= end'],
+  ['utc.replace(tzinfo=eastern)','Convert an aware UTC datetime to Eastern preserving the instant','utc.astimezone(eastern)','utc.replace(tzinfo=None).replace(tzinfo=eastern)'],
+  ['slots[key]','Return None for an absent dictionary key without mutating slots','slots.get(key)','slots.setdefault(key)'],
+  ['bool(slots.get(key))','Reject a duplicate even when the stored value is zero. Return True for any existing key','key in slots','key in slots.values()'],
+  ['roles.get(user, True)','Respect explicit False grants and deny unknown users','roles.get(user, False)','user in roles'],
+  ['save(row)','Inside async def, finish the async save before continuing','await save(row)','asyncio.create_task(save(row))'],
+  ['set(ids)','Remove duplicate string IDs in first-seen order and return a list','list(dict.fromkeys(ids))','sorted(set(ids))'],
+  ['rows.copy()','Copy a list of nested dictionaries so edits to nested lists cannot affect originals. Module copy imported','copy.deepcopy(rows)','[r.copy() for r in rows]']
+];
 const digits=['75557','26227','71747','71717','55711','74717','74757','71111','75757','75717'];
 function uint(n){const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;}
 function chunk(type,data){
@@ -51,10 +61,11 @@ const codes=['0482','3967','1250','9704','621953','054718','839102','472861'];
 function prompts(role){
   if(role==='vision')return codes.map((answer,i)=>({answer,group:i<4?'four digits':'six digits',
     messages:[{role:'system',content:SYSTEM},{role:'user',content:'Transcribe the number exactly. Only digits, including any leading zero.',images:[panel(answer,i%2?8:13,i%3===0)]}]}));
-  return bugs.map(([code,goal,correct,wrong],i)=>{
-    const first=[1,2,4,7].includes(i);
-    return {answer:first?'A':'B',group:'repair choice',messages:[{role:'user',content:
-      'Choose the expression to replace the JavaScript arrow function body. Reply only A or B.\n'+code+'\n'+goal+
+  return bugs.concat(python).map(([code,goal,correct,wrong],i)=>{
+    const first=[1,2,4,7,8,11,13,14].includes(i);
+    const js=i<bugs.length;
+    return {answer:first?'A':'B',group:js?'JavaScript':'Python',messages:[{role:'user',content:
+      'Choose the expression to replace the '+(js?'JavaScript arrow function body':'Python expression')+'. Reply only A or B.\n'+code+'\n'+goal+
       '\nA: '+(first?correct:wrong)+'\nB: '+(first?wrong:correct)}]};
   });
 }
@@ -73,9 +84,29 @@ function rank(vectors){
     return values.filter(x=>x>=values[i]).length;
   });
 }
+const suiteInputs=role=>role==='embeddings'?retrieval:prompts(role);
+const fingerprint=inputs=>createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+function validRecord(record){
+  const inputs=suiteInputs(record.role), rows=record.rows;
+  if(record.suite!==fingerprint(inputs)||!Array.isArray(rows)||!rows.length||rows.length>4||
+     new Set(rows.map(r=>r?.name)).size!==rows.length)return false;
+  return rows.every(r=>{
+    if(!watch.valid(r?.name)||!/^[a-f0-9]{64}$/.test(r.digest)||r.total!==inputs.length||
+       !Number.isSafeInteger(r.ms)||r.ms<0||!Number.isInteger(r.pass)||r.pass<0||r.pass>r.total)return false;
+    if(r.error!==undefined)return r.error===true && r.misses===undefined && r.top3===undefined;
+    if(!Array.isArray(r.misses))return false;
+    if(record.role==='embeddings')return !r.misses.length && Number.isInteger(r.top3) && r.top3>=r.pass && r.top3<=r.total;
+    return r.top3===undefined && r.misses.length===r.total-r.pass && new Set(r.misses).size===r.misses.length &&
+      r.misses.every(n=>Number.isInteger(n)&&n>=1&&n<=r.total);
+  });
+}
 function format(record){
   return ['Synthetic '+record.role+' · '+record.at.slice(0,10)+' · screening only',
     ...record.rows.map(r=>[r.name+'@'+r.digest.slice(0,8),r.error?'incomplete':r.pass+'/'+r.total+' correct',
+      record.role==='coding' && !r.error && ['JavaScript','Python'].map((lang,i)=>{
+        const start=i?bugs.length:0, count=i?python.length:bugs.length;
+        return lang+' '+(count-r.misses.filter(n=>n>start&&n<=start+count).length)+'/'+count;
+      }).join(', '),
       r.top3!=null && r.top3+'/'+r.total+' top 3',r.ms+' ms',r.misses?.length && 'misses '+r.misses.join(', ')].filter(Boolean).join(' · ')),
     'No model or index changes.'].join('\n');
 }
@@ -87,8 +118,8 @@ async function run({cfg,role,incumbent,explicit,dir,request,localTag,markUse}){
   const digest=(models,name)=>models.find(m=>m.name===name)?.digest?.replace(/^sha256:/,'');
   if(names.some(n=>!/^[a-f0-9]{64}$/.test(digest(installed,n))))return 'Missing installed model or revision. Check models first.';
   for(const name of names)await localTag(cfg,name);
-  const inputs=role==='embeddings'?retrieval:prompts(role);
-  const record={role,at:new Date().toISOString(),suite:createHash('sha256').update(JSON.stringify(inputs)).digest('hex'),rows:[]};
+  const inputs=suiteInputs(role);
+  const record={role,at:new Date().toISOString(),suite:fingerprint(inputs),rows:[]};
   for(const name of names){
     const start=performance.now(),row={name,digest:digest(installed,name),total:inputs.length,pass:0,misses:[]};
     try{
@@ -114,7 +145,10 @@ async function run({cfg,role,incumbent,explicit,dir,request,localTag,markUse}){
     row.ms=Math.round(performance.now()-start);record.rows.push(row);
   }
   cfg.benchmarkSignal.throwIfAborted();
+  const finalModels=await list();
+  cfg.benchmarkSignal.throwIfAborted();
+  if(record.rows.some(r=>digest(finalModels,r.name)!==r.digest))return 'Model revisions changed during testing. Screen discarded, retest.';
   watch.save(dir,'role-'+role+'.json',record);
   return format(record);
 }
-module.exports={run,rank,format,prompts,retrieval};
+module.exports={run,rank,format,prompts,retrieval,validRecord};
