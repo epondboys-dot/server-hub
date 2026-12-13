@@ -66,7 +66,7 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
     issues.push(latest.id+' · merged revision '+(latest.mergedHead?'differs from tested revision':'unconfirmed'));
   if(latest)for(const r of latest.checkResults) {
     if(Object.hasOwn(labels,r.key) && r.status==='unverified' && r.reason==='test coverage changed')
-      issues.push(labels[r.key]+' · '+latest.id+' repair needs review · compare test discovery, skips and expected failures');
+      issues.push(labels[r.key]+' · '+latest.id+(r.retry?' retry':' repair')+' needs review · compare test discovery, skips and expected failures');
     if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
     const base=finished.findLast(t=>t!==latest && t.merged && verified(t) &&
       t.checkResults.some(c=>c.key===r.key && Number.isSafeInteger(c.passed)));
