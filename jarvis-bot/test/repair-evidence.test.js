@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const evidence=require('../repair-evidence');
 const {analyze}=require('../project-outcomes');
+const {plannerContext}=require('../project-outcomes');
 const head='a'.repeat(40),tree='b'.repeat(40),beforeHead='c'.repeat(40),beforeTree='d'.repeat(40);
 const fail={key:'x3',status:'failed',reason:'assertion failed'};
 const current={id:'T8',autopilot:'job',channel:'hq',profile:'owner',kind:'plan',repo:'x3-discord-admin-ai',checkResults:[fail]};
@@ -32,4 +33,32 @@ test('retests without code changes and different merges cannot earn repair credi
   assert.match(report({mergedHead:beforeHead}),/differs from tested revision/);
   assert.match(report({mergedHead:null}),/merged revision unconfirmed/);
   assert.match(report({mergedHead:beforeHead}),/0 verified and merged/);
+});
+
+test('repeated reviewed and merged repairs guide the same goal without creating a blocker',()=>{
+  const rows=[prior,{...prior,n:2,id:'T2'}];
+  const report=analyze(rows,current);
+  assert.deepEqual(report.issues,[]);
+  assert.match(report.lines.join(' '),/Prevention · X3 unit tests · assertion failed · 2 tasks passed after repair/);
+  assert.match(plannerContext(current,rows),/T1, T2.*boundary cases/);
+  assert.doesNotMatch(plannerContext(current,rows),/private/);
+  assert.equal(plannerContext({...current,autopilot:'new'},rows),'');
+  for(const patch of [{id:'T1'},{merged:false},{mergedHead:beforeHead},{checkedTree:beforeTree},
+    {review:{result:'concern'}},{channel:'elsewhere'},{repo:'elsewhere'},{profile:'x3-staff'},
+    {cancelRequested:true},{dismissed:true},{approvedBy:'owner'},{autopilot:'different'},
+    {finished:new Date(Date.now()-15*86400000).toISOString()},
+    {repair:{...prior.repair,before:[{...fail,reason:'runtime error'}]}}]){
+    assert.equal(plannerContext(current,[prior,{...rows[1],...patch}]),'',JSON.stringify(patch));
+  }
+});
+
+test('repeated contention is local to a check and clears after a clean pass',()=>{
+  const retry=n=>({...prior,id:'T'+n,n,repair:null,checkResults:[{key:'x3',status:'passed',retry:'database busy'}]});
+  const rows=[retry(1),retry(2)];
+  assert.match(plannerContext(current,rows),/2 tasks passed after retry.*isolate test databases/);
+  rows.push({...retry(3),workflow:{checks:['patch']},checkResults:[{key:'patch',status:'passed'}]});
+  assert.match(plannerContext(current,rows),/database busy/);
+  rows.push({...retry(4),checkResults:[{key:'x3',status:'passed'}]},retry(5));
+  assert.equal(plannerContext(current,rows),'');
+  assert.equal(plannerContext(current,[1,2].map(n=>({...retry(n),checkResults:[{key:'x3',status:'passed',retry:'private'}]}))),'');
 });

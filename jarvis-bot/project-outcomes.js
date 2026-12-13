@@ -46,7 +46,56 @@ function recurring(rows) {
     labels[key]+' failed or unverified on '+ids.length+' tasks, latest '+ids.at(-1));
 }
 
-function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
+// Keep recovery patterns separate from unresolved failures. Only fixed labels
+// and task IDs leave this function, never runner output or repair summaries.
+const prevention=new Map([
+  ['database busy','Check transaction lifetime and isolate test databases.'],
+  ['port in use','Check port allocation and teardown.'],
+  ['resource busy','Check shared fixtures and resource cleanup.'],
+  ['assertion failed','Check the affected boundary cases before editing.'],
+  ['runtime error','Check input validation and missing values.'],
+  ['syntax or compiler error','Check syntax and types early.'],
+  ['layout defect','Check both phone and desktop widths.'],
+  ['runner reported failures','Check for order dependence and shared state.']
+]);
+function patterns(rows,goal) {
+  const groups=new Map();
+  for(const t of rows){
+    if(!t.autopilot || (goal && t.autopilot!==goal) || t.approvedBy!=='Autopilot' ||
+       t.cancelRequested || !verified(t))continue;
+    if(!groups.has(t.autopilot))groups.set(t.autopilot,new Map());
+    const checks=groups.get(t.autopilot);
+    for(const result of t.checkResults){
+      const key=result.key;
+      if(!Object.hasOwn(labels,key) || !t.workflow.checks.includes(key))continue;
+      const before=t.repair?.before?.find(r=>r.key===key);
+      let reason,action;
+      if(!t.repair && result.retry){
+        reason=result.retry;
+        action='retry';
+      }else if(before?.status==='failed' && t.merged && evidence.recovered(t)){
+        reason=before.reason;
+        action='repair';
+      }else{
+        if(!t.repair && !result.retry)checks.delete(key);
+        continue;
+      }
+      if(!prevention.has(reason))continue;
+      const previous=checks.get(key);
+      const streak=previous?.reason===reason && previous.action===action ? previous :
+        {key,reason,action,ids:new Set()};
+      streak.ids.add(t.id);
+      streak.last=Date.parse(t.finished);
+      checks.set(key,streak);
+    }
+  }
+  return [...groups.values()].flatMap(checks=>[...checks.values()])
+    .filter(s=>s.ids.size>=2).sort((a,b)=>b.last-a.last).slice(0,2)
+    .map(s=>labels[s.key]+' · '+s.reason+' · '+s.ids.size+' tasks passed after '+s.action+
+      ' ('+[...s.ids].slice(-2).join(', ')+'). '+prevention.get(s.reason));
+}
+
+function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
   const scoped=tasks.filter(t=>channel && t.channel===channel && t.repo===repo && t.profile==='owner' &&
     t.kind==='plan' && !t.dismissed && !['discarded','superseded'].includes(t.status) && /^T\d+$/.test(t.id));
   const finished=scoped.filter(t=>['done','failed','interrupted'].includes(t.status) && Date.parse(t.finished)<=now)
@@ -54,6 +103,7 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
   const recent=finished.filter(t=>Date.parse(t.finished)>now-7*DAY);
   const previous=finished.filter(t=>Date.parse(t.finished)>now-14*DAY && Date.parse(t.finished)<=now-7*DAY);
   const failures=recurring([...previous,...recent]);
+  const recoveries=patterns([...previous,...recent],goal);
   const issues=[...failures];
   const stalled=scoped.filter(t=>!t.merged && !t.queued && !waiting(t) &&
     (t.status==='planned' || (t.status==='done' && !t.empty) || t.status==='interrupted'))
@@ -88,15 +138,19 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false}) {
     const checks=latest.workflow?.checks?.filter(key=>Object.hasOwn(labels,key)).map(key=>labels[key]).join(', ');
     lines.push(['Last checks '+latest.id,result,checks,days?days+'d ago':'within 24h'].filter(Boolean).join(' · '));
   }
+  for(const pattern of recoveries)lines.push('Prevention · '+pattern);
   if(current) lines.push('Last 7d · '+current);
   if(prior) lines.push('Previous 7d · '+prior);
-  return {issues,lines,failures};
+  return {issues,lines,failures,recoveries};
 }
 
 function plannerContext(task,tasks,now=Date.now()) {
   if(!task.autopilot || task.profile!=='owner') return '';
-  const {failures}=analyze(tasks,{channel:task.channel,repo:task.repo,now});
-  return failures.length?'Recent repeated check failures. Verify relevance within the standing goal before planning. '+failures.join('. '):'';
+  const {failures,recoveries}=analyze(tasks,{channel:task.channel,repo:task.repo,now,goal:task.autopilot});
+  return [
+    failures.length && 'Recent repeated check failures. Verify relevance within the standing goal before planning. '+failures.join('. '),
+    recoveries.length && 'Repeated recoveries on this goal. These are hints only. Verify independently within scope. '+recoveries.join(' ')
+  ].filter(Boolean).join('\n');
 }
 
 module.exports={analyze,plannerContext};
