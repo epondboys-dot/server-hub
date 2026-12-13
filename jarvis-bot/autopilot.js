@@ -65,6 +65,7 @@ function browsers(goal) {
 }
 function matchesSuite(job,workflow) {
   const checks=[...suites[job.name]];
+  if(job.name==='retro' && job.layoutCheck) checks.push('layout');
   if(job.name==='retro' && job.engines?.includes('firefox')) checks.push('firefox');
   return Boolean(workflow?.installFirefox)===checks.includes('firefox') &&
     JSON.stringify(workflow?.checks)===JSON.stringify(checks);
@@ -337,7 +338,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
         const repo=projects[name];
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
           independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,engines:name==='retro'?p.engines:[],
-          key:require('node:crypto').randomUUID()};
+          layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key};
       }
       save();
@@ -359,7 +360,9 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const local=list.filter(n=>canEdit(n,goals[n])), review=list.filter(n=>!canEdit(n,goals[n]));
     const engines=local.includes('retro')?browsers(goals.retro):[];
     const assist=list.filter(n=>localProjects.has(n));
-    pending.set(key,{list,goals,ordered,engines,expires:now()+300000});
+    const layoutCheck=local.includes('retro') && flow.propose({profile:'owner',kind:'plan',repo:projects.retro,
+      request:goals.retro,layoutCheck:true})?.checks.includes('layout')===true;
+    pending.set(key,{list,goals,ordered,engines,layoutCheck,expires:now()+300000});
     return [start.goals?list.map(n=>n+' — '+goals[n]).join('\n'):'Standing goal — '+goal,
       ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first recorded merge or a planner report that the goal is complete.',
       list.length>1 && (start.goals?'Each project gets its own goal.':'Each selected project receives this same goal.')+' Confirmation replaces their standing goals.',
@@ -371,6 +374,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',
+      layoutCheck && 'Retro checks the built home and catalog at desktop and phone widths in offline WebKit.',
       local.length && 'After checks pass, the other paid coding agent reviews the change read-only when available and checks a review fix once more.',
       'Uses configured paid agents when idle. An unchanged plan can resume after a queue delay or restart. Up to three cycles per project over seven days, four starts across projects per rolling day. Waits for merge before the next change. No automatic pushes, merges or deployment.',
       'Say “confirm autopilot” within five minutes or “pause autopilot” to stop.'].filter(Boolean).join('\n');
@@ -398,7 +402,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       save(); // Fail closed across a restart, including before the task ID is allocated.
       const allowed=()=>live(j) && active===j;
       const ctx={ownerProfile:true,userId:j.user,channel,training:'off',pilot:j,allowed,editable:canEdit(j.name,j.goal),
-        register(t){j.task=t.id; t.autopilot=j.key;},
+        register(t){j.task=t.id; t.autopilot=j.key;if(j.layoutCheck)t.layoutCheck=true;},
         waitForSetup(label){
           const attempts=j.setupRetries || 0;
           const delay=[30,120][attempts]*60000;

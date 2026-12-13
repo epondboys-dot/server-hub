@@ -785,6 +785,13 @@ async function verifyProject(t,cfg,wt,machine,policy) {
   const execute = (bin,cwd,args,minutes) => runProc(bin,{},cwd,args,minutes*60000,t.id,'Project check','',true,true);
   await flow.verify(t,async (key,installFirefox)=>{
     if (key==='patch') return git(wt,['diff','--check',t.base+'..HEAD']);
+    if(key==='layout'){
+      const temp=fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-layout-'));
+      try {
+        return await runProc(process.execPath,{},wt,[path.join(__dirname,'layout-check.js'),path.join(PROJECTS_DIR,t.repo)],
+          90000,t.id,'Layout check','',true,true,temp);
+      } finally { fs.rmSync(temp,{recursive:true,force:true}); }
+    }
     if (key==='hub' || key==='x3') {
       const temp=fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-check-'));
       try {
@@ -805,6 +812,7 @@ async function verifyProject(t,cfg,wt,machine,policy) {
 function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true, check = false, home = HOME) {
   return new Promise((resolve, reject) => {
     const env = { ...(check ? {LANG:'en_US.UTF-8',JARVIS_PROJECT_CHECK:'1'} : process.env), HOME:home, PATH: (check ? '/opt/homebrew/opt/node@24/bin:' : '')+'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:' + path.join(HOME,'bin') };
+    if(check && label==='Layout check')env.PLAYWRIGHT_BROWSERS_PATH=path.join(HOME,'Library','Caches','ms-playwright');
     if (cfg.CLAUDE_CODE_OAUTH_TOKEN && bin !== '/usr/bin/ssh') env.CLAUDE_CODE_OAUTH_TOKEN = cfg.CLAUDE_CODE_OAUTH_TOKEN;
     const grouped = check && process.platform!=='win32';
     const child = spawn(bin, args, { cwd, env, detached:grouped, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
@@ -1346,6 +1354,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         return;
       }
       t.status = kind === 'look' ? 'answered' : 'planned';
+      if(!ctx.pilot && t.repo===PROJECTS.retro && /\b(?:layout|mobile|responsive|phone|visual)\b/i.test(t.originalMessage || t.request))t.layoutCheck=true;
       t.workflow = flow.propose(t);
       save();
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
