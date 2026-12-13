@@ -558,10 +558,19 @@ test('only an added line can trigger a review repair and prior approvals keep th
 });
 
 test('agent selection and milestones stay within owner project boundaries',()=>{
-  const task={repo:'server-hub',channel:'hq',profile:'owner',autopilot:'goal',status:'done',merged:true,
+  const task={repo:'server-hub',channel:'hq',profile:'owner',autopilot:'goal',status:'done',merged:true,kind:'plan',approvedBy:'Autopilot',
     workflow:{checks:['hub']},checkResults:[{key:'hub',status:'passed'}]};
   const rows=Array.from({length:6},(_,n)=>({...task,id:'T'+n,n,doneBy:n<3?'claude':'codex',repair:n<3?{finished:1}:null}));
   assert.equal(pilot.builder(task,rows),'codex');
+  assert.match(pilot.builderChoice(task,rows).reason,/codex 3\/3 · claude 0\/3/);
+  for(const patch of [{cancelRequested:true},{profile:'founder'},{approvedBy:'owner'},
+    {workflow:{checks:['hub','browser']}},{checkedHead:'different'},{reviewRequired:true},
+    {checkResults:[{key:'hub',status:'failed',reason:'disk full'}]},
+    {checkResults:[{key:'hub',status:'passed',retry:'database busy'}]},
+    {repair:{before:[{key:'hub',retry:'port in use'}]}}]){
+    assert.equal(pilot.builder(task,[{...rows[0],...patch},...rows.slice(1)]),undefined,JSON.stringify(patch));
+  }
+  assert.equal(pilot.builder(task,[{...rows[0],merged:false,checkResults:[{key:'hub',status:'failed',reason:'assertion failed'}]},...rows.slice(1)]),'codex');
   assert.equal(pilot.builder(task,rows.slice(1)),undefined);
   assert.equal(pilot.builder({...task,channel:'elsewhere'},rows),undefined);
   assert.match(pilot.roadmap(task,rows),/T0.*repair attempted/);

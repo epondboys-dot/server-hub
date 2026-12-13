@@ -500,18 +500,27 @@ async function repair(t,{allowed,fix,verify,save,reviewRepair,history=[]}) {
 }
 
 // Use measured outcomes only within this owner conversation and project.
-function builder(task,history) {
-  const recent=history.filter(t=>t.repo===task.repo && t.channel===task.channel && t.profile==='owner' &&
-    t.autopilot && (!t.approvedBy || t.approvedBy==='Autopilot') && t.status==='done' && !t.empty && !t.dismissed && t.checkResults?.length &&
-    (t.merged || t.checkResults.some(r=>r.status!=='passed')))
+function builderChoice(task,history) {
+  if(task.profile!=='owner' || !task.autopilot || !task.workflow?.checks?.length)return;
+  const suite=JSON.stringify(task.workflow.checks);
+  const recent=history.filter(t=>t!==task && t.repo===task.repo && t.channel===task.channel && t.profile==='owner' &&
+    t.autopilot && t.approvedBy==='Autopilot' && t.kind==='plan' && t.status==='done' &&
+    !t.empty && !t.dismissed && !t.cancelRequested && ['claude','codex'].includes(t.doneBy) &&
+    JSON.stringify(t.workflow?.checks)===suite && t.checkResults?.length &&
+    !t.checkResults.some(r=>r.retry) && !t.repair?.before?.some(r=>r.retry) &&
+    (!t.merged || !t.checkedHead || t.checkedHead===t.mergedHead) &&
+    ((t.merged && evidence.verified(t)) || diagnostics.canRepair(t.checkResults)))
     .sort((a,b)=>b.n-a.n).slice(0,20);
   const scores=['claude','codex'].map(agent=>{
     const runs=recent.filter(t=>t.doneBy===agent);
-    const successes=runs.filter(t=>t.merged && !t.repair && !t.checkResults.some(r=>r.retry) && evidence.verified(t));
-    return {agent,count:runs.length,rate:successes.length/(runs.length || 1)};
+    const successes=runs.filter(t=>t.merged && !t.repair && evidence.verified(t)).length;
+    return {agent,count:runs.length,successes,rate:successes/(runs.length || 1)};
   }).sort((a,b)=>b.rate-a.rate);
-  if(scores.every(s=>s.count>=3) && scores[0].rate-scores[1].rate>=0.25) return scores[0].agent;
+  if(scores.every(s=>s.count>=3) && scores[0].rate-scores[1].rate>=0.25)
+    return {agent:scores[0].agent,reason:'First-pass merges on comparable checks · '+
+      scores.map(s=>s.agent+' '+s.successes+'/'+s.count).join(' · ')};
 }
+function builder(task,history){return builderChoice(task,history)?.agent;}
 
 function roadmap(task,history) {
   const recurring=outcomes.plannerContext(task,history);
@@ -567,4 +576,4 @@ async function review(t,{available,diff,run}) {
   }
   return result;
 }
-module.exports={create,planning,planningAccess,temporaryFetch,eligible,repair,builder,roadmap,review,priorities,nextSteps};
+module.exports={create,planning,planningAccess,temporaryFetch,eligible,repair,builder,builderChoice,roadmap,review,priorities,nextSteps};
