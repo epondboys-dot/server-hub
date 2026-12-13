@@ -2219,6 +2219,10 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // Dec 12: "plan T68-T72" with no project named belongs to the project those tasks were in (when they share one).
   const idRepos = [...new Set(flow.mentionedIds(tAddr).map(id => state.tasks[id]).filter(x => x && channel && x.channel===channel && (!x.profile || x.profile === 'owner')).map(x => x.repo))];
   const focus = named || (idRepos.length === 1 ? idRepos[0] : null) || state.focus[channel] || null;
+  if(ctx.ownerProfile && channel && require('./next-step').question(tAddr)) {
+    await reply(autopilot.prioritiesReport(channel));
+    return true;
+  }
   const lastPlan = flow.recent(Object.values(state.tasks),channel,focus).find(t=>t.status==='planned' && !t.queued && Date.now()-Date.parse(t.created)<2*3600*1000);
   let c;
   const namedFollowUp=/^(keep working|keep going|continue(?: working)?|what(?:'s| is) next|what happened) (?:on|with|for) ([\w-]+)[.!? ]*$/i.exec(tAddr);

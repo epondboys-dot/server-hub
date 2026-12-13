@@ -157,6 +157,23 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     return lines.length?'Recorded project checks and autopilot outcomes\n'+lines.join('\n\n'):
       'No recorded checks, recent autopilot builds or overdue reviews here yet.';
   }
+  function prioritiesReport(channel,only) {
+    const tasks=Object.values(state.tasks);
+    const ranked=[];
+    for(const name of names){
+      if(!projects[name] || only && only!==name)continue;
+      const rows=flow.recent(tasks,channel,projects[name]).filter(t=>t.profile==='owner');
+      const [item]=require('./next-step').shortlist(rows,{waiting:waitingForIdle,now:now()});
+      const report=outcomes.analyze(rows,{channel,repo:projects[name],now:now(),waiting:waitingForIdle});
+      const issue=report.issues.find(line=>!line.includes('waiting 3+ days'));
+      if(issue && (!item || item.priority>1))ranked.push({name,priority:1,text:issue});
+      else if(item)ranked.push({name,priority:item.priority,text:item.task.id+' · '+item.advice});
+    }
+    ranked.sort((a,b)=>a.priority-b.priority || names.indexOf(a.name)-names.indexOf(b.name));
+    return ranked.length?['Suggested next steps from recent task records',
+      ...ranked.slice(0,3).map((r,i)=>(i+1)+'. '+r.name+' · '+r.text)].join('\n'):
+      'No recent outstanding tasks recorded here'+(only?' for '+only:'')+'.';
+  }
   function status(j) {
     if(j.paused) return j.paused;
     if(j.until<=now()) return 'expired';
@@ -257,6 +274,14 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
+    const ask=text.replace(/^(?:hey )?jarvis[, ]+/i,'').replace(/[?!.]+$/,'');
+    const target=/ (?:on|for|with) (?!next$)([\w-]+)$/i.exec(ask);
+    if(require('./next-step').question(target?ask.slice(0,target.index):ask)){
+      const alias=target?.[1].toLowerCase();
+      const only=alias && (names.find(n=>projects[n] && Object.hasOwn(projects,alias) && projects[n]===projects[alias]) || alias);
+      if(only && !names.includes(only))return 'Which project? Choose '+names.join(', ')+'.';
+      return prioritiesReport(channel,only);
+    }
     if(/^(?:what(?:'s| is) next (?:on|for) autopilot|what (?:will|can) you work on next|which project is next|(?:show (?:me )?)?(?:my |the )?(?:project|autopilot) queue)[?!.]*$/i.test(text.replace(/’/g,"'")))
       return queueReport(channel,user);
     const map=/^(?:show (?:me )?)?(?:(?:the|my) )?(?:([\w-]+) )?roadmap[?!.]*$/i.exec(text);
@@ -454,7 +479,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
         detail && mask(detail).slice(0,900),t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }
   }
-  return {command,tick,summary,decisions,waitingForIdle,projectReport,configureBudget,reserve,budget,available,active:()=>active};
+  return {command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserve,budget,available,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair,history=[]}) {

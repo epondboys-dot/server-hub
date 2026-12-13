@@ -224,7 +224,7 @@ async function retroCheck(key,installFirefox,execute,dirs) {
 function followUp(text) {
   const q=text.toLowerCase().trim().replace(/[.!?]+$/,'').replace(/’/g,"'");
   if(/^(?:catch me up|what did you (?:change|fix|try)|what(?:'s| is) (?:still )?(?:blocked|left to do)|how far did you get|did you (?:finish|test) (?:it|that))$/.test(q))return 'recap';
-  if(/^(?:keep (?:it )?goi+n+g|conti(?:nue|ue) (?:working|wokring)|carry on|what should we (?:do|try) next)$/.test(q))return 'continue';
+  if(/^(?:keep (?:it )?goi+n+g|conti(?:nue|ue) (?:working|wokring)|carry on)$/.test(q))return 'continue';
   if (/^(?:where are we(?: at)?|did (?:the )?(?:tests|checks) pass|how'd (?:it|that) go|how (?:did|is) (?:that|it|the last (?:one|task)) (?:go|going)|what happened(?: with (?:that|it))?|what (?:failed|worked|went wrong)|did (?:it|that) (?:work|pass|finish)|where did we leave off|what's the latest on (?:it|that))$/.test(q)) return 'recap';
   if (/^(?:keep going|keep working|continue|continue working(?: on (?:it|that))?|what(?:'s| is) next|take the next step|move (?:on|forward)|keep (?:it|this) moving)$/.test(q)) return 'continue';
   return null;
