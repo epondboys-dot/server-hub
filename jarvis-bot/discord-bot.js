@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
   '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
   '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',

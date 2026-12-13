@@ -12,6 +12,30 @@ const pilot=require('../autopilot');
 const tasks=require('../tasks');
 const owner={user:'1',channel:'hq',owner:true};
 const ready='Fix code and verify.\nREADY FOR LOCAL CHECKS';
+test('read-only priorities rank concrete blockers before plans and stay in the requested project',()=>{
+  const f=fixture(),projects=tasks._test.PROJECTS;
+  function row(n,name,status,extra={}){
+    const id='T'+n;
+    f.state.tasks[id]={id,n,repo:projects[name],channel:'hq',profile:'owner',kind:'plan',status,request:'private',...extra};
+  }
+  row(1,'x3','planned');
+  row(2,'retro','done',{checkResults:[{key:'unit',status:'failed',reason:'disk full'}]});
+  row(3,'x3','answered',{kind:'look'});
+  row(4,'hub','failed',{channel:'elsewhere'});
+  row(5,'bridges','failed',{profile:'bridges-founders'});
+  row(6,'x3','failed',{dismissed:true});
+  row(7,'trading','done',{workflow:{checks:['patch']},checkResults:[{key:'patch',status:'passed'}]});
+  const before=JSON.stringify(f.state);
+  const text=f.say('Jarvis, what should we work on next?');
+  assert.match(text,/1\. retro · T2 · Check free disk space[\s\S]*2\. trading · T7 · Review the change[\s\S]*3\. x3 · T1/);
+  assert.doesNotMatch(text,/T[3456]|private/);
+  assert.match(f.say('What should I fix next on X3?'),/x3 · T1/);
+  assert.doesNotMatch(f.say('What should I fix next on X3?'),/T2|T7/);
+  assert.match(f.say('What is our next priority for desk?'),/trading · T7/);
+  assert.match(f.say('What should we try next on unknown?'),/Which project/);
+  assert.equal(f.say('what should we do next?',{...owner,owner:false}),null);
+  assert.equal(JSON.stringify(f.state),before);
+});
 test('renewing keeps the same milestones, suggestions, chain and rolling limits',async()=>{
   const f=fixture();
   f.enable('x3 then hub');

@@ -169,6 +169,14 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
     }
     if(cmd==='tasks' && arg) {
       if(!latest) return reply('No tasks of yours here yet. Ask a question about the '+spec.name+'.');
+      if(arg==='priorities'){
+        const picks=require('./next-step').shortlist(mine).slice(0,3);
+        if(!picks.length)return reply('No recent unfinished plans of yours here.');
+        return reply(picks.map(({task:t,advice},i)=>[
+          (i+1)+'. '+t.id+' · '+t.status+' · '+mask(t.request).slice(0,100),
+          t.problem || advice,t.problem || t.status==='pushed'?'':nextStep(t)
+        ].filter(Boolean).join('\n')).join('\n\n'));
+      }
       const selected=arg==='progress'?mine.filter(t=>!['answered','cancelled'].includes(t.status)).slice(-5):[latest];
       if(!selected.length) selected.push(latest);
       return reply(selected.map(t=>[t.id+' · '+t.status+' · '+mask(t.request).slice(0,140),
@@ -178,7 +186,7 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
     }
     const line=t=>t.id+' · '+t.status+' · '+t.request.slice(0,160);
     if (cmd==='help') return reply(spec.name+' commands: '+rule.commands.join(', ')+'. Use a task ID when several are waiting.'+
-      (rule.commands.includes('tasks')?' Ask “Where did we leave off?” or “What’s left?” for your progress.':''));
+      (rule.commands.includes('tasks')?' Ask “Where did we leave off?” for progress or “What should we do next?” for priorities.':''));
     const taskList=()=>channelRows.slice(-15).map(line).join('\n') || 'No tasks in this channel.';
     // Dec 7: `status` in the founders' channel is the review queue; in the X3 channel, the X3 bot's health and the tasks.
     if (cmd==='status' && spec.alias==='bridges') {

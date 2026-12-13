@@ -130,6 +130,12 @@ test('channel task lifecycle, Git branch publication and refusals stay within re
   await handle(b,{channel:bridges,author:founder,attachments:1},'plan bridges add image',{},async msg=>assert.match(msg,/only help/));
   assert.equal(n,1);
   await run('plan bridges clarify the FAQ');
+  await run('What should we do next?');
+  assert.match(messages.at(-1)[1],/T1.*planned[\s\S]*go T1/);
+  await run('What should we do next?',owners[0]);
+  assert.doesNotMatch(messages.at(-1)[1],/T1|FAQ/);
+  await run('What should we do next?',founder,bridges,{...b,approve:'owner'});
+  assert.doesNotMatch(messages.at(-1)[1],/go T1/);
   await run('where did we leave off?');assert.match(messages.at(-1)[1],/T1.*planned[\s\S]*app.js/);
   await run('keep going');assert.match(messages.at(-1)[1],/go T1/);
   await run('what’s left?',owners[0]);assert.doesNotMatch(messages.at(-1)[1],/FAQ|T1/);

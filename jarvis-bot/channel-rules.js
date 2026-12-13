@@ -56,6 +56,8 @@ function parse(rule, text) {
   const spec = profiles[rule.profile];
   if (!text || text.length>3000 || /[\r\n]/.test(text) || !inScope(spec,text)) return null;
   text=text.trim().replace(/^(T\d+)\s*:\s*(.+)$/i,'revise $1 $2');
+  if(require('./next-step').question(text))
+    return spec.alias && rule.profile!=='x3-staff' && rule.commands.includes('tasks')?{cmd:'tasks',arg:'priorities'}:null;
   const follow=require('./project-flow').followUp(text);
   const progress=/^(?:how(?:'s| is) (?:the project|the app|the bot|bridges|x3) doing|what(?:'s| is) left|show my progress|what needs (?:my|our) attention)[?!.]*$/i.test(text.replace(/’/g,"'"));
   if(spec.alias && rule.profile!=='x3-staff' && (follow || progress) && rule.commands.includes('tasks'))
