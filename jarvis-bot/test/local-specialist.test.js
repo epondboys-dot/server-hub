@@ -22,10 +22,11 @@ test('the owner can draft a project specialist from learn and run it after a res
   let calls = 0, malformed = true;
   t.mock.method(global, 'fetch', async (url, opts) => {
     calls++;
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.equal(url, 'http://127.0.0.1:11434/api/chat');
     assert.equal(opts.redirect, 'error');
     const body = JSON.parse(opts.body);
-    assert.equal(body.model, 'qwen3:30b:local');
+    assert.equal(body.model, 'qwen3:30b');
     let message;
     if (body.format) {
       assert.equal(body.tools, undefined);
@@ -69,7 +70,7 @@ test('the owner can draft a project specialist from learn and run it after a res
   assert.match(replies.at(-1), /No agent named/);
   await run(draft);
   assert.match(replies.at(-1), /already exists/);
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   await run('local agent ask hub queue What if two plans are waiting?');
   assert.match(replies.at(-1), /require an explicit task ID/);
   const ledger = fs.readFileSync(path.join(home, 'hub/usage.jsonl'), 'utf8');

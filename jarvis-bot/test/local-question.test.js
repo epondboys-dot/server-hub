@@ -17,10 +17,11 @@ test('local questions read the checkout and stop locally for uncertainty, failur
   const run = (text, cfg = {}) => tasks.localQuestion(text, cfg, async msg => replies.push(msg));
   let mode = 'answer', calls = 0;
   t.mock.method(global, 'fetch', async (url, opts) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.equal(url, 'http://127.0.0.1:11434/api/chat');
     assert.equal(opts.redirect, 'error');
     const body = JSON.parse(opts.body);
-    assert.equal(body.model, 'qwen3:30b:local');
+    assert.equal(body.model, 'qwen3:30b');
     calls++;
     if (mode === 'error') return { ok: false, status: 503 };
     const content = 'README.md says this fixture exports PNG previews.\nSOURCE: README.md:1\nCONFIDENCE: high';

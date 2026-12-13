@@ -46,16 +46,17 @@ function db() {
   return d;
 }
 
-async function ollama(route, body, timeoutMs = 600000) {
-  const res = await fetch(OLLAMA + route, { method: 'POST', redirect:'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+async function ollama(route, body, timeoutMs = 600000, stop) {
+  const timer=AbortSignal.timeout(timeoutMs);
+  const res = await fetch(OLLAMA + route, { method: 'POST', redirect:'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop?AbortSignal.any([timer,stop]):timer });
   if (!res.ok) throw new Error(`Ollama ${route} answered HTTP ${res.status}`);
   return res.json();
 }
-async function embed(texts) {
+async function embed(texts,stop) {
   const out = [];
   for (let i = 0; i < texts.length; i += 16) {
     const input = texts.slice(i, i + 16).map(t => t.slice(0, 6000));
-    const j = await ollama('/api/embed', { model: EMBED_MODEL, input });
+    const j = await ollama('/api/embed', { model: EMBED_MODEL, input },undefined,stop);
     if (!Array.isArray(j.embeddings) || j.embeddings.length !== input.length ||
         j.embeddings.some(v => !Array.isArray(v) || !v.length || !v.every(Number.isFinite))) {
       throw new Error('Ollama returned incomplete search vectors. Try learning again.');
@@ -350,20 +351,20 @@ function playbook() { try { return fs.readFileSync(path.join(KB_DIR, 'skills', `
 
 // ---------- asking ----------
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
-async function search(question, k = 8, project = null) {
+async function search(question, k = 8, project = null, stop) {
   const d = db();
   const columns = 'SELECT project, source, heading, text, embedding FROM chunks';
   const rows = project ? d.prepare(columns + ' WHERE project = ?').all(project) : d.prepare(columns).all();
   d.close();
   if (!rows.length) return [];
-  const [q] = await embed([question]);
+  const [q] = await embed([question],stop);
   return rows.map(r => ({ ...r, score: cosine(q, new Float32Array(r.embedding.buffer, r.embedding.byteOffset, r.embedding.byteLength / 4)) }))
     .sort((a, b) => b.score - a.score).slice(0, k).map(({ embedding, ...r }) => r);
 }
 // Context block for chat: the best passages above a similarity floor, or '' when nothing relevant is known.
-async function contextFor(question, k = 5, floor = 0.55, project = null) {
+async function contextFor(question, k = 5, floor = 0.55, project = null, stop) {
   try {
-    const hits = (await search(question, k, project)).filter(h => h.score >= floor);
+    const hits = (await search(question, k, project,stop)).filter(h => h.score >= floor);
     return hits.length ? hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n') : '';
   } catch { return ''; }
 }

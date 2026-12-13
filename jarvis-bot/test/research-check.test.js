@@ -20,10 +20,11 @@ test('research practice scores the installed research path and keeps the last co
   let mode = 'pass', requests = 0;
   t.mock.method(global, 'fetch', async (url, options) => {
     requests++;
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.equal(url, 'http://127.0.0.1:11434/api/chat');
     assert.equal(options.redirect, 'error');
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'qwen3:30b:local');
+    assert.equal(body.model, 'qwen3:30b');
     if (mode === 'offline') return { ok: false, status: 503 };
     const evidence = body.messages.filter(m => m.role === 'tool').map(m => m.content).join('\n');
     const question = body.messages[1].content;
