@@ -33,6 +33,8 @@ Repeated local retries and verified merged repairs provide prevention suggestion
 
 Compare coding agents on matching project checks. Exclude resource retries and setup problems from builder selection, retain them in operational reports and show the selection evidence in task details.
 
+Surface missing local prerequisites in owner previews, queues and progress reports. Recheck before unattended planning and building. Keep active goal prevention tips scoped to that goal.
+
 New goals persist up to two suggested next steps. A completed plan deferred by foreground work can continue from the saved task after restart. The scheduler rechecks scope, eligibility and checkout revision before editing and prioritizes X3 among equally served projects.
 
 New goal confirmations allow the single repair attempt to cover an independent review finding on an added line. A changed repair commit needs fresh checks and a fresh review. HQ project progress uses persisted tasks and the rolling scheduler budget.
