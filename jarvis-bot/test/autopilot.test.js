@@ -153,16 +153,20 @@ test('browser setup requires a matching confirmed scope and respects offline goa
   assert.doesNotMatch(offline.say('start autopilot for retro: Run Firefox offline'),/may download/);
   const preview=fixture().say('start autopilot for retro: Run Firefox');
   assert.match(preview,/webkit, firefox/);
+  assert.match(preview,/desktop and phone/);
   const f=fixture();f.enable('retro: Run Firefox');
   await f.tick();
   assert.equal(f.actions.length,2);
   const t=f.state.tasks.T1;
   t.status='planned';
   const job=f.state.autopilot.jobs.retro;
+  assert.ok(t.workflow.checks.includes('layout'));
   assert.equal(pilot.eligible(job,t),true);
   delete job.engines; // approvals made before browser setup was offered
   assert.equal(pilot.eligible(job,t),false);
   t.workflow={checks:['unit','build','browser'],installFirefox:false};
+  assert.equal(pilot.eligible(job,t),false);
+  delete job.layoutCheck;
   assert.equal(pilot.eligible(job,t),true);
   assert.equal(pilot.eligible(job,{...t,repo:'bridges-app'}),false);
   assert.equal(pilot.eligible(job,{...t,plan:'NEEDS OWNER\n'+ready}),false);

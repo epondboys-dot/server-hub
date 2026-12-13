@@ -6,7 +6,7 @@ const diagnostics=require('./check-diagnostics');
 const labels = {
   unit:'unit tests', build:'production build', browser:'WebKit', firefox:'Firefox',
   hub:'Jarvis tests', x3:'X3 unit tests', sixes:'PA PC editor build', crease:'PA PC tests',
-  patch:'patch check'
+  patch:'patch check',layout:'desktop and phone layout'
 };
 const profiles = {
   'server-hub':['hub'], 'x3-discord-admin-ai':['x3'], 'retro-game-platform':['unit','build','browser'],
@@ -28,6 +28,7 @@ function propose(task) {
   let installFirefox = false;
   if (task.repo==='retro-game-platform') {
     if (excludes(/\b(?:browsers?|webkit)\b/i)) checks.splice(checks.indexOf('browser'),1);
+    if(task.layoutCheck && checks.includes('browser') && !excludes(/\b(?:mobile|phone|layout|visual|desktop)\b/i))checks.push('layout');
     if (/\bfirefox\b/i.test(request) && !excludes(/\b(?:firefox|browsers?)\b/i) &&
         !/\bfirefox\b.{0,24}\b(?:out of scope|excluded|skipped|deferred)\b/i.test(text)) {
       checks.push('firefox');
@@ -47,10 +48,11 @@ function preview(flow) {
 function report(task) {
   if (!task.checkResults?.length) return '';
   return 'Jarvis checks: '+task.checkResults.map(r=>labels[r.key]+' '+r.status+
-    (r.reason?' ('+r.reason+')':'')+(r.retry?' · retried after '+r.retry:'')).join(' · ')+'.';
+    (r.reason?' ('+r.reason+')':'')+(r.detail?' · '+r.detail:'')+(r.retry?' · retried after '+r.retry:'')).join(' · ')+'.';
 }
 
 function testEvidence(key,raw) {
+  if(key==='layout')return require('./layout-check').evidence(raw);
   if(!['hub','x3','unit','browser','firefox'].includes(key))return null;
   const text=String(raw).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').replace(/\r/g,'\n');
   const count=pattern=>Number([...text.matchAll(pattern)].at(-1)?.[1] || 0);
@@ -79,6 +81,12 @@ async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()
     const result={key,status:'running',started:Date.now()};
     task.checkResults.push(result);
     save();
+    if(key==='layout' && !task.checkResults.some(r=>r.key==='build' && r.status==='passed')){
+      result.status='unverified';
+      result.reason='build required';
+      save();
+      continue;
+    }
     try {
       let info;
       try {

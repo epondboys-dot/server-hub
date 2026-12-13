@@ -17,7 +17,7 @@ const defects=[
   [/\b(?:AssertionError|ERR_ASSERTION|testCodeFailure|AssertionFailedError)\b|\bassertion failed\b/i,'assertion failed']
 ];
 const unknown='check did not complete successfully';
-const repairable=new Set(['runner reported failures',...defects.map(([,reason])=>reason)]);
+const repairable=new Set(['runner reported failures','layout defect',...defects.map(([,reason])=>reason)]);
 
 function classify(output) {
   if(output instanceof Error) {
@@ -34,11 +34,15 @@ function classify(output) {
 }
 
 function canRepair(results) {
-  const failures=(results || []).filter(r=>r.status!=='passed');
+  const failures=(results || []).filter(r=>r.status!=='passed' &&
+    !(r.key==='layout' && r.reason==='build required' && results.some(b=>b.key==='build' && b.status==='failed')));
   return failures.length>0 && failures.every(r=>r.status==='failed' && repairable.has(r.reason));
 }
 
 const guidance={
+  'layout defect':'Reproduce overflow, clipping or an obstructed control at the reported viewport before editing.',
+  'layout check unavailable':'Check the built home page, catalog navigation and WebKit before retrying.',
+  'build required':'The layout check needs a successful build.',
   [unknown]:'Inspect the runner exit and local logs before changing code.',
   'resource busy':'Check for a busy file or process limit before retrying.',
   'runner reported failures':'Inspect failed, flaky or interrupted tests before accepting the result.',

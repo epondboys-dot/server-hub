@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 12, 2026 · Continuing a goal
 
+Retro now has a local responsive layout check for new approvals. It verifies two viewport sizes and catalog navigation in the production build. This first visual check does not assess artistic quality or other projects.
+
 The HQ queue preview shares scheduling logic with the autopilot worker. At equal cycle counts, give untouched goals a turn before retrying a blocked setup. Explicit dependencies and saved plans still take precedence.
 
 During approved repairs, point to earlier reviewed and merged fixes from the same goal, project and channel using Git revisions. Track passing reruns separately from verified changes. No additional training collection.
