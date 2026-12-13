@@ -12,6 +12,18 @@ test('retrieval requires distinct nearest neighbours and complete finite vectors
   assert.ok(suite.rank(v.map(()=>[1])).every(r=>r===12));
   for(const x of [[],[NaN],v[0].map(()=>0),[1]])assert.throws(()=>suite.rank([x,...v.slice(1)]));
 });
+test('a changed earlier candidate invalidates the entire comparison before publication',async()=>{
+  let changed=false;
+  const request=async(_,route,body)=>({json:async()=>{
+    if(route==='tags')return {models:['one:1','two:1'].map((name,i)=>({name,digest:(changed&&!i?'a':'b').repeat(64)}))};
+    if(body.model==='two:1')changed=true;
+    return {embeddings:vectors()};
+  }});
+  const report=await suite.run({cfg:{benchmarkSignal:new AbortController().signal},role:'embeddings',
+    incumbent:'one:1',explicit:['two:1'],dir,request,localTag:()=>{},markUse:()=>{}});
+  assert.match(report,/discarded/);
+  assert.equal(fs.existsSync(path.join(dir,'role-embeddings.json')),false);
+});
 test('combined checks use only synthetic input, tolerate missing roles and never promote',async t=>{
   const fixtures=suite.prompts('vision');
   const coding=suite.prompts('coding');
@@ -37,7 +49,7 @@ test('combined checks use only synthetic input, tolerate missing roles and never
       const pixels=require('node:zlib').inflateSync(png.subarray(41,41+png.readUInt32BE(33)));
       assert.equal(pixels.length,(png.readUInt32BE(16)+1)*png.readUInt32BE(20));
     }
-    reply({done:true,message:{content:c===fixtures[0]?'482':c.answer}});
+    reply({done:true,message:{content:c===fixtures[0]?'482':c===coding[8]?'B':c.answer}});
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
@@ -45,8 +57,17 @@ test('combined checks use only synthetic input, tolerate missing roles and never
   const before=JSON.stringify(cfg);
   const run=()=>bench.run(cfg,'suite',[],assert.fail,{dir});
   const report=await run();
-  assert.match(report,/7\/8 correct/);assert.match(report,/8\/8 correct/);assert.match(report,/12\/12 top 3/);
+  assert.match(report,/7\/8 correct/);assert.match(report,/15\/16 correct · JavaScript 8\/8, Python 7\/8/);assert.match(report,/12\/12 top 3/);
   assert.match(await bench.modelReview(cfg,dir),/7\/8 correct/);
+  const file=path.join(dir,'role-coding.json');
+  const original=JSON.parse(fs.readFileSync(file,'utf8'));
+  for(const change of [{suite:'old'},{rows:[null]},{at:'invalid'},{at:'2099-01-01T00:00:00.000Z'},
+    {rows:[{...original.rows[0],misses:[20]}]}]){
+    fs.writeFileSync(file,JSON.stringify({...original,...change}));
+    assert.match(await bench.modelReview(cfg,dir),/coding · stale screen/);
+  }
+  fs.writeFileSync(file,'{');
+  assert.match(await bench.modelReview(cfg,dir),/coding · stale screen/);
   changed=true;
   assert.match(await bench.modelReview(cfg,dir),/vision · stale screen/);
   missing=true;

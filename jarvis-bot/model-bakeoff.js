@@ -148,33 +148,61 @@ async function generate(cfg, model, e) {
   return { answer, first, tokens: end.eval_count || 0, ns: end.eval_duration || 0 };
 }
 
+function validComparison(result) {
+  const rows=result.scores;
+  return Array.isArray(rows) && rows.length>0 && rows[0]?.name===result.incumbent &&
+    new Set(rows.map(r=>r?.name)).size===rows.length &&
+    rows.every(r=>typeof r?.name==='string' && /^[a-z0-9][\w./:-]*$/i.test(r.name) &&
+      Number.isSafeInteger(r.ownerTotal) && r.ownerTotal===rows[0].ownerTotal &&
+      Number.isSafeInteger(r.ownerPassed) && r.ownerPassed>=0 && r.ownerPassed<=r.ownerTotal &&
+      Number.isSafeInteger(r.errors) && r.errors>=0 &&
+      (r.researchPassed===undefined || typeof r.researchPassed==='boolean'));
+}
+function validTime(at,now){
+  return typeof at==='string' && Date.parse(at)<=now && new Date(at).toISOString()===at;
+}
 async function modelReview(cfg,dir=hub(),now=Date.now()) {
   const file=path.join(dir,'model-evidence.jsonl');
   const installed=(await (await request(cfg,'tags')).json()).models;
-  const records=fs.existsSync(file)?fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)):[];
+  const records=new Map();
+  if(fs.existsSync(file))for(const line of fs.readFileSync(file,'utf8').split('\n')){
+    if(!line.trim())continue;
+    let row;
+    try{row=JSON.parse(line);}catch{}
+    // An interrupted append could have superseded either role. Never revive earlier advice.
+    if(!['fast','agent'].includes(row?.role)){
+      for(const role of ['fast','agent'])records.set(role,{});
+    }else records.set(row.role,row);
+  }
   const assigned=roles(cfg);
   const lines=['Model review · installed roles and held-out comparisons'];
   for(const [role,name] of Object.entries(assigned)){
     if(!name)continue;
     const active=tag(name);
-    const result=records.findLast(r=>r.version===1 && r.role===role);
+    const result=records.get(role);
     let note='separate evaluation required';
     if(['fast','agent'].includes(role)) {
       if(!result)note='no comparison saved yet';
-      else if(!result.stable || result.incumbent!==active || result.scores.some(s=>!s.digest||digestOf(installed,s.name)!==s.digest))
+      else if(result.version!==1 || !validTime(result.at,now) || !validComparison(result))
+        note='invalid comparison, retest';
+      else if(result.stable!==true || result.incumbent!==active || result.scores.some(s=>!/^[a-f0-9]{64}$/.test(s.digest)||digestOf(installed,s.name)!==s.digest))
         note='assignment or weights changed, rerun comparison';
       else if(now-Date.parse(result.at)>30*86400000)note='comparison older than 30 days, retest';
-      else if(!result.recommendation)note=result.reason;
-      else note=result.recommendation===active?'incumbent led last comparison':'review candidate '+result.recommendation+' before any switch';
-      if(result)note+=' · '+result.at.slice(0,10)+' · '+result.scores.map(s=>s.name+' '+s.ownerPassed+'/'+s.ownerTotal).join(', ');
+      else {
+        const decision=evidence(role,{length:result.scores[0].ownerTotal},result.scores,true);
+        if((decision.pick||null)!==result.recommendation)note='comparison no longer supports saved advice, retest';
+        else note=decision.pick ? (decision.pick===active?'incumbent led last comparison':'review candidate '+decision.pick+' before any switch') : decision;
+        note+=' · '+result.at.slice(0,10)+' · '+result.scores.map(s=>s.name+' '+s.ownerPassed+'/'+s.ownerTotal).join(', ');
+      }
     }
     lines.push(role+' · '+active+' · '+(digestOf(installed,active)?note:'missing or unverified installation'));
   }
   for(const role of ['coding','vision','embeddings']){
     const record=require('./model-watch').read(dir,'role-'+role+'.json');
-    if(record.role!==role)continue;
+    if(!fs.existsSync(path.join(dir,'role-'+role+'.json')))continue;
     const incumbent=tag(assigned[role==='coding'?'agent':role]);
-    if(record.rows[0]?.name!==incumbent || record.rows.some(r=>digestOf(installed,r.name)!==r.digest) ||
+    if(record.role!==role || !validTime(record.at,now) || !require('./role-benchmarks').validRecord(record) ||
+       record.rows[0].name!==incumbent || record.rows.some(r=>digestOf(installed,r.name)!==r.digest) ||
        now-Date.parse(record.at)>30*86400000)lines.push(role+' · stale screen, retest');
     else lines.push(require('./role-benchmarks').format(record));
   }
@@ -524,7 +552,14 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
       recommendation:pick||null,reason:pick?null:decision,judgeAnswers:cfg.BAKEOFF_JUDGE_ANSWERS==='on',
       scores:results.map(r=>({name:r.name,digest:digestOf(tags,r.name),ownerPassed:r.ownerPassed,ownerTotal:cases.length,
         researchPassed:r.researchPassed,errors:r.errors,peakModelBytes:r.peak,peakLoadedBytes:r.totalPeak}))};
-    fs.appendFileSync(path.join(dir,'model-evidence.jsonl'),JSON.stringify(record)+'\n',{mode:0o600});
+    const ledgerFile=path.join(dir,'model-evidence.jsonl');
+    // Separate the next complete record from a partial line after an interrupted write.
+    const fd=fs.openSync(ledgerFile,'a+',0o600);
+    try{
+      const size=fs.fstatSync(fd).size, tail=Buffer.alloc(1);
+      if(size)fs.readSync(fd,tail,0,1,size-1);
+      fs.writeFileSync(fd,(size && tail[0]!==10?'\n':'')+JSON.stringify(record)+'\n');
+    }finally{fs.closeSync(fd);}
   }
   if (thinking && results.every(r=>!r.errors)) {
     for (const e of cases) seen.add(caseId(e));

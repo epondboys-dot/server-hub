@@ -87,6 +87,16 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.match(await bench.modelReview(cfg,dir),/review candidate candidate:2/);
   assert.match(await bench.modelReview({...cfg,OLLAMA_FAST_MODEL:'candidate:2'},dir),/weights changed/);
   assert.match(await bench.modelReview(cfg,dir,Date.now()+31*86400000),/older than 30 days/);
+  const ledger=path.join(dir,'model-evidence.jsonl');
+  for(const change of [{scores:[null]},{at:'invalid'},{at:'2099-01-01T00:00:00.000Z'},
+    {scores:evidence.scores.map(s=>({...s,errors:1}))},{recommendation:'unlisted:1'}]){
+    fs.appendFileSync(ledger,JSON.stringify({...evidence,...change})+'\n');
+    assert.doesNotMatch(await bench.modelReview(cfg,dir),/review candidate/);
+  }
+  fs.appendFileSync(ledger,JSON.stringify(evidence)+'\n{');
+  assert.match(await bench.modelReview(cfg,dir),/invalid comparison/);
+  await bench.run(cfg,'fast',[names[1]],null,{dir,file});
+  assert.match(await bench.modelReview(cfg,dir),/review candidate candidate:2/);
   assert.doesNotMatch(JSON.stringify(evidence),/case 1|Route this/);
   const sample = fixture(99999);
   const conflict = structuredClone(sample);
@@ -117,9 +127,9 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.match(await bench.inventory(cfg),/baseline:1 .*fast, agent/);
   const examples=rows.map(e=>({text:e.messages[1].content,route:JSON.parse(e.messages[2].content)}));
   await bench.practiceRoutes({...cfg,BAKEOFF_BACKGROUND:'off'},examples,dir);
-  assert.equal(prompts.length,2*expected);
+  assert.equal(prompts.length,offset);
   await bench.practiceRoutes(cfg,examples,dir);
-  assert.equal(prompts.length,2*expected+1);
+  assert.equal(prompts.length,offset+1);
   assert.match(bench.routeSummary(cfg,examples,dir),/0\/1 correct/);
   assert.match(bench.routeSummary({...cfg,OLLAMA_MODEL:names[1]},examples,dir),/no completed/);
   const health=await bench.health(cfg);

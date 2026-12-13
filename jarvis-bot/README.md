@@ -313,13 +313,13 @@ New approvals permit one delayed retry per goal for temporary Git fetch failures
 
 ## Combined local checks
 
-Say “Test my local models” in HQ to run one sequential suite. Say “Stop model tests” to interrupt it. The suite uses the active agent for eight JavaScript repair choices, the embedding model for twelve nearest-document questions, the vision model for eight generated numeric displays, and the router for 64 synthetic cases. Completed router scores are reused for the same revision and suite. Missing roles do not prevent independent checks. Each role can also compare up to three installed alternatives with `bakeoff coding`, `bakeoff embeddings` or `bakeoff vision` followed by tags.
+Say “Test my local models” in HQ to run one sequential suite. Say “Stop model tests” to interrupt it. The suite uses the active agent for eight JavaScript and eight Python repair choices (including booking times, duplicates and permissions), the embedding model for twelve nearest-document questions, the vision model for eight generated numeric displays, and the router for 64 synthetic cases. Completed router scores are reused for the same revision and suite. Missing roles do not prevent independent checks. Each role can also compare up to three installed alternatives with `bakeoff coding`, `bakeoff embeddings` or `bakeoff vision` followed by tags.
 
 No inbox attachments, private documents, paid calls, generated code execution or index writes are involved. Results include elapsed time, model revision and exact-match counts. Retrieval ties use the worst rank. The last report per role is stored in ~/hub/bakeoff and included in “Should we switch models?”. These are narrow checks. They cannot establish real screenshot comprehension, coding ability or a replacement decision by themselves.
 
 ## Model selection evidence
 
-Ask “Should we switch models?” in HQ. The last owner comparison for each role is checked against the current assignments and installed digests. Results expire for advice after 30 days. The local v1 model-evidence.jsonl ledger stores scores and sample hashes without raw answers. Recommendations require stable revisions, no errors and a unique owner-case leader. The router needs 20 examples at 90% or better. The agent needs 10 at 80% or better plus all three independent research checks. These are screening thresholds, not proof of superiority. No automatic switch.
+Ask “Should we switch models?” in HQ. The last owner comparison for each role is checked against the current assignments and installed digests. Results expire for advice after 30 days. Jarvis rechecks scores against current decision rules and flags damaged comparisons. Coding, vision and retrieval screens also expire when their test inputs change. The local v1 model-evidence.jsonl ledger stores scores and sample hashes without raw answers. Recommendations require stable revisions, no errors and a unique owner-case leader. The router needs 20 examples at 90% or better. The agent needs 10 at 80% or better plus all three independent research checks. These are screening thresholds, not proof of superiority. No automatic switch.
 
 ## Automatic local router checks
 
