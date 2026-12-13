@@ -78,7 +78,7 @@ const eligible=(job,t)=>canEdit(job.name,job.goal) && t?.repo===job.repo && t.ch
   /\nREADY FOR LOCAL CHECKS\s*$/.test(t.plan) && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan) &&
   matchesSuite(job,t.workflow);
 
-function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
+function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=()=>[]}) {
   const pending=new Map();
   let active=null;
   let limit=12;
@@ -132,6 +132,10 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
   function waitingForIdle(t) {
     return Boolean(t.autopilot && jobs().some(j=>live(j) && !j.inFlight && j.task===t.id && resumable(j,t)));
   }
+  function setupNotice(name){
+    const gaps=setup(name);
+    return gaps.length?'Local setup · check '+gaps.map(g=>g.label+(g.missing?' missing':' inaccessible')).join(', '):'';
+  }
   function projectReport(channel,{only,alerts=false}={}) {
     const tasks=Object.values(state.tasks);
     const lines=[];
@@ -139,11 +143,15 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       if((only && only!==name) || !projects[name]) continue;
       const report=outcomes.analyze(tasks,{channel,repo:projects[name],now:now(),waiting:waitingForIdle});
       const rows=alerts?report.issues:report.lines;
+      const j=jobs().find(j=>j.channel===channel && j.name===name && j.repo===projects[name]);
+      if((j?canEdit(name,j.goal):editable(name)) && (!alerts || (j && live(j) && j.count<3))){
+        const notice=setupNotice(name);
+        if(notice)rows.unshift(notice);
+      }
       if(alerts) {
         if(rows.length) lines.push(name+' · '+rows.join(' · '));
         continue;
       }
-      const j=jobs().find(j=>j.channel===channel && j.name===name && j.repo===projects[name]);
       const scope=(j?canEdit(name,j.goal):editable(name))?'branch + checks':'plan only';
       const latest=flow.recent(tasks,channel,projects[name]).find(t=>t.profile==='owner' &&
         t.kind==='plan' && /^T\d+$/.test(t.id) && !t.merged && !t.queued &&
@@ -251,8 +259,9 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       budget(),!available() && 'Automatic work is waiting for paid capacity.',
       !order.length && 'No eligible work right now.',
       ready.length && earliest>now() && 'Fresh starts allowed <t:'+Math.ceil(earliest/1000)+':R> at the earliest.',
-      ...order.map((j,i)=>(i+1)+'. '+j.name+' · '+(saved.includes(j)?'resume '+j.task:
-        j.retryAt?'retry planning':canEdit(j.name,j.goal)?'plan and check':'plan only')+' · '+j.count+'/3 cycles used'),
+      ...order.map((j,i)=>[(i+1)+'. '+j.name+' · '+(saved.includes(j)?'resume '+j.task:
+        j.retryAt?'retry planning':canEdit(j.name,j.goal)?'plan and check':'plan only')+' · '+j.count+'/3 cycles used',
+        canEdit(j.name,j.goal) && setupNotice(j.name)].filter(Boolean).join(' · ')),
       ...pending.map(j=>j.name+' · '+status(j)+(renewable(j)?' · eligible for renewal':'')),
       'Order can change as agents become idle, goals expire or other work arrives.'
     ].filter(Boolean).join('\n');
@@ -318,12 +327,15 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
         return null;
       }
       const steps=Object.values(state.tasks).filter(t=>t.autopilot===job.key && t.repo===job.repo && t.channel===channel);
+      const report=outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle,goal:job.key});
       return [name+' · '+status(job)+' · '+job.count+'/3 cycles',mask(job.goal),
+        ...(canEdit(name,job.goal)?[setupNotice(name)].filter(Boolean):[]),
+        ...report.recoveries.map(line=>'Prevention · '+line),
         ...steps.slice(-4).map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
           t.repair && (t.repair.review?'review repair':'test repair'),t.review && 'review '+t.review.result,
           t.merged && mask(t.summary).split('\n')[0].slice(0,130)].filter(Boolean).join(' · ')),
         ...(job.next || []).map(step=>'Proposed next · '+step),
-        ...outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle}).issues,
+        ...report.issues,
         'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/4 starts in 24 hours',budget()
       ].join('\n').slice(0,1900);
     }
@@ -394,6 +406,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false}) {
       'One delayed planning retry for a temporary Git outage or agent limit, within existing caps.',
       budget()+' including retries and reviews.',
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
+      ...local.map(name=>{const notice=setupNotice(name);return notice && name+' · '+notice;}),
       local.length && 'One local test retry per cycle for a busy resource or port, with no extra download.',
       local.length && 'Missing local setup gets two idle rechecks after 30 minutes and then two hours. Planning resumes if fixed.',
       assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',

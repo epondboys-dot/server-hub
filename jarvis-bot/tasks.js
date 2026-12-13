@@ -166,7 +166,11 @@ function stopCycle(job) {
   t.cancelRequested=new Date().toISOString();
   if (running?.id===t.id) running.child.kill('SIGTERM');
 }
-const autopilot=pilot.create({state,projects:PROJECTS,save,stop:stopCycle,isStale:task=>isStale(task)});
+function projectSetup(name,dir=path.join(PROJECTS_DIR,PROJECTS[name])){
+  return require('./project-setup').inspect(name,{dir,home:HOME,python:X3_PY});
+}
+const autopilot=pilot.create({state,projects:PROJECTS,save,stop:stopCycle,isStale:task=>isStale(task),
+  setup:name=>projectSetup(name)});
 function holdBackground() {
   backgroundHoldUntil=Date.now()+30*60000;
   const job=autopilot.active();
@@ -1266,23 +1270,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       }
     }
     if(ctx.pilot && ctx.editable) {
-      const required={
-        x3:[[X3_PY,'X3 Python','run'],[path.join(proj.dir,'tests'),'X3 tests','directory']],
-        hub:[[process.execPath,'Node runtime','run'],[path.join(proj.dir,'jarvis-bot'),'Hub test directory','directory']],
-        retro:[[path.join(HOME,'bin','retro-test'),'Retro test helper','run'],
-          [path.join(proj.dir,'node_modules/vite/bin/vite.js'),'Vite'],
-          [path.join(proj.dir,'node_modules/@playwright/test/cli.js'),'Playwright']]
-      };
-      for(const [file,label,type] of required[ctx.pilot.name]) {
-        try {
-          const stat=fs.statSync(file);
-          if(type==='directory'?!stat.isDirectory():!stat.isFile())throw Error('Unexpected file type');
-          fs.accessSync(file,type==='run'?fs.constants.X_OK:fs.constants.R_OK);
-        } catch(error) {
-          if(error.code!=='ENOENT' || !ctx.waitForSetup?.(label))
-            ctx.pilot.paused='setup required · missing or inaccessible '+label;
-          state.next--; save(); return;
-        }
+      const gaps=projectSetup(ctx.pilot.name,proj.dir);
+      const blocker=gaps.find(g=>!g.missing) || gaps[0];
+      if(blocker){
+        if(!blocker.missing || !ctx.waitForSetup?.(blocker.label))
+          ctx.pilot.paused='setup required · missing or inaccessible '+blocker.label;
+        state.next--; save(); return;
       }
     }
     const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), ownChoice, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, profile: ctx.ownerProfile ? 'owner' : ctx.profile, training: ctx.training, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
@@ -1529,6 +1522,15 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       fs.mkdirSync(WORK_DIR, { recursive: true });
       const refreshed=refresh(src,!!ctx.pilot);
       if (ctx.pilot && (!ctx.allowed() || refreshed!==t.plannedOn)) throw Error('Project changed since planning. Review required.');
+      function checkBuildSetup(dir){
+        if(!ctx.pilot || !ctx.editable)return;
+        const gaps=projectSetup(ctx.pilot.name,dir);
+        if(gaps.length){
+          ctx.pilot.paused='setup changed before build · check '+gaps.map(g=>g.label).join(', ');
+          throw Error(ctx.pilot.paused);
+        }
+      }
+      if(ctx.pilot?.name==='retro')checkBuildSetup(src);
       if(ctx.pilot?.name==='retro' && ctx.pilot.engines?.length) {
         t.prepared=[];
         const stopped=()=>cancelled(t.id) || !ctx.allowed();
@@ -1547,6 +1549,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       }
       t.base = t.repo===PROJECTS.x3 ? refreshed : git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
+      if(ctx.pilot?.name!=='retro')checkBuildSetup(wt);
       const prompt = [
         ctx.pilot ? 'The owner delegated a scoped goal. Work only in this branch on that goal. Do not install, publish, access private data or live services, change permissions, or weaken tests. Stop if scope is uncertain.' :
         `If the owner requested a file, save it in ${require('./outbox').directory(t.id,true)}. Use plain names. Charts can be static SVG or CSV. Never copy credentials or settings.`,

@@ -464,6 +464,26 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.match(reports.at(-1),/local changes/);
   assert.equal(calls.length,4);
   fs.unlinkSync(path.join(repo,'owner.txt'));
+  // A plan can sit in the queue while the environment changes. Check again
+  // before spending a builder call, even if the Git revision is unchanged.
+  const setup=require('../project-setup'),inspect=setup.inspect;
+  const probe=context.mock.method(setup,'inspect',(name,opts)=>
+    opts.dir===repo?inspect(name,opts):[{label:'Node runtime',missing:true}]);
+  let planned=0;
+  tasks._test.hooks.runAuto=async({write})=>{
+    assert.equal(write,false);
+    planned++;
+    return {agent:'codex',out:ready};
+  };
+  tasks._test.state().autopilot.starts=[];
+  p.command('start autopilot for hub',owner);
+  p.command('confirm autopilot',owner);
+  await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
+  assert.equal(planned,1);
+  assert.match(reports.at(-1),/setup changed before build.*Node runtime/);
+  assert.match(p.budget(),/10\/12 paid attempts/);
+  probe.mock.restore();
+  tasks._test.hooks.runAuto=assert.fail;
   fs.renameSync(path.join(repo,'jarvis-bot'),path.join(repo,'other'));
   git('add','-A');
   git('-c','user.name=Test','-c','user.email=test@localhost','commit','-m','move tests');
