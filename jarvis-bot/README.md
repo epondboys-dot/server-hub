@@ -333,6 +333,8 @@ Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollam
 
 ## Test evidence
 
+In HQ, ask “How are my local answers doing?” or use `local results`. The seven-day summary separates explicit local-only questions from automatic project lookups and counts paid handoffs that reached an answer. These counts measure usage. Check correctness separately. Research checks installed model metadata before sending content, avoids duplicate tool requests and rechecks the cited line. A current citation alone cannot prove an answer. Cancelling a numbered lookup interrupts local research and prevents a paid retry.
+
 “What should we do next?” ranks up to three recent outstanding tasks using failed checks, stopped work and pending reviews. In HQ add “on X3” to focus on one project. In Bridges founders and X3 owner channels this uses only the requester’s channel tasks. No model call, approval or change follows from this question.
 
 New editable Retro goals include an offline WebKit check of the built home page and catalog at 1440×900 and 390×844. A manual plan can request “check the mobile layout”. The preview lists the check. “Skip phone” omits it. The check uses local build assets, measures overflow and control bounds, and opens the catalog with a click or tap. No images leave the machine. A phone viewport cannot establish real device behavior. Older approvals remain unchanged.

@@ -421,7 +421,7 @@ function localResearchConfig(cfg) {
   if (!/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url)) throw new Error('Local questions require Ollama on the Jarvis Mac.');
   const model = (cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b').trim();
   if (/(?:^|[:-])cloud$/i.test(model)) throw new Error('Choose an installed local model for local questions.');
-  return { ...cfg, OLLAMA_AGENT_MODEL: /:local$/i.test(model) ? model : model + ':local' };
+  return { ...cfg, OLLAMA_AGENT_MODEL: model };
 }
 
 const SPECIALIST_HELP = 'Use `local agent list hub`, `local agent draft hub queue Explain how task approval works`, `local agent ask hub queue What happens after go?`, or `local agent use hub queue`. To return to the general researcher, send `local agent reset hub`.';
@@ -452,6 +452,28 @@ function logResearch(entry, profile) {
   const runId = profile && entry.outcome === 'answered' ? randomBytes(6).toString('hex') : undefined;
   const recorded = recordUsage({ ...entry, specialist: profile?.name, runId, kind: 'look', agent: 'local', machine: 'jarvis', tokens: null, cost: 0 });
   return runId && recorded ? `\nAfter checking, send \`local agent rate ${runId} correct|wrong <what you verified>\`.` : '';
+}
+
+function researchSummary(){
+  const rows=readUsage(Date.now()-7*864e5).filter(r=>r.kind==='look' && r.agent==='local' && !r.localOnly &&
+    /^T\d+$/.test(r.id) && ['answered','unsure','error'].includes(r.outcome));
+  if(!rows.length)return 'No automatic local project lookups recorded in the last 7 days.';
+  const answered=rows.filter(r=>r.outcome==='answered').length;
+  const escalated=rows.filter(r=>r.outcome!=='answered');
+  const completed=escalated.filter(r=>{
+    const t=state.tasks[r.id];
+    return t?.repo===r.repo && t.status==='answered' && ['claude','codex'].includes(t.agent);
+  }).length;
+  const counts=new Map();
+  for(const row of escalated){
+    const reason=row.outcome==='error'?'local error':
+      ['no evidence','low confidence','citation missing','source changed','short answer','repeated tools','round limit'].includes(row.reason)?row.reason:'unsure';
+    counts.set(reason,(counts.get(reason)||0)+1);
+  }
+  return ['Automatic project questions · last 7 days',
+    answered+'/'+rows.length+' answered locally · '+completed+'/'+escalated.length+' handoffs answered by a paid agent',
+    [...counts].sort((a,b)=>b[1]-a[1]).map(([reason,n])=>reason+' '+n).join(' · '),
+    'Answer counts measure usage, not correctness.'].filter(Boolean).join('\n');
 }
 
 function rateSpecialist(text) {
@@ -551,7 +573,7 @@ async function localQuestion(text, cfg, reply) {
     const checked = specialistAnswers.map(r => state.specialistRatings?.[r.runId]).filter(Boolean);
     const correct = checked.filter(r => r.rating === 'correct').length;
     return reply(`Local-only questions in the last 7 days: ${runs.length}. Answered: ${count('answered')}. Insufficient evidence: ${count('unsure')}. Errors: ${count('error')}.` +
-      ` Owner checked ${checked.length} of ${specialistAnswers.length} specialist answers: ${correct} correct, ${checked.length - correct} wrong.`);
+      ` Owner checked ${checked.length} of ${specialistAnswers.length} specialist answers: ${correct} correct, ${checked.length - correct} wrong.\n`+researchSummary());
   }
   const match = /^local ask\s+(\S+)\s+([\s\S]+)$/i.exec(text.trim());
   const proj = match && resolveProject(match[1].toLowerCase());
@@ -1308,23 +1330,28 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       // It hands over to Claude Code / Codex when it isn't confident. `local off` turns this off.
       if (localFirst) {
         const started = Date.now();
+        const controller=new AbortController();
+        const child={exitCode:null,kill:()=>controller.abort()};
+        running={id,child};
         let r;
         try {
-          const researchCfg = profile ? localResearchConfig(cfg) : cfg;
-          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo); } catch {}
+          const researchCfg = localResearchConfig(cfg);
+          researchCfg.researchSignal=controller.signal;
+          let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo,controller.signal); } catch {}
+          controller.signal.throwIfAborted();
           r = await localAgent.ask(researchCfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request,
             checks: profile?.checks, knowledge: [specialistNotes(profile), past, ctxKb].filter(Boolean).join('\n\n') });
         } catch (e) {
-          console.error('local agent:', e.message);
-          if (profile && t.status !== 'superseded') {
+          if (!controller.signal.aborted && t.status !== 'superseded' && !t.cancelRequested) {
             logResearch({ id, repo: proj.repo, tier: 'local', outcome: 'error', ms: Date.now() - started }, profile);
-            await reply(`The local specialist stopped. Asking ${NAMES[order[0]]}.`);
+            await reply(`The local ${profile?'specialist':'agent'} stopped. Asking ${NAMES[order[0]]}.`);
           }
-        }
+        } finally { if(running?.child===child)running=null; }
         if (t.status === 'superseded') return;
+        if (controller.signal.aborted || t.cancelRequested)throw CANCELLED(id);
         if (r) {
           const ratingHint = logResearch({ id, repo: proj.repo, tier: 'local', model: r.model, ms: r.ms, confident: r.confident,
-            outcome: r.confident ? 'answered' : 'unsure', rounds: r.rounds }, profile);
+            outcome: r.confident ? 'answered' : 'unsure', reason:r.reason, rounds: r.rounds }, profile);
           if (r.confident) {
             agent = t.agent = 'local'; t.plan = r.text; t.model = r.model; t.tier = 'local'; t.status = 'answered'; save();
             return reply(`**${id}** (${proj.repo}, ${profile ? localLabel : "Jarvis's local agent"}, ${r.rounds} step${r.rounds === 1 ? '' : 's'})\n${t.plan}${ratingHint}\n\nNot sure about this answer? Say \`look ${NAME_OF[proj.repo] || proj.repo} --claude ${short(request, 60)}\` for a second opinion.`);
@@ -1335,7 +1362,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         if (t.status === 'superseded') return;
       }
       if (training?.mayLearn(t)) training.savePrompt(id, 'plan', prompt);
-      if(ctx.pilot && (!ctx.allowed() || cancelled(t.id))) throw CANCELLED(t.id);
+      if(cancelled(t.id) || (ctx.pilot && !ctx.allowed())) throw CANCELLED(t.id);
       const res = await runAuto(order, cfg, proj.dir, prompt, false, 10 * 60 * 1000, id, reply, machine);
       agent = t.agent = res.agent; t.plan = res.out;
       if(ctx.pilot?.continuity && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan)) {

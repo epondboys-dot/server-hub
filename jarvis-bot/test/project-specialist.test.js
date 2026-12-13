@@ -46,7 +46,7 @@ test('project defaults route real look and local ask commands and keep specialis
   assert.match(first, /local specialist queue/);
   assert.match(calls.at(-1).args.knowledge, /Knowledge for hub/);
   assert.deepEqual(calls.at(-1).args.checks, ['Read the queue.']);
-  assert.match(calls.at(-1).config.OLLAMA_AGENT_MODEL, /:local$/);
+  assert.equal(calls.at(-1).config.OLLAMA_AGENT_MODEL,'qwen3:30b');
   const id = first.match(/local agent rate ([a-f0-9]{12})/)[1];
   assert.match(await local(`local agent rate ${id} correct Approval is explicit.`), /Recorded correct/);
   await local('local ask hub What is queued?');
@@ -65,7 +65,26 @@ test('project defaults route real look and local ask commands and keep specialis
   assert.match(await local('local agent results hub queue'), /4 questions, 2 answered, 2 unsure, 0 errors.*\nOwner checked 1 of 2 answers: 1 correct, 0 wrong/);
   assert.match(await local('local agent results retro queue'), /0 questions/);
   await local('local agent reset hub');
+  const report=await local('local results');
+  assert.match(report,/1\/2 answered locally/);
+  assert.match(report,/0\/1 handoffs answered/);
+  assert.doesNotMatch(report,/approval work|What changed|README/);
   await local('local ask hub What changed?');
   assert.equal(calls.at(-1).args.checks, undefined);
   assert.doesNotMatch(await local('local agent list hub'), /\(default\)/);
+  for(const phase of ['knowledge','model']){
+    let paid=0;
+    tasks._test.hooks.runAuto=async()=>{paid++;throw Error('unexpected handoff');};
+    const stop=async signal=>{
+      const id='T'+(tasks._test.state().next-1);
+      await tasks.handle('cancel '+id,'owner',cfg,reply,{channel:'test'});
+      assert.ok(signal.aborted);
+      signal.throwIfAborted();
+    };
+    t.mock.method(require('../knowledge'),'contextFor',async(q,k,f,p,signal)=>phase==='knowledge'?stop(signal):'');
+    t.mock.method(require('../local-agent'),'ask',async config=>stop(config.researchSignal));
+    assert.match(await look('look hub Check the test path'),/Nothing else was started/);
+    assert.equal(paid,0);
+    assert.match(await local('local results'),/1\/2 answered locally/);
+  }
 });

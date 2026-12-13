@@ -4,6 +4,8 @@ Draft started October 29, 2026; updated November 20, 2026. The Brain is named **
 
 ## December 12, 2026 · Continuing a goal
 
+Local project research checks source freshness, stops duplicate tool loops and reports fixed handoff reasons over seven days. Track completion separately from owner-verified correctness.
+
 HQ and restricted project channels share a read-only prioritization rule. The owner can compare open work across projects. Founders see only their own outstanding channel tasks in this answer.
 
 Retro now has a local responsive layout check for new approvals. It verifies two viewport sizes and catalog navigation in the production build. This first visual check does not assess artistic quality or other projects.

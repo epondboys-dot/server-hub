@@ -239,6 +239,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
   '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
@@ -436,6 +437,8 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    if(/^(?:how (?:often|much) (?:do you|does jarvis) (?:need|use) (?:paid agents|claude|codex)|why (?:do you|does jarvis) (?:hand off|escalate) (?:questions|project questions)|how (?:are|did) (?:my |the )?local answers (?:doing|do))[?!.]*$/i.test(text))
+      return tasks.localQuestion('local results',cfg,message=>send(msg.channel,message));
     if(/^(?:please )?(?:test (?:all )?(?:my |our |the )?local models|run (?:all )?(?:the )?model tests)[.!?]*$/i.test(text))
       return onText(msg,'bakeoff suite');
     if(/^(?:stop|cancel) (?:the )?(?:model tests|bakeoff)[.!?]*$/i.test(text)){
