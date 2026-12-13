@@ -44,7 +44,7 @@ Before paid planning for editable goals, Jarvis checks access to the local runti
 
 After local checks pass on a new goal, Jarvis asks the other paid coding agent for a read-only review of the branch diff. The morning briefing flags concerns and missing reviews. Use `details T<n>` for the finding. Large patches and detected secret markers require manual review. A clear review still requires your merge decision.
 
-Each cycle sees previous merged files and check outcomes for that goal. Where no build preference applies, Jarvis compares up to 20 recent completed background changes with merges or failed checks for the same project and owner channel. With at least three per agent and a gap of 25 percentage points, it favors the agent with more first-pass verified merges as a share of attempts. Agent cooldowns still apply.
+Each cycle sees previous merged files and check outcomes for that goal. Where no build preference applies, Jarvis compares up to 20 recent background changes with the same checks, project and owner channel. Verified merges and repairable failures count. Local retries, setup problems, cancellations and changed merge revisions are excluded. With at least three comparable results per agent and a gap of 25 percentage points, Jarvis favors the higher first-pass merge rate. Task details show the preference and counts. Cooldowns and fallback can change which agent actually builds.
 
 For a confirmed standing goal, ask “How’s X3 doing?” in owner HQ to see milestones, test and review outcomes, and starts used across projects in the last day. The daily briefing counts recorded agent runs separately from cycle starts.
 

@@ -1433,6 +1433,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
+    if(t.builderReason)lines.push(t.builderReason);
     if (t.pushed) lines.push(`On GitHub as branch \`jarvis/${t.id}\`.`);
     if (t.status === 'failed') lines.push(t.plan ? `\`retry ${t.id}\` starts over from the plan in a clean copy (the partial work is replaced); \`discard ${t.id}\` drops it.` : '');
     return reply(lines.filter(Boolean).join('\n'));
@@ -1459,10 +1460,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.queued) return reply(`${t.id} is already queued.`);
     const approvedStatus = t.status;
     const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
-    if(ctx.pilot && !dp && !t.ownChoice) {
-      const preferred=pilot.builder(t,Object.values(state.tasks));
-      if(preferred) t.agent=preferred;
-    }
+    const preferred=ctx.pilot && !dp && !t.ownChoice && pilot.builderChoice(t,Object.values(state.tasks));
     if (dp) {
       t.modelAsk = dp.model || (dp.agent && dp.agent !== t.agent ? null : t.modelAsk);
       if (dp.agent) t.agent = dp.agent;
@@ -1474,6 +1472,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     return exclusive(`${t.id}`, reply, async () => {
     t.queued = false;
     if (t.status !== approvedStatus) { save(); return; }
+    delete t.builderReason;
+    if(preferred){
+      if(t.agent!==preferred.agent)delete t.modelAsk;
+      t.agent=preferred.agent;
+      t.builderReason='Preferred '+preferred.agent+' · '+preferred.reason;
+    }
     // Review and verification evidence belongs to one worktree attempt.
     for(const key of ['checkResults','checkedHead','checkedTree','repair','review','reviewRequired','prepared','finished','doneBy']) delete t[key];
     const machine = machineFor(t.repo, cfg);
