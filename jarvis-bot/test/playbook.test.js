@@ -24,6 +24,7 @@ test('learn writes an agents playbook from how tasks went, agent switches, usage
   fs.writeFileSync(path.join(home, 'hub', 'usage.jsonl'), JSON.stringify({ at: new Date().toISOString(), agent: 'codex', model: 'gpt-6-astra', kind: 'plan', repo: 'lax-sixes', machine: 'pa-pc', ms: 240000 }) + '\n');
   let pb = null;
   t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     const body = JSON.parse(options.body);
     if (url.endsWith('/api/chat')) { const c = body.messages.at(-1).content; if (/write your playbook/.test(c)) pb = c; return { ok: true, json: async () => ({ message: { content: '## Who does what\nCodex on Sixes.' } }) }; }
     return { ok: true, json: async () => ({ embeddings: body.input.map(() => [1, 0]) }) };

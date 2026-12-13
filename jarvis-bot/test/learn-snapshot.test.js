@@ -24,6 +24,7 @@ test('failed refresh keeps the published index and releases the cross-process le
   const lateBatch = Promise.withResolvers(), resume = Promise.withResolvers();
   let batches = 0, interrupt = false;
   t.mock.method(global, 'fetch', async (url, opts) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     if (url.endsWith('/api/chat')) return { ok: true, json: async () => ({ message: { content: 'newly generated skill card marker' } }) };
     const { input } = JSON.parse(opts.body);
     if (interrupt && ++batches === 5) {
@@ -36,6 +37,7 @@ test('failed refresh keeps the published index and releases the cross-process le
   await learn();
   kb.configure({OLLAMA_AGENT_MODEL:'test-agent:1',OLLAMA_MODEL:'old:1'});
   t.mock.method(global,'fetch',async (url,opts)=>{
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     const body=JSON.parse(opts.body);
     if (url.endsWith('/api/embed')) return {ok:true,json:async()=>({embeddings:body.input.map(text=>text==='irrelevant' ? [1,0] : [0,1])})};
     assert.equal(body.model,'test-agent:1');

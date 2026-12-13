@@ -333,6 +333,8 @@ Ask “Any new models?” in HQ. Once daily the briefing checks the newest Ollam
 
 ## Test evidence
 
+The first startup after this upgrade rebuilds unversioned search vectors in the background. Until publication, legacy searches assume the previous default `nomic-embed-text`. Keep the old model installed. Later changes to `KB_EMBED_MODEL` stage all vectors separately, then publish the model and vectors together. Use `learn status` to compare the configured and published models. An interrupted rebuild leaves the old index intact. A regular `learn` also completes a pending migration. Retagging different weights under an unchanged name is outside this check.
+
 In HQ, ask “How are my local answers doing?” or use `local results`. The seven-day summary separates explicit local-only questions from automatic project lookups and counts paid handoffs that reached an answer. These counts measure usage. Check correctness separately. Research checks installed model metadata before sending content, avoids duplicate tool requests and rechecks the cited line. A current citation alone cannot prove an answer. Cancelling a numbered lookup interrupts local research and prevents a paid retry.
 
 “What should we do next?” ranks up to three recent outstanding tasks using failed checks, stopped work and pending reviews. In HQ add “on X3” to focus on one project. In Bridges founders and X3 owner channels this uses only the requester’s channel tasks. No model call, approval or change follows from this question.

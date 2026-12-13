@@ -980,6 +980,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!pend || pend.action !== 'killswitch' || Date.now() - pend.at > 2 * 60000) return reply('Nothing to confirm. Type `kill switch` first.');
     pendingConfirm.delete(author);
     autopilot.command('pause autopilot',{owner:true,user:author,channel:ctx.channel || 'shutdown'});
+    knowledge?.stopReindex();
     const done = [];
     require('./model-bakeoff').stop();
     if (running) { try { if (state.tasks[running.id]) state.tasks[running.id].cancelRequested=new Date().toISOString(); running.child.kill('SIGTERM'); done.push(`Stopped ${running.id}.`); } catch {} }

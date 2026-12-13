@@ -21,6 +21,7 @@ test('learning keeps actual task outcomes and project questions search only the 
     T3: { id: 'T3', repo: 'server-hub', status: 'failed', error: 'Worker was offline' },
   } }));
   t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.ok(url.endsWith('/api/embed'));
     const { input } = JSON.parse(options.body);
     return { ok: true, json: async () => ({ embeddings: input.map(() => [1, 0]) }) };

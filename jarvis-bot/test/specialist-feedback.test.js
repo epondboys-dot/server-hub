@@ -47,6 +47,7 @@ test('checked specialist answers survive restart, teach the right project and ac
   const kb = require('../knowledge');
   const prompts = [];
   t.mock.method(global, 'fetch', async (url, opts) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     const body = JSON.parse(opts.body);
     if (url.endsWith('/api/chat')) {
       prompts.push(body.messages.at(-1).content);

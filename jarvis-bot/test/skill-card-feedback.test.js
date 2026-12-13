@@ -20,6 +20,7 @@ test('changing an owner review refreshes only its project skill card', async t =
   }
   const prompts = [], playbooks = [];
   t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     const body = JSON.parse(options.body);
     if (url.endsWith('/api/chat')) {
       const content = body.messages.at(-1).content;
