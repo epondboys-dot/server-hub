@@ -66,9 +66,8 @@ function portOpen(host, port, ms = 4000) {
 }
 
 async function ollama(pathname, body) {
-  const res = await fetch(cfg.OLLAMA_URL + pathname, body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(240000) }
-    : { signal: AbortSignal.timeout(5000) });
+  const res = body ? await require('./local-chat').post(cfg,body,240000)
+    : await fetch(cfg.OLLAMA_URL + pathname,{redirect:'error',signal:AbortSignal.timeout(5000)});
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   return res.json();
 }

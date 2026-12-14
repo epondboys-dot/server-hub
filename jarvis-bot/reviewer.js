@@ -9,7 +9,6 @@ const git = require('node:util').promisify(execFile);
 // Jarvis's settings (OLLAMA_URL, OLLAMA_REVIEW_MODEL / OLLAMA_AGENT_MODEL / OLLAMA_MODEL); set by command().
 let CFG = {};
 const modelName = () => CFG.OLLAMA_REVIEW_MODEL || CFG.OLLAMA_AGENT_MODEL || CFG.OLLAMA_MODEL || 'qwen3:30b';
-const ollamaUrl = () => (CFG.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const VERSION = 2;
 const FILES = ['tasks.js', 'discord-bot.js', 'local-agent.js', 'knowledge.js'].map(name => 'jarvis-bot/' + name);
@@ -45,14 +44,13 @@ async function inspect(contract, files) {
   const schema = { type: 'object', required: ['verdict', 'reason'], properties: {
     verdict: { type: 'string', enum: ['issue', 'clear', 'unsure'] }, reason: { type: 'string' },
     file: { type: 'string' }, evidence: { type: 'string' } } };
-  const bodyFor = temperature => JSON.stringify({ model: modelName(), stream: false, think: false, format: schema,
+  const bodyFor = temperature => ({ model: modelName(), stream: false, think: false, format: schema,
     options: { temperature, repeat_penalty: 1.1, num_ctx: 16384, num_predict: 500 },
     messages: [{ role: 'system', content: prompt }, { role: 'user', content: JSON.stringify({ contract, files }) }] });
   let res, said = '';
   const readError = async r => { let t = ''; try { t = await r.text(); try { t = JSON.parse(t).error || t; } catch {} } catch {} return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 300); };
   for (let attempt = 1; attempt <= 2; attempt++) {
-    res = await fetch(ollamaUrl() + '/api/chat', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180000),
-      headers: { 'Content-Type': 'application/json' }, body: bodyFor(attempt === 1 ? 0 : 0.3) });
+    res = await require('./local-chat').post(CFG,bodyFor(attempt===1?0:0.3),180000);
     if (res.ok) break;
     said = await readError(res);
     if (res.status < 500 || attempt === 2) break;

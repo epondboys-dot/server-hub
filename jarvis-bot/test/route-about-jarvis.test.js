@@ -9,6 +9,7 @@ test('messages about Jarvis himself route to the hub, even when the router model
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-route-'));
   process.env.HOME = home;
   const server = http.createServer((req, res) => { let b = ''; req.on('data', d => b += d); req.on('end', () => {
+    if(req.url==='/api/show') return res.end(JSON.stringify({details:{family:'qwen'}}));
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ message: { content: JSON.stringify({ intent: 'work', action: 'none', project: 'sixes', task: '', request: 'change temperatures to Fahrenheit' }) } }));
   }); });

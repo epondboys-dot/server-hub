@@ -10,6 +10,7 @@ test('clarifying questions: per person, "yes" is not an answer, and the answer j
   process.env.HOME = home;
   const answers = [], seen = [];
   const server = http.createServer((req, res) => { let b = ''; req.on('data', d => b += d); req.on('end', () => {
+    if(req.url==='/api/show') return res.end(JSON.stringify({details:{family:'qwen'}}));
     seen.push(b);
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ message: { content: JSON.stringify(answers.shift() || { intent: 'chat', action: 'none', project: 'none', request: '' }) } }));
