@@ -360,3 +360,9 @@ Unit and browser runs require a passing count even when approved manually. The p
 New editable autopilot approvals include a single three-second retry for a busy port or resource during local tests, including explicit SQLite lock errors. It repeats only the affected test command, compares available test counts and leaves locks and other processes alone. The retry never installs anything. Setup failures and timeouts take precedence over lock signals. Weekly results separate these recoveries from first passes. An unexplained failure needs inspection before a paid code repair. Approved browser installations must pass a second executable check.
 
 If a required runtime, helper or test path is missing before planning, a newly approved editable goal can recheck twice while idle, first after 30 minutes and then after another two hours. Each attempt uses a daily start. Waiting for setup does not consume a paid call or work cycle. Permissions errors and wrong file types pause immediately. Existing goals retain their original limits through renewal.
+
+## Brain operations
+
+In owner HQ ask “How is your brain doing?” for a read-only check of launchd services, health polling, search freshness, practice prerequisites, agent budget and scheduled jobs. A loaded nightly job normally sits idle between runs. A running process alone cannot prove a successful Discord delivery. An armed practice role still needs eligible examples and idle time. Search publication over 36 hours old is flagged for inspection.
+
+Daily and weekly bot jobs use Eastern time. The single bot records the attempt under ~/hub/scheduled before dispatch. A restart in the same minute cannot repeat the job. Missed times are reported without replaying posts. Check the destination before acting on an unknown completion. A queued update still needs its updater result. No records exist for dates before this upgrade.

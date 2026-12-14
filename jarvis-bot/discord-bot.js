@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-// Jarvis, Phase 1: the hub brain's private Discord channel.
-// Read-only. It reports machine status and answers questions with the local Ollama model.
-// It obeys only the Discord users listed in OWNER_DISCORD_ID (comma-separated), runs no commands on request,
-// changes no files, sends nothing anywhere else, and never opens credential files
-// other than its own config file.
+// Discord entry point. Channel rules separate owner commands from project assistants.
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -240,6 +236,7 @@ async function send(target, text, files = []) {
 }
 
 const HELP = [
+  '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
@@ -439,6 +436,10 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    if(/^(?:brain (?:health|status|audit)|how(?:'s| is) (?:your|jarvis['’]s) brain(?: doing)?|are (?:all )?your (?:jobs|processes) running)[?!.]*$/i.test(text))
+      return withTyping(msg.channel,async()=>send(msg.channel,await require('./brain-status').report({
+        cfg,jobs,tasks,lastHealth,version:installedVersion()
+      })));
     if(/^(?:how (?:often|much) (?:do you|does jarvis) (?:need|use) (?:paid agents|claude|codex)|why (?:do you|does jarvis) (?:hand off|escalate) (?:questions|project questions)|how (?:are|did) (?:my |the )?local answers (?:doing|do))[?!.]*$/i.test(text))
       return tasks.localQuestion('local results',cfg,message=>send(msg.channel,message));
     if(/^(?:please )?(?:test (?:all )?(?:my |our |the )?local models|run (?:all )?(?:the )?model tests)[.!?]*$/i.test(text))
@@ -662,12 +663,12 @@ async function onText(msg, text) {
     }
     if (cmd === 'health help') return send(msg.channel, health.HELP);
     if (cmd === 'recovery check') {
-      lastHealth = await health.collect(cfg, tasks.workerOp);
+      lastHealth = await collectHealth();
       return send(msg.channel, health.format(lastHealth) + '\n\nRecovery check is read-only. These readings verify reachability and reported settings, not successful Codex file access, a direct FL/phone login, firmware power-on, or survival of a power cut. No restart was requested.');
     }
     if (cmd === 'health' || cmd === 'temps' || cmd === 'temperatures' || cmd === 'backup' || cmd === 'backups' || cmd === 'ups') {
       await msg.channel.sendTyping();
-      lastHealth = await health.collect(cfg, tasks.workerOp);
+      lastHealth = await collectHealth();
       return send(msg.channel, health.format(lastHealth));
     }
     // Dec 8: web research with sources (Perplexity by default, "with claude" for Claude Code's web search). Runs beside
@@ -799,21 +800,23 @@ async function onText(msg, text) {
 }
 
 // Machine health every 10 minutes; only problems (and their recovery) are posted.
-let healthRunning = false;
+let healthRun;
+function collectHealth(){
+  return healthRun ||= health.collect(cfg,tasks.workerOp).finally(()=>{healthRun=null;});
+}
 setInterval(async () => {
-  if (healthRunning || !client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
-  healthRunning = true;
+  if (!client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
   try {
-    lastHealth = await health.collect(cfg, tasks.workerOp);
+    lastHealth = await collectHealth();
     const a = health.alerts(lastHealth);
     if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
-  } catch (e) { console.error('health:', e.message); } finally { healthRunning = false; }
+  } catch (e) { console.error('health:', e.message); }
 }, 10 * 60 * 1000);
 
 // No agent calls until an owner has confirmed a standing goal in this home.
 setInterval(async()=>{
   if (!channelId || !client.isReady() || busy || !tasks.autopilot.summary()) return;
-  const hour=new Date().getHours();
+  const hour=Number(clock(new Date()).hm.slice(0,2));
   if (hour<5) return; // leave the nightly backups and updater a clear window
   try {
     const target=client.channels.cache.get(channelId);
@@ -821,18 +824,16 @@ setInterval(async()=>{
   } catch { console.error('Autopilot could not complete its check or post its report.'); }
 },60000);
 
-// Daily morning post
-let lastPosted = '', lastBackup = '', lastUpdateDay = '';
+const {clock,create:createJobs}=require('./brain-jobs');
+const jobs=createJobs(path.join(os.homedir(),'hub','scheduled'),cfg);
 let pendingDeskUpdate = null;
 let pendingRepair = null; // { agent, by, at }
-let lastX3Check = null, lastBridgesDigest = null;
 // X3 owner helpers (owner, Dec 7): reports go to the owner's X3 #jarvis channel (else the home channel).
 async function x3Channel() {
   const id = registry && [...registry].find(([, r]) => r.profile === 'x3-owner')?.[0];
   if (id) { try { return await client.channels.fetch(id); } catch {} }
   return homeChannel();
 }
-const lastX3 = {};
 async function x3Job(kind) {
   const sc = require('./x3-schedule'), ops = require('./x3-ops');
   const { posts, problems } = await sc.load(client, cfg);
@@ -847,90 +848,94 @@ async function x3Job(kind) {
   if (kind === 'staff') return problems.length ? null : ops.staffReminder(posts, sc.addDays(today, 1));
   return null;
 }
-async function x3Timers(now, hm, day) {
-  if (cfg.X3_HELPERS === 'off' || !client.isReady()) return;
-  const due = (key, def) => hm === (cfg[key] || def) && lastX3[key] !== day && (lastX3[key] = day);
-  const post = async (kind, where) => {
-    try { const m = await x3Job(kind); if (m) await send(where ? await client.channels.fetch(where) : await x3Channel(), m); }
-    catch (e) {
-      console.error(`x3 ${kind}:`, e.message);
-      if (kind === 'staff') send(await x3Channel(), `Couldn't post the PT reminder in #staff-chat (${String(e.message).slice(0, 120)}). Give Jarvis "Send Messages" there, or set X3_STAFF_REMINDER=off.`).catch(() => {});
-    }
-  };
-  if (due('X3_BRIEF_TIME', '07:00')) post('brief');
-  if (cfg.X3_STAFF_REMINDER !== 'off' && due('X3_STAFF_REMINDER_TIME', '17:00')) post('staff', cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT);
-  if (due('X3_DRIFT_TIME', '21:00')) post('drift');
-  if (now.toLocaleDateString('en-US', { weekday: 'short' }) === (cfg.X3_WEEKLY_DAY || 'Sun') && due('X3_WEEKLY_TIME', '18:00')) post('week');
-}
-setInterval(async () => {
-  const now = new Date();
-  const hm = now.toTimeString().slice(0, 5);
-  const day = now.toLocaleDateString('en-CA');
-  if (hm === '02:00' && lastBackup !== day) { // nightly Sixes working-folder backup on the PA PC; only problems are posted
-    lastBackup = day;
-    tasks.nightlySixesCheckpoint(cfg).then(r => { console.log(`${new Date().toISOString()} sixes nightly: ${r}`); if (r && /skipped/i.test(r) && client.isReady()) homeChannel().then(ch => send(ch, r)).catch(() => {}); });
-  }
-  // X3 (owner, Dec 7): at 20:00 every night, say so if tomorrow's Apollo sessions (weekdays) or PT post aren't up.
-  if (hm === (cfg.X3_ALERT_TIME || '20:00') && lastX3Check !== day && client.isReady() && cfg.X3_SCHEDULE_ALERT !== 'off') {
-    lastX3Check = day;
-    require('./x3-schedule').nightly(client, cfg).then(async m => { if (m) await send(await x3Channel(), m); })
-      .catch(e => console.error('x3 schedule check:', e.message));
-  }
-  x3Timers(now, hm, day).catch(e => console.error('x3 timers:', e.message));
-  // Bridges (owner, Dec 7): weekly founder digest in the founders' channel(s). BRIDGES_DIGEST="Mon 09:00" or "off".
-  const bd = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{2}:\d{2})$/.exec(cfg.BRIDGES_DIGEST || 'Mon 09:00');
-  if (bd && now.toLocaleDateString('en-US', { weekday: 'short' }) === bd[1] && hm === bd[2] && lastBridgesDigest !== day && client.isReady() && registry) {
-    lastBridgesDigest = day;
-    const founders = founderDestinations();
-    if (founders.length) {
-      const b = require('./bridges-status');
-      tasks.reconcileMerged(cfg, true).catch(() => 0).then(async () => {
-        for (const id of founders) {
-          try {
-            const text=await b.digest({rows:b.rowsFrom(tasks.allTasks(),undefined,true,id)});
-            await send(await client.channels.fetch(id),text);
-          } catch { console.error('Bridges digest unavailable.'); }
-        }
-      }).catch(e => console.error('bridges digest:', e.message));
-    }
-  }
-  if (client.isReady()) tasks.practiceWhenIdle(cfg).catch(() => console.error('Local practice unavailable.'));
-  announceResult().catch(e => console.error('announce:', e.message));
-  if (hm === (cfg.UPDATE_TIME || '03:15') && lastUpdateDay !== day && cfg.AUTO_UPDATE !== 'off') { // nightly self-update, only when idle
-    lastUpdateDay = day;
-    pendingHub().then(p => {
-      const modes = p.list && p.list.length ? ['hub', 'tools'] : ['tools'];
-      updateWhenIdle(modes, null, '');
-      tasks.whenIdle(async () => { const r = [await tasks.workerOp('selfupdate', cfg, 5 * 60000), await tasks.workerOp('tools', cfg)]; console.log(`${new Date().toISOString()} PA PC: ${r.join(' | ')}`); });
-    }).catch(e => console.error('nightly update check:', e.message));
-  }
-  if (hm !== cfg.BRIEFING_TIME || lastPosted === day || !client.isReady()) return;
-  lastPosted = day;
+async function postX3(kind) {
   try {
-    // Fresh machine readings first, so the status line's health summary is from this morning.
-    try { lastHealth = await health.collect(cfg, tasks.workerOp); } catch (e) { console.error('morning health:', e.message); }
-    await tasks.reconcileMerged(cfg, true).catch(() => 0);
-    const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
-    const followUp=tasks.autopilot.projectReport(channelId,{alerts:true});
-    const decisions=tasks.autopilot.decisions(channelId);
-    if(decisions)parts.push(decisions);
-    if(followUp) parts.push(followUp);
-    const practice = require('./model-bakeoff').practiceSummary();
-    if (practice) parts.push(practice);
-    parts.push(require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()));
-    if(cfg.MODEL_SCREEN!=='off')parts.push(require('./model-screen').summary());
-    if(cfg.MODEL_WATCH!=='off') {
-      const watch=require('./model-watch');
-      try { parts.push(watch.report(await watch.refresh(cfg),true)); }
-      catch { parts.push('Model watch unavailable.'); }
+    const message=await x3Job(kind);
+    if(!message)return 'skipped';
+    const target=kind==='staff'?await client.channels.fetch(cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT):await x3Channel();
+    await send(target,message);
+  } catch(error) {
+    if(kind==='staff')await send(await x3Channel(),'Could not post the PT reminder. Check staff channel access and schedule availability.').catch(()=>{});
+    throw error;
+  }
+}
+
+async function morning(day) {
+  // Fresh machine readings first, so the status line's health summary is from this morning.
+  try { lastHealth = await collectHealth(); } catch (e) { console.error('morning health:', e.message); }
+  await tasks.reconcileMerged(cfg, true).catch(() => 0);
+  const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
+  const followUp=tasks.autopilot.projectReport(channelId,{alerts:true});
+  const decisions=tasks.autopilot.decisions(channelId);
+  if(decisions)parts.push(decisions);
+  if(followUp) parts.push(followUp);
+  const practice = require('./model-bakeoff').practiceSummary();
+  if (practice) parts.push(practice);
+  parts.push(require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()));
+  if(cfg.MODEL_SCREEN!=='off')parts.push(require('./model-screen').summary());
+  if(cfg.MODEL_WATCH!=='off') {
+    const watch=require('./model-watch');
+    try { parts.push(watch.report(await watch.refresh(cfg),true)); }
+    catch { parts.push('Model watch unavailable.'); }
+  }
+  const n = needsYou();
+  if (n) parts.push('**Needs you**\n' + n);
+  // Once a day: logs that only grow keep the last 60 days.
+  for (const f of [tasks.USAGE_FILE, path.join(os.homedir(), 'hub', 'health.jsonl')]) tasks.trimLog(f, 60);
+  await send(await homeChannel(), parts.join('\n\n'));
+}
+
+// Every job claims its own Eastern calendar day before doing any work.
+setInterval(()=>{
+  const slot=clock(new Date());
+  const run=(key,work)=>jobs.run(key,slot,work);
+  run('backup',async()=>{
+    const result=await tasks.nightlySixesCheckpoint(cfg);
+    if(!result)return 'skipped';
+    if(/skipped/i.test(result)){
+      if(client.isReady())await send(await homeChannel(),result);
+      return 'partial';
     }
-    const n = needsYou();
-    if (n) parts.push('**Needs you**\n' + n);
-    // Once a day: logs that only grow keep the last 60 days.
-    for (const f of [tasks.USAGE_FILE, path.join(os.homedir(), 'hub', 'health.jsonl')]) tasks.trimLog(f, 60);
-    await send(await homeChannel(), parts.join('\n\n'));
-  } catch (e) { console.error('Morning post failed:', e.message); }
-}, 30000);
+  });
+  run('update',async()=>{
+    const pending=await pendingHub();
+    const modes=pending.list?.length?['hub','tools']:['tools'];
+    const accepted=updateWhenIdle(modes,null,'');
+    tasks.whenIdle(async()=>{
+      try{
+        await tasks.workerOp('selfupdate',cfg,5*60000);
+        await tasks.workerOp('tools',cfg);
+      }catch{console.error('Nightly PA PC update check unavailable.');}
+    });
+    if(!accepted)throw Error('Updater queue unavailable');
+    return pending.error?'partial':'queued';
+  });
+  if(!client.isReady())return;
+  run('schedule',async()=>{
+    const message=await require('./x3-schedule').nightly(client,cfg);
+    if(message)await send(await x3Channel(),message);
+  });
+  for(const kind of ['brief','staff','week','drift'])run(kind,()=>postX3(kind));
+  run('founders',async()=>{
+    const founders=registry && founderDestinations();
+    if(!founders?.length)return 'skipped';
+    const b=require('./bridges-status');
+    await tasks.reconcileMerged(cfg,true).catch(()=>0);
+    let sent=0;
+    for(const id of founders){
+      try{
+        const text=await b.digest({rows:b.rowsFrom(tasks.allTasks(),undefined,true,id)});
+        await send(await client.channels.fetch(id),text);
+        sent++;
+      }catch{console.error('Bridges digest unavailable.');}
+    }
+    if(!sent)throw Error('Digest failed');
+    if(sent!==founders.length)return 'partial';
+  });
+  if(!busy)tasks.practiceWhenIdle(cfg).catch(()=>console.error('Local practice unavailable.'));
+  announceResult().catch(()=>console.error('Update announcement unavailable.'));
+  run('morning',()=>morning(slot.day));
+},30000);
 
 process.on('unhandledRejection', e => console.error('unhandled:', e && e.message));
 client.login(token).catch(e => { console.error('Discord login failed:', e.message); process.exit(1); });

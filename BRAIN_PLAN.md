@@ -243,3 +243,7 @@ Keep test counts alongside task outcomes. Flag changes from the latest verified 
 ## Role comparisons
 
 One owner request runs synthetic routing, retrieval, coding and visual readout checks locally. Report JavaScript and Python separately. Discard comparisons if a revision changes and flag outdated synthetic suites for retesting. Keep these separate from held-out examples and actual project validation.
+
+## Operational checks
+
+Owner HQ can inspect service states, job attempts and knowledge freshness without running models. Eastern calendar jobs persist the attempted day before dispatch and keep one status per job. Uncertain deliveries require inspection.
