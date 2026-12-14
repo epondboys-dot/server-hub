@@ -95,7 +95,7 @@ function learningCommand(exclusive, learn) {
           return reply(`Done: ${r.projects} projects, ${r.passages} passages (${r.embedded} new). Skill cards refreshed where the material changed.`);
         });
       } finally { state = 'idle'; }
-    });
+    },()=>{state='idle';});
   }
   request.isQueued = () => state === 'queued';
   return request;
