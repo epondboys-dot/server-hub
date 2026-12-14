@@ -188,6 +188,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       'No recent outstanding tasks recorded here'+(only?' for '+only:'')+'.';
   }
   function status(j) {
+    if(j.paused==='agent reports goal complete' && j.task && j.completionAccepted===j.task)return 'owner verified completion';
     if(j.paused) return j.paused;
     if(j.until<=now()) return 'expired';
     const wait=dependency(j);
@@ -217,7 +218,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const lines=jobs().map(j=>{
       const t=state.tasks[j.task];
       const progress=[j.name,status(j),j.count+'/3',j.task,t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
-      if(t?.repair?.finished && t.checkResults?.every(r=>r.status==='passed')) progress.push('retest passed');
+      if(t?.repair?.finished && evidence.verified(t)) progress.push('retest passed');
       if(t?.merged && status(j)==='ready') progress.push('next step queued');
       return progress.filter(Boolean).join(' · ');
     });
@@ -299,7 +300,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const t=state.tasks[j.task],s=status(j);
       const auto=['ready','running','plan saved, waiting for idle time'].includes(s)||s.includes('retry when idle');
       const hint=renewable(j)?'renew autopilot for '+j.name:auto?'automatic':s==='plan needs review'?'review plan':s==='waiting for merge'?'check branch':
-        s.startsWith('waiting for ')?'waiting':s==='agent reports goal complete'?'reported complete':'check status';
+        s.startsWith('waiting for ')?'waiting':s==='agent reports goal complete'?'reported complete':
+        s==='owner verified completion'?'verified':'check status';
       lines.push([j.name,hint,s,t?.id,diagnostics.advice(t?.checkResults)].filter(Boolean).join(' · '));
     }
     return lines.length?['Standing goals',...lines,budget()].join('\n'):'';
@@ -584,14 +586,18 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     for(const j of jobs()){
       if(!names.includes(j.name) || projects[j.name]!==j.repo || j.user!==user || j.channel!==channel)continue;
       const s=status(j);
-      const phase=j.paused==='agent reports goal complete'?'Completion reported':
+      const phase=s==='owner verified completion'?'Owner verified':s==='agent reports goal complete'?'Completion reported':
         j.paused?'Paused':s==='expired'?'Expired':s==='running'?'Running':
         s==='ready'?(available()?'Ready for idle time':'Waiting for budget'):
         s.startsWith('review retry')?'Review retry pending':s.includes('retry when idle')?'Retry pending':
         s.startsWith('waiting for owner')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
         s.startsWith('waiting for')?'Waiting on other work':s.startsWith('plan saved')?'Plan saved':
         s==='cycle limit reached'?'Cycle limit reached':'Needs attention';
-      goals[j.name]={phase,cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
+      const task=state.tasks[j.task];
+      const id=task?.autopilot===j.key && task?.channel===channel && task.repo===j.repo &&
+        task.profile==='owner' && task.kind==='plan' && !task.dismissed && !task.cancelRequested &&
+        typeof task.id==='string' && /^T\d{1,12}$/.test(task.id)?task.id:null;
+      goals[j.name]={phase,id,cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
     }
     return {goals,used:attempts().length,limit};
   }

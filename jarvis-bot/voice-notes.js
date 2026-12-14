@@ -8,7 +8,7 @@ const maxBytes = 12 * 1024 * 1024;
 const pending = new Map();
 function safeTranscript(raw) {
   const text = String(raw || '').trim();
-  if (!text || text.length > 1800 || mask(text) !== text || /\[masked\]|bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)/i.test(text))
+  if (!text || text.length > 1800 || mask(text) !== text || /\[masked\]|bridges|(?:^|[^a-z0-9])(?:x|ex)[\s-]*(?:3|three)(?:[^a-z0-9]|$)/i.test(text))
     throw Error('Voice note ineligible');
   return text;
 }
@@ -45,13 +45,18 @@ async function transcribe(audio) {
 }
 
 function remember(key,id,text) {
-  for (const [k,v] of pending) if (v.until < Date.now()) pending.delete(k);
-  pending.set(key,{id,text:safeTranscript(text),until:Date.now()+10*60000});
+  const entry={id,text:safeTranscript(text),until:Date.now()+10*60000};
+  clearTimeout(pending.get(key)?.timer);
+  pending.set(key,entry);
+  entry.timer=setTimeout(()=>{if(pending.get(key)===entry)pending.delete(key);},10*60000);
+  entry.timer.unref?.();
 }
 function take(key,id,consume=true) {
   const v=pending.get(key);
-  if (!v || v.until<Date.now() || v.id!==id) return null;
-  if (consume) pending.delete(key);
+  if (!v || v.id!==id) return null;
+  const expired=v.until<=Date.now();
+  if (consume || expired){clearTimeout(v.timer);pending.delete(key);}
+  if (expired)return null;
   return v.text;
 }
 module.exports = { transcribe, safeTranscript, remember, take };

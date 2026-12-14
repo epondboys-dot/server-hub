@@ -363,6 +363,8 @@ If a required runtime, helper or test path is missing before planning, a newly a
 
 ## Brain operations
 
+For a hands-free request send a voice note in HQ saying “Show my mobile dashboard”, then tap **Open dashboard**. **Watch for 5 min** checks saved status every 15 seconds and updates the private card on changes. Each owner can watch one view. Tap **Stop watching**, refresh or select another project to end it. A restart clears watches.
+
 In owner HQ, tap **Open dashboard** on the startup message or ask “Show my dashboard”. Only the launcher is public to the channel. Each tap checks owner access in the configured HQ channel. The private view covers owner plans recorded there and your HQ goals. It excludes activity from other channels, including founders and restricted X3 work. Each refresh reads saved state without starting agents, testing a deployment or changing approvals.
 
 Pick a project to see up to four recent priorities (14 days), the latest recorded merge, goal state and seven-day check evidence when available. **Hear briefing** uses the Mac's `/usr/bin/say` and `/opt/homebrew/bin/ffmpeg` to return a private MP3 through Discord, with a text fallback. **Save copy** sends an offline HTML file for **all** HQ projects, starting on the selected view. Keep it private. See [phone usage](../docs/JARVIS_MOBILE.md).

@@ -79,5 +79,11 @@ test('Discord entry registers polling and restricts service readings to the HQ o
     client:{user:{id:'bot'}},message:{author:{id:'bot'}},user:{id:owner},reply:async m=>sent.push(m)});
   assert.equal(sent[1].flags,64);
   assert.equal(sent[1].components[0].components[0].options.length,9);
+  t.mock.method(require('../voice-notes'),'transcribe',async()=>'Jarvis, show my mobile dashboard.');
+  await message({guild:{},channelId:hq,author:{id:owner},mentions:{has:()=>false},content:'',
+    attachments:new Map([['note',{contentType:'audio/ogg'}]]),
+    channel:{sendTyping:async()=>{},send:async m=>sent.push(m)}});
+  assert.equal(sent.at(-1).components[0].components[0].custom_id,'pocket:v1:open');
+  assert.equal(sent.at(-1).embeds,undefined);
   assert.equal(probes.length,5);
 });

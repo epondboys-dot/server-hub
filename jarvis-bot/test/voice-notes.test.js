@@ -10,6 +10,19 @@ const voice = require('../voice-notes');
 const tasks = require('../tasks');
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
 
+test('spoken project exclusions and replacement at the preview deadline',t=>{
+  for(const phrase of ['X three staff','ex-three schedule','X 3 notes','x3 roster','Bridges inbox'])
+    assert.throws(()=>voice.safeTranscript(phrase),/ineligible/);
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  voice.remember('hq/me','1','Show progress');
+  t.mock.timers.tick(300000);
+  voice.remember('hq/me','2','Show the queue');
+  t.mock.timers.tick(300000);
+  assert.equal(voice.take('hq/me','2',false),'Show the queue');
+  t.mock.timers.tick(300000);
+  assert.equal(voice.take('hq/me','2'),null);
+});
+
 test('reviewing a transcript is private to the speaker and channel and does not teach it',()=>{
   voice.remember('channel/owner','123','check the queue');
   assert.equal(voice.take('channel/someone','123'),null);

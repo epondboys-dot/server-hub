@@ -125,13 +125,31 @@ test('only the original owner can release an ordered dependency on a planner cla
   }});
   f.advance();
   assert.match(f.reports[0],/accept completion T1/);
+  assert.equal(f.p.dashboard('hq','1').goals.hub.id,'T1');
+  assert.equal(f.p.dashboard('hq','1').goals.x3.phase,'Verify prerequisite');
   for(const diff of [{user:'other'},{channel:'other'}])
     assert.match(f.say('accept completion T1',{...owner,...diff}),/No matching/);
   await f.tick();
   assert.equal(f.actions.length,0);
   assert.match(f.say('accept completion T1'),/Owner verified hub/);
+  assert.equal(f.p.dashboard('hq','1').goals.hub.phase,'Owner verified');
+  assert.match(f.p.decisions('hq'),/owner verified completion/);
+  assert.match(f.p.summary(),/owner verified completion/);
+  assert.equal(f.p.dashboard('hq','1').goals.x3.phase,'Ready for idle time');
   await f.tick();
   assert.match(f.actions[0],/^plan x3/);
+});
+
+test('an incomplete retest is never reported as a success',()=>{
+  const f=fixture();
+  f.enable('hub');
+  f.state.autopilot.jobs.hub.task='T1';
+  const task=f.state.tasks.T1={id:'T1',status:'done',repair:{finished:true},workflow:{checks:['hub']},checkResults:[]};
+  assert.doesNotMatch(f.p.summary(),/retest passed/);
+  task.checkResults=[{key:'patch',status:'passed'}];
+  assert.doesNotMatch(f.p.summary(),/retest passed/);
+  task.checkResults.push({key:'hub',status:'passed'});
+  assert.match(f.p.summary(),/retest passed/);
 });
 
 test('goal reviews require evidence from an added line, not a file name or bare clearance',async()=>{

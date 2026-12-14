@@ -7,8 +7,9 @@ function question(text) {
 }
 function rank(t,waiting) {
   if(t.merged || t.dismissed || t.cancelRequested || !/^T\d+$/.test(t.id) || t.kind!=='plan')return null;
-  if(t.queued || ['working','building','planning'].includes(t.status) || waiting(t))
+  if(t.queued || ['working','building','planning'].includes(t.status))
     return [5,'Already queued or underway. Wait for the result.'];
+  if(waiting(t))return [5,t.status==='planned'?'Plan saved. Waiting for idle time.':'Waiting for an automatic review retry.'];
   if(!['done','failed','interrupted','planned','pushed'].includes(t.status))return null;
   const failed=t.checkResults?.find(c=>c.status!=='passed');
   if(failed)return [0,diagnostics.advice(t.checkResults) || 'Inspect the incomplete checks before publishing.'];
@@ -26,7 +27,7 @@ function shortlist(rows,{waiting=()=>false,now=Date.now()}={}) {
   return rows.flatMap(t=>{
     const result=rank(t,waiting);
     const time=Math.max(...[t.created,t.approved,t.finished,t.pushed].map(s=>Date.parse(s)||0));
-    if(!result || time && now-time>=14*86400000)return [];
+    if(!result || result[0]!==5 && time && now-time>=14*86400000)return [];
     return [{task:t,priority:result[0],advice:result[1],time}];
   }).sort((a,b)=>a.priority-b.priority || b.time-a.time || Number(b.task.id.slice(1))-Number(a.task.id.slice(1)));
 }
