@@ -185,6 +185,16 @@ test('tasks merged on GitHub by hand are noticed: merged PR, or nothing left tha
   assert.doesNotMatch(attention('c', 1), /T28|T29/);
 });
 
+test('morning reconciliation distinguishes an unavailable API from no observed merges',async t=>{
+  const s=state(),cfg={JARVIS_PUSH_TOKEN:'fixture'};
+  s.tasks={T1:{id:'T1',repo:'server-hub',pushed:true}};
+  t.mock.method(global,'fetch',async()=>({ok:false,status:403,json:async()=>({message:'PRIVATE'})}));
+  assert.equal(await tasks.reconcileMerged(cfg,true),0);
+  await assert.rejects(tasks.reconcileMerged(cfg,true,{reportGaps:true}),/^Error: Merge reconciliation incomplete$/);
+  assert.equal(s.tasks.T1.merged,undefined);
+  s.tasks={};
+});
+
 test('"dismiss old" says why nothing qualifies, and takes a day count', async () => {
   const s = state(); s.tasks = {};
   const d = n => new Date(Date.now() - n * 864e5).toISOString();

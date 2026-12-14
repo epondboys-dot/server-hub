@@ -363,6 +363,8 @@ If a required runtime, helper or test path is missing before planning, a newly a
 
 ## Brain operations
 
+The morning report can catch up for 15 minutes after its configured Eastern time if Discord was unavailable and no attempt was recorded today. A started or failed post is never replayed automatically. Staff reminders, founder digests, backups and updates keep their original times. The HQ report includes a dashboard button and flags schedule problems and unavailable sections. Use `brain status` to check the last recorded attempts, overdue health polling and stalled index progress.
+
 **Review** in the private HQ dashboard gathers recorded decisions with check evidence and a task details shortcut. Promised checks without results are flagged across priorities, project reports, agent context, the morning digest and publishing previews. A missing result is different from a failed run. Verify it before publishing.
 
 The [optional Mac console](../docs/JARVIS_MOBILE.md#optional-mac-console) runs for 30 minutes on loopback when started manually. It reads saved HQ plans, refreshes every 15 seconds and accepts a limited set of read-only status questions by text or reviewed local voice transcript. Discord remains the phone interface and the only place to authorize work through the bot.

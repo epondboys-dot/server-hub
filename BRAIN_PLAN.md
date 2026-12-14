@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+Morning reporting isolates failed sections and labels partial results. Only the unclaimed owner briefing gets a 15-minute same-day recovery window. A persisted attempt prevents duplicate posting. Health polling older than 25 minutes and index work with no progress for over two hours are marked for inspection. These indicators alone do not establish an outage.
+
 Missing planned check results now follow the same rule across project summaries, planning context, owner priorities and the private dashboard. A pushed branch can still require verification. The Review button displays the outstanding evidence and leaves authorization with the owner.
 
 The optional Mac console shares project mappings and the HQ dashboard projection. It reads the saved task file separately without loading bot startup recovery. Local transcription accepts short questions for review, with no training, command dispatch or public listener. The phone still uses Discord.

@@ -387,10 +387,10 @@ function plainError(e, where = '') {
 // showing "to merge" (Nov 29: T11, T28, T29, T31). Ask GitHub, at most every 10 minutes: a merged PR for the branch,
 // or a branch with nothing that isn't on main, means it's merged.
 let lastReconcile = 0;
-async function reconcileMerged(cfg, force = false) {
+async function reconcileMerged(cfg, force = false, {reportGaps=false}={}) {
   if (!force && Date.now() - lastReconcile < 10 * 60000) return 0;
   lastReconcile = Date.now();
-  let found = 0;
+  let found = 0,unavailable=false;
   for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
     try {
@@ -409,9 +409,13 @@ async function reconcileMerged(cfg, force = false) {
         p.head.repo?.full_name?.toLowerCase() === slug.toLowerCase() &&
         (cmp ? p.head.sha === head : !(Date.parse(t.pushed) > Date.parse(p.merged_at))));
       if (pr) { t.merged = pr.merged_at; t.mergedHead=pr.head.sha; t.pr = pr.number; t.mergedOutside = true; found++; }
-    } catch (e) { if (/no GitHub token|401|403/.test(e.message)) break; } // 404 = branch gone and no merged PR: leave it
+    } catch (e) {
+      unavailable=true;
+      if (/no GitHub token|401|403/.test(e.message)) break;
+    }
   }
   if (found) save();
+  if(reportGaps && unavailable)throw Error('Merge reconciliation incomplete');
   return found;
 }
 const pendingMerge = new Map(); // task id -> { at, slug, sha } from the preview
