@@ -134,7 +134,7 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
     let result='unverified';
     if(verified(latest)) result='passed';
     else if(latest.checkResults.some(r=>r.status==='failed')) result='failed';
-    else if((latest.reviewRequired || latest.review) && latest.review?.result!=='clear') result='review needed';
+    else if(evidence.reviewGap(latest)) result='review needed';
     const checks=latest.workflow?.checks?.filter(key=>Object.hasOwn(labels,key)).map(key=>labels[key]).join(', ');
     lines.push(['Last checks '+latest.id,result,checks,days?days+'d ago':'within 24h'].filter(Boolean).join(' · '));
   }

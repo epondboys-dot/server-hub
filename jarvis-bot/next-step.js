@@ -15,7 +15,7 @@ function rank(t,waiting) {
   if(t.status==='failed' || t.status==='interrupted')return [1,'Inspect the stopped task before retrying.'];
   if(t.status==='planned')return [3,'Review the plan before approving it.'];
   if(t.empty)return [4,'No change recorded. Check whether the original issue remains.'];
-  if(t.reviewRequired && !t.review || t.review && (t.review.result!=='clear' || t.checkedHead && t.review.head!==t.checkedHead))
+  if(require('./repair-evidence').reviewGap(t))
     return [0,'Resolve the outstanding review before merging.'];
   if(t.pushed || t.status==='pushed')return [4,'Check the branch review on GitHub.'];
   if(!t.workflow?.checks?.length || !t.workflow.checks.every(k=>t.checkResults?.some(r=>r.key===k && r.status==='passed')) ||
