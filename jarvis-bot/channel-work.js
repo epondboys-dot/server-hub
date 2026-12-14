@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const {profiles,parse} = require('./channel-rules');
 const {mask} = require('./training');
+const checks=require('./channel-checks');
 
 function git(repo,args,options={}) {
   return execFileSync('git',['-C',repo,...args],{encoding:'utf8',timeout:30000,maxBuffer:4<<20,
@@ -162,7 +163,8 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
       const allowed=cmd=>rule.commands.includes(cmd) && (rule.approve!=='owner' || meta.owner);
       if(t.status==='planned') return allowed('go')?'Review the plan, then say `go '+t.id+'` to build a branch.':'Waiting for approval.';
       if(['failed','interrupted'].includes(t.status)) return allowed('retry')?'Say `retry '+t.id+'` to try again.':'Needs review.';
-      if(t.status==='done') return (t.checked?'Patch check passed. ':'')+'Tests await review.'+(allowed('push')?' Send `push '+t.id+'` to publish the branch.':'');
+      if(t.status==='done') return [t.checked && 'Patch check passed.',checks.summary(t.syntax),'Tests await review.',
+        allowed('push') && 'Send `push '+t.id+'` to publish the branch.'].filter(Boolean).join(' ');
       if(t.status==='pushed') return 'Awaiting GitHub review.';
       if(t.status==='answered' && rule.commands.includes('plan')) return 'Ask for a plan if you want changes.';
       return '';
@@ -263,7 +265,8 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
         if (!inScopeSource(spec,answer)) throw Error();
         let edits;
         try { edits=JSON.parse(answer).files; } catch {}
-        if(!Array.isArray(edits) || !edits.length) {
+        const malformed=!Array.isArray(edits) || !edits.length;
+        if(malformed) {
           task.formatRetry=true;
           save();
           answer=await generate(cfg,[...messages,{role:'user',content:'Return a valid JSON object with a nonempty files array for the approved plan. Include only complete file edits.'}],signal,true);
@@ -276,6 +279,34 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
           task.status='failed'; task.problem='A required file exceeds the channel edit limit. Ask the owner for coding-agent review.'; save();
           return reply(task.id+' needs '+tooLarge.join(', ')+', which is too large to edit from this channel. Ask the owner to send it to a coding agent.');
         }
+        function validate(batch){
+          if(!Array.isArray(batch) || !batch.length || batch.length>12 ||
+             batch.some(e=>typeof e?.path!=='string' || !sourcePath(e.path) ||
+               typeof e.content!=='string' || e.content.length>24000 || !e.content.trim() ||
+               mask(e.content)!==e.content || !inScopeSource(spec,e.content)) ||
+             new Set(batch.map(e=>e.path)).size!==batch.length)throw Error();
+          return checks.syntax(batch,files,signal);
+        }
+        let result=await validate(edits);
+        if(result.retry && !malformed){
+          task.syntaxRetry=true;
+          save();
+          const expected=edits.map(e=>e.path).sort();
+          signal.throwIfAborted();
+          answer=await generate(cfg,[...messages,{role:'assistant',content:answer},
+            {role:'user',content:result.problem+' Correct only this syntax error. Return all original edits with the same paths in JSON.'}],signal,true);
+          signal.throwIfAborted();
+          if(mask(answer)!==answer || !inScopeSource(spec,answer))throw Error();
+          edits=JSON.parse(answer).files;
+          if(!Array.isArray(edits) || JSON.stringify(edits.map(e=>e.path).sort())!==JSON.stringify(expected))throw Error();
+          result=await validate(edits);
+        }
+        if(result.problem){
+          task.status='failed';task.problem=result.problem;save();
+          return reply(task.id+' · '+result.problem+' No branch created.');
+        }
+        signal.throwIfAborted();
+        task.syntax=result;
         task.commit=buildCommit(repo,task,edits,files);
         task.checked=true;
         task.changed=git(repo,['diff','--name-only',task.base,task.commit]).trim().split('\n').filter(sourcePath);

@@ -157,6 +157,56 @@ test('channel task lifecycle, Git branch publication and refusals stay within re
   await run('plan bridges fix the title');await run('cancel T3');assert.match(messages.at(-1)[1],/cancelled/);
 });
 
+test('X3 compile-only checks suppress diagnostics, honor cancellation and distinguish unsupported files',async()=>{
+  const {syntax,summary}=require('../channel-checks');
+  const visible=new Map([['bot.py',{body:'pass'}]]);
+  const edits=[{path:'bot.py',content:'def f('}];
+  const parser=async(bin,args,input)=>{
+    assert.match(bin,/x3-discord-admin-ai/);
+    assert.deepEqual(args.slice(0,4),['-I','-S','-B','-c']);
+    assert.match(args.at(-1),/compile\(/);
+    return input==='pass'?{ok:true}:{status:1,stdout:'1\n',stderr:'private data'};
+  };
+  const bad=await syntax(edits,visible,null,parser);
+  assert.equal(bad.retry,true);
+  assert.match(bad.problem,/bot.py at line 1/);
+  assert.doesNotMatch(bad.problem,/private data/);
+  const missing=await syntax(edits,visible,null,async()=>({status:'ENOENT'}));
+  assert.equal(missing.retry,undefined);
+  assert.match(missing.problem,/unavailable/);
+  await assert.rejects(syntax(edits,visible,AbortSignal.abort(),assert.fail),/abort/i);
+  assert.match(summary(await syntax([{path:'page.tsx',content:'x'}],visible,null,assert.fail)),/no syntax check/);
+});
+
+test('channel syntax recovery is bounded, keeps original paths, and never executes the patch',async t=>{
+  const root=fixture(t),repo=path.join(root,b.projects[0]);
+  fs.mkdirSync(repo);
+  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
+  git('init');git('config','user.name','Test');git('config','user.email','test@example.invalid');
+  for(const file of ['app.js','other.js'])fs.writeFileSync(path.join(repo,file),'const label="FAQ";\n');
+  git('add','.');git('commit','-m','base');
+  let n=0,builds=0;
+  const replies=[];
+  const handle=createWork({dir:path.join(root,'state'),projects:root,allocate:()=>'T'+(++n),context:async()=>'',
+    generate:async(cfg,messages,signal,building)=>{
+      if(!building)return 'Edit app.js to rename FAQ.';
+      builds++;
+      if(builds===1)return n===4?'invalid':JSON.stringify({files:[{path:'app.js',content:'const x=;'}]});
+      if(n!==4)assert.match(messages.at(-1).content,/app\.js at line 1/);
+      return JSON.stringify({files:[{path:n===3?'other.js':'app.js',content:n===1 || n===3?'throw Error("never executed");\n':'const y=;'}]});
+    }});
+  const send=text=>handle(b,{channel:bridges,author:founder},text,{},async msg=>replies.push(msg));
+  for(let id=1;id<=4;id++){
+    builds=0;
+    await send('plan bridges rename the FAQ');await send('go T'+id);
+    assert.equal(builds,2);
+    if(id===1){
+      assert.match(replies.at(-1),/Syntax passed on 1.*Tests await review/);
+      assert.match(git('show','jarvis/T1:app.js'),/never executed/);
+    }else assert.throws(()=>git('rev-parse','--verify','refs/heads/jarvis/T'+id));
+  }
+});
+
 test('founder follow-ups stay with the requester, and malformed edits receive one local correction',async t=>{
   const root=fixture(t),repo=path.join(root,b.projects[0]);
   fs.mkdirSync(repo);

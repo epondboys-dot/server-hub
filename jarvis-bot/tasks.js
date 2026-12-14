@@ -1620,6 +1620,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           assertCheckedTree(head);
           t.checkedHead=head;
           t.checkedTree=git(wt,['rev-parse',head+'^{tree}']);
+          require('./project-outcomes').checkCoverage(t,Object.values(state.tasks));
         }
         if (t.workflow && !t.workflow.checks.includes('patch')) {
           try { git(wt,['diff','--check',t.base+'..HEAD']); }

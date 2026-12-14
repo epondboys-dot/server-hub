@@ -95,6 +95,33 @@ function patterns(rows,goal) {
       ' ('+[...s.ids].slice(-2).join(', ')+'). '+prevention.get(s.reason));
 }
 
+// Compare equivalent suites only. A reduction can be intentional, so ask for
+// human review rather than instructing a builder to manufacture more tests.
+function checkCoverage(task,history){
+  if(!task.goalReview || !task.autopilot || task.profile!=='owner' || !task.channel ||
+    task.approvedBy!=='Autopilot' || !task.workflow?.checks?.length)return;
+  const base=history.filter(t=>t!==task && t.repo===task.repo && t.channel===task.channel &&
+    t.profile==='owner' && t.kind==='plan' && /^T\d+$/.test(t.id) && t.n<task.n &&
+    !t.cancelRequested && !t.dismissed && t.merged && t.checkedHead && verified(t) &&
+    JSON.stringify(t.workflow.checks)===JSON.stringify(task.workflow.checks))
+    .sort((a,b)=>b.n-a.n)[0];
+  if(!base)return;
+  for(const r of task.checkResults || []){
+    if(r.status!=='passed' || !['hub','x3','unit','browser','firefox'].includes(r.key))continue;
+    const prior=base.checkResults.find(c=>c.key===r.key);
+    if(!Number.isSafeInteger(prior?.passed))continue;
+    const comparable=r.counts && prior.counts;
+    if(!Number.isSafeInteger(r.passed) || r.passed<prior.passed || (r.skipped||0)>(prior.skipped||0) ||
+      prior.counts && (!comparable || r.counts.total<prior.counts.total ||
+        r.counts.skipped>prior.counts.skipped || r.counts.expectedFailures>prior.counts.expectedFailures)){
+      r.status='unverified';
+      r.reason='test coverage changed';
+      r.baseline=base.id;
+      r.detail='Compare with merged '+base.id+' · '+prior.passed+' → '+(r.passed??'unknown')+' passed';
+    }
+  }
+}
+
 function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
   const scoped=tasks.filter(t=>channel && t.channel===channel && t.repo===repo && t.profile==='owner' &&
     t.kind==='plan' && !t.dismissed && !['discarded','superseded'].includes(t.status) && /^T\d+$/.test(t.id));
@@ -116,7 +143,7 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
     issues.push(latest.id+' · merged revision '+(latest.mergedHead?'differs from tested revision':'unconfirmed'));
   if(latest)for(const r of latest.checkResults) {
     if(Object.hasOwn(labels,r.key) && r.status==='unverified' && r.reason==='test coverage changed')
-      issues.push(labels[r.key]+' · '+latest.id+(r.retry?' retry':' repair')+' needs review · compare test discovery, skips and expected failures');
+      issues.push(labels[r.key]+' · '+latest.id+(r.baseline?' vs '+r.baseline:r.retry?' retry':' repair')+' needs review · compare test discovery, skips and expected failures');
     if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
     const base=finished.findLast(t=>t!==latest && t.merged && verified(t) &&
       t.checkResults.some(c=>c.key===r.key && Number.isSafeInteger(c.passed)));
@@ -153,4 +180,4 @@ function plannerContext(task,tasks,now=Date.now()) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports={analyze,plannerContext};
+module.exports={analyze,plannerContext,checkCoverage};
