@@ -170,7 +170,9 @@ async function exclusive(label, reply, fn, onDrop) {
 let backgroundHoldUntil=0;
 function stopCycle(job) {
   const t=state.tasks[job.task];
-  if (!t || t.autopilot!==job.key || !['planning','working'].includes(t.status)) return;
+  if (!t || t.autopilot!==job.key) return;
+  if(t.status==='done' && running?.id===t.id){running.child.kill('SIGTERM');return;}
+  if(!['planning','working'].includes(t.status))return;
   t.cancelRequested=new Date().toISOString();
   if (running?.id===t.id) running.child.kill('SIGTERM');
 }
@@ -187,7 +189,23 @@ function holdBackground() {
 const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
 function backgroundWork(cfg,channel,owners,notify) {
   return autopilot.tick({channel,owners,notify,idle:pilotIdle,
-    agentsReady:()=>['claude','codex'].some(agent=>restingUntil(agent)<=Date.now()),
+    agentsReady:only=>(only?[only]:['claude','codex']).some(agent=>restingUntil(agent)<=Date.now()),
+    recheck:(t,allowed)=>exclusive('review '+t.id,async()=>{},async()=>{
+      const wt=path.join(WORK_DIR,t.id);
+      function guard(){
+        if(!allowed() || git(wt,['branch','--show-current'])!=='jarvis/'+t.id ||
+          git(wt,['rev-parse','HEAD'])!==t.checkedHead || git(wt,['rev-parse','HEAD^{tree}'])!==t.checkedTree ||
+          git(wt,['status','--porcelain']))throw Error('Review snapshot changed');
+      }
+      guard();
+      const review=await pilot.review(t,{
+        available:()=>allowed() && autopilot.available() && !queue.length && !idleWaiters.length,
+        diff:()=>git(wt,['diff','--no-ext-diff','--no-textconv',t.base+'..HEAD']),
+        run:async(agent,prompt)=>(await runAuto([agent],cfg,wt,prompt,false,5*60000,t.id)).out
+      });
+      guard();
+      return {...review,head:t.checkedHead};
+    }),
     handle:(cmd,ctx)=>handleCommand(cmd,'Autopilot',cfg,async()=>{},ctx)});
 }
 async function prepareLocalPlan(t,cfg,dir) {
@@ -545,9 +563,8 @@ async function localSpecialist(text, cfg, reply) {
   if (request.length > 400) return reply('Describe the research job in 400 characters or fewer.');
   return exclusive(`a local agent draft on ${proj.repo}`, reply, async () => {
     if (find()) return reply(`An agent named ${name} already exists for ${proj.repo}. Pick another name to keep both versions.`);
-    const cardPath = path.join(process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge'), 'skills', proj.repo + '.md');
     let card;
-    try { card = fs.readFileSync(cardPath, 'utf8').trim().slice(0, 8000); }
+    try { card = knowledge.skillCard(proj.repo)?.trim().slice(0, 8000); }
     catch (e) { if (e.code !== 'ENOENT') return reply('Jarvis could not read the project skill card.'); }
     if (!card) return reply(`Run \`learn\` to write a skill card for ${proj.repo}, then draft the agent again.`);
     await reply(`Drafting ${name} from the ${proj.repo} skill card with local Ollama.`);
@@ -712,7 +729,7 @@ async function runAuto(order, cfg, cwd, prompt, write, timeoutMs, id, note, remo
         }
       }
       const out = r.text;
-      const reviewing=!write && t?.status==='working' && t.autopilot;
+      const reviewing=!write && ['working','done'].includes(t?.status) && t.autopilot;
       recordUsage({ id, repo: t ? t.repo : null, kind: reviewing?'review':write ? 'do' : (t && t.kind) || 'plan', agent, tier, model: m.model ? modelLabel(agent, m) : 'default',
         machine: remote ? remote.id : 'jarvis', ms: Date.now() - started, tokens: r.tokens || null, cost: r.cost || null });
       if (t && !reviewing) { t.tier = t.tier || tier; t.model = m.model ? modelLabel(agent, m) : 'default'; }
@@ -1090,7 +1107,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'training' && rest.length) {
     if (!ctx.ownerProfile) return reply('Only the owner can mark a reference answer.');
     const task = state.tasks[String(rest[1] || '').toUpperCase()];
-    if (rest.length !== 2 || !['accept','withdraw'].includes(rest[0]) || task?.status !== 'answered' || !task.plan)
+    if (rest.length !== 2 || !['accept','withdraw'].includes(rest[0]) || task?.status !== 'answered' ||
+        task.kind!=='look' || task.channel!==ctx.channel || task.profile!=='owner' || !task.plan)
       return reply('Use training accept T<n> or training withdraw T<n> for a completed look answer.');
     task.acceptedLook = rest[0] === 'accept' ? require('node:crypto').createHash('sha256').update(task.plan).digest('hex') : null;
     save();
@@ -1602,6 +1620,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           assertCheckedTree(head);
           t.checkedHead=head;
           t.checkedTree=git(wt,['rev-parse',head+'^{tree}']);
+          require('./project-outcomes').checkCoverage(t,Object.values(state.tasks));
         }
         if (t.workflow && !t.workflow.checks.includes('patch')) {
           try { git(wt,['diff','--check',t.base+'..HEAD']); }
@@ -1615,7 +1634,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         const head=git(wt,['rev-parse','HEAD']);
         t.review=await pilot.review(t,{
           available:agent=>ctx.allowed() && !cancelled(t.id) && !queue.length && !idleWaiters.length && autopilot.available() && restingUntil(agent)<=Date.now(),
-          diff:()=>git(wt,['diff','--no-ext-diff',t.base+'..HEAD']),
+          diff:()=>git(wt,['diff','--no-ext-diff','--no-textconv',t.base+'..HEAD']),
           run:async(agent,question)=>(await runAuto([agent],cfg,wt,question,false,5*60000,t.id,reply)).out
         });
         assertCheckedTree(head);
@@ -2422,9 +2441,9 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   if (autopilot.summary()) lines.push('Autopilot\n'+autopilot.summary());
   if (merged.length) lines.push(`- Merged: ${merged.map(name).join(', ')}`);
   const by = st => finished.filter(t => st.includes(t.status));
-  const needsReview=t=>t.review && t.review.result!=='clear';
+  const needsReview=t=>evidence.reviewGap(t);
   const done=by(['done']).filter(t=>!needsReview(t) && !t.checkResults?.some(r=>r.status!=='passed'));
-  for(const t of by(['done']).filter(needsReview)) lines.push('- '+name(t)+' · review '+t.review.result+' · `details '+t.id+'`');
+  for(const t of by(['done']).filter(needsReview)) lines.push('- '+name(t)+' · review '+needsReview(t)+' · `details '+t.id+'`');
   if (done.length) lines.push(`- Finished: ${done.map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
   for (const t of by(['done'])) if (t.checkResults?.length) lines.push('- '+t.id+' '+flow.report(t));
   if (by(['answered']).length) lines.push(`- Questions answered: ${by(['answered']).length}`);
@@ -2480,7 +2499,7 @@ function attention(channel, page) {
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
     else if (t.status === 'failed' || t.status === 'interrupted' || t.status === 'cancelled') action = `${t.status} · \`details ${t.id}\``;
     else if (t.status==='done' && t.checkResults?.some(r=>r.status!=='passed')) action='needs attention · '+flow.report(t);
-    else if (t.status==='done' && t.review && t.review.result!=='clear') action='review '+t.review.result+' · `details '+t.id+'`';
+    else if (t.status==='done' && evidence.reviewGap(t)) action='review '+evidence.reviewGap(t)+' · `details '+t.id+'`';
     else if (t.status === 'done' && !t.empty) {
       if (t.repo === 'bridges-app') action = `finished · founder review · \`details ${t.id}\``;
       else if (t.pushed) action = `pushed · preview with \`merge ${t.id}\``;

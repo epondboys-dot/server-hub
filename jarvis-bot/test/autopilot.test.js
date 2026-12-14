@@ -115,6 +115,76 @@ function fixture(setup) {
   return {p,state,actions,reports,stops,say,enable,tick,advance:(ms=900001)=>{time+=ms;}};
 }
 
+test('only the original owner can release an ordered dependency on a planner claim',async()=>{
+  const f=fixture();
+  f.enable('hub then x3');
+  await f.tick({handle:async(cmd,c)=>{
+    const t=f.state.tasks.T1={id:'T1',profile:'owner',channel:'hq',repo:c.pilot.repo,kind:'plan',
+      status:'planned',request:c.pilot.goal,plan:'GOAL COMPLETE'};
+    c.register(t);
+  }});
+  f.advance();
+  assert.match(f.reports[0],/accept completion T1/);
+  for(const diff of [{user:'other'},{channel:'other'}])
+    assert.match(f.say('accept completion T1',{...owner,...diff}),/No matching/);
+  await f.tick();
+  assert.equal(f.actions.length,0);
+  assert.match(f.say('accept completion T1'),/Owner verified hub/);
+  await f.tick();
+  assert.match(f.actions[0],/^plan x3/);
+});
+
+test('goal reviews require evidence from an added line, not a file name or bare clearance',async()=>{
+  const t={goalReview:true,files:['app.js'],doneBy:'codex',request:'Fix',plan:'Verify the export'};
+  const diff=()=>'diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1,2 +1,2 @@\n context\n-removed\n+fixed';
+  const check=answer=>pilot.review(t,{available:()=>true,diff,run:async()=>answer});
+  for(const a of ['CLEAR','CLEAR other.js:2 - Now exports the right value.','CLEAR app.js:1 - This is context.',
+    'CLEAR app.js:2 - password=exampleexample','CLEAR app.js:2 - yes'])
+    assert.equal((await check(a)).result,'manual review required');
+  const r=await check('CLEAR app.js:2 - Now exports the right value.');
+  assert.equal(r.goalLine,'app.js:2');
+  assert.equal(r.agent,'claude');
+});
+
+test('review retry is read-only, scoped, time and budget limited, and persisted once',async()=>{
+  for(const mode of ['ready','changed','paused','budget','expired','pushed','resting','unavailable']){
+    const f=fixture();f.enable('hub');
+    await f.tick({handle:async(cmd,c)=>{
+      if(cmd.startsWith('plan ')){
+        const t=f.state.tasks.T1={id:'T1',repo:c.pilot.repo,profile:'owner',channel:'hq',kind:'plan',
+          plan:ready,status:'planned',training:'off',request:c.pilot.goal,plannedOn:'a'.repeat(40)};
+        c.register(t);t.workflow=require('../project-flow').propose(t);return;
+      }
+      const t=f.state.tasks.T1;
+      Object.assign(t,{approvedBy:'Autopilot',status:'done',files:['a.js'],base:t.plannedOn,doneBy:'codex',
+        checkedHead:'b'.repeat(40),checkedTree:'c'.repeat(40),checkResults:[{key:'hub',status:'passed'}],
+        reviewRequired:true,review:{agent:'claude',head:'b'.repeat(40),result:'unavailable'}});
+    }});
+    assert.match(f.p.summary(),/review retry/);
+    const state=structuredClone(f.state),t=state.tasks.T1;
+    let time=1800000,runs=0;
+    const p=pilot.create({projects:tasks._test.PROJECTS,state,save:()=>{},now:()=>time});
+    const tick=()=>p.tick({channel:'hq',owners:['1'],idle:()=>true,notify:()=>{},handle:assert.fail,
+      agentsReady:a=>!a || mode!=='resting',recheck:async(task,allowed)=>{
+        assert.equal(allowed(),true);assert.equal(task,t);p.reserve(task.id);runs++;
+        return mode==='unavailable'?t.review:{agent:'claude',head:t.checkedHead,result:'clear',goalLine:'a.js:2'};
+      }});
+    await tick();assert.equal(runs,0);
+    time+=1001;
+    if(mode==='changed')t.plan+=' edit';
+    if(mode==='paused')state.autopilot.jobs.hub.paused='paused by owner';
+    if(mode==='budget')p.configureBudget('0');
+    if(mode==='expired')time+=8*86400000;
+    if(mode==='pushed')t.pushed=true;
+    await tick();await tick();
+    assert.equal(runs,['ready','unavailable'].includes(mode)?1:0,mode);
+    assert.equal(state.autopilot.calls?.length || 0,runs);
+    assert.equal(state.autopilot.jobs.hub.count,1);
+    if(mode==='ready')assert.match(p.summary(),/waiting for merge/);
+    if(mode==='unavailable')assert.match(p.summary(),/review needs attention/);
+  }
+});
+
 test('standing approval is explicit, scoped and short lived',async()=>{
   const f=fixture();
   assert.equal(f.say('keep working on x3'),null);
@@ -439,7 +509,8 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
     if(!write && calls.length>1) {
       assert.deepEqual(order,['claude']);
       assert.match(prompt,/module.exports=1;/);
-      return {agent:'claude',out:'CLEAR'};
+      assert.match(prompt,/Compare the original request/);
+      return {agent:'claude',out:'CLEAR jarvis-bot/value.js:1 - Restores the tested export.'};
     }
     if(!write) {
       assert.match(prompt,/Unverified local file suggestions.*jarvis-bot\/value.js/);
@@ -452,8 +523,20 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   const p=tasks.autopilot;
   p.command('start autopilot for hub',owner);
   p.command('confirm autopilot',owner);
+  p.configureBudget(3);
   await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
   const t=tasks._test.state().tasks.T1;
+  assert.equal(t.review?.result,'unavailable',JSON.stringify(reports));
+  assert.equal(calls.length,3);
+  assert.match(reports[0],/review retry/);
+  const job=tasks._test.state().autopilot.jobs.hub;
+  job.reviewWait.at=Date.now()-1;
+  await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
+  assert.equal(calls.length,3);
+  p.configureBudget(12);
+  await tasks.backgroundWork({},'hq',['1'],text=>reports.push(text));
+  assert.equal(job.count,1);
+  assert.equal(job.reviewWait,undefined);
   assert.equal(t?.status,'done',JSON.stringify([reports,t?.error]));
   assert.equal(calls.length,4);
   assert.equal(t.review.result,'clear');
@@ -473,7 +556,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
   assert.equal(require('../repair-evidence').recovered(t),true);
   assert.match(tasks.dailyDigest(),/Local file suggestions · 1\/1/);
   assert.equal(t.checkResults[0].status,'passed');
-  assert.match(reports[0],/waiting for merge/);
+  assert.match(reports[1],/review retry · waiting for merge/);
   assert.equal(t.training,'off');
   assert.equal(git('status','--porcelain'),'');
   assert.equal(git('ls-remote','--heads','origin').split('\n').length,1);
@@ -490,7 +573,7 @@ test('real Git copy, broken change, one repair and full Hub retest with a stand-
     if(!write) {
       assert.deepEqual(order,['claude']);
       reviews++;
-      return {agent:'claude',out:reviews===1?'BUG jarvis-bot/value.js:1 - Assigns to an undeclared global.':'CLEAR'};
+      return {agent:'claude',out:reviews===1?'BUG jarvis-bot/value.js:1 - Assigns to an undeclared global.':'CLEAR jarvis-bot/value.js:1 - Prevents assignment to the global.'};
     }
     writes++;
     if(writes===2) assert.match(prompt,/Reviewer evidence .*undeclared global/);

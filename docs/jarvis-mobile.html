@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Jarvis · Pocket preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080f16;color:#f2f6fa;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:740px;margin:auto;padding:24px 20px calc(30px + env(safe-area-inset-bottom))}
+header,nav,.row,.actions{display:flex;align-items:center;gap:9px}
+header,.row{justify-content:space-between}
+header{font-weight:750;letter-spacing:3px}
+small,.label{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#a3bbc9}
+header small{border:1px solid #524431;border-radius:5px;padding:4px 8px;color:#f6c387}
+button{font:inherit;cursor:pointer;border:1px solid #293d4a;border-radius:14px;padding:11px 15px;min-height:46px;background:#14232e;color:inherit}
+button:hover,button:focus-visible{border-color:#72e1d1}
+button:focus-visible{outline:2px solid #72e1d1;outline-offset:2px}
+nav{margin:22px 0 12px;display:grid;grid-template-columns:repeat(3,1fr)}
+nav button{padding:10px 3px;font-size:14px}
+[aria-pressed=true]{background:#193737;color:#93f3dc;border-color:#38746c}
+section{border:1px solid #233744;background:linear-gradient(155deg,#142633,#0d1821 60%);border-radius:24px;padding:20px;margin:12px 0}
+canvas{display:block;width:100%;height:154px}
+h1{font-size:clamp(25px,5vw,34px);line-height:1.14;letter-spacing:-1px;margin:10px 0}
+p{color:#bdd0db;margin:10px 0 20px}
+.actions button{flex:1;font-size:14px;padding:12px 4px}
+.primary{background:#8cebd9;color:#082225;font-weight:700}
+.primary:hover{background:#b4fff0}
+#status{margin:12px 0 0;color:#93f3dc;font-size:14px}
+#status:empty{display:none}
+audio{width:100%;margin-top:12px}
+h2{font-size:17px;margin:24px 0 10px}
+details{border-bottom:1px solid #233744;padding:3px 0}
+summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px;padding:14px 0}
+summary::-webkit-details-marker{display:none}
+summary:before{content:'+';font-size:20px;color:#7edac9}
+details[open] summary:before{content:'−'}
+summary span{color:#a5bfcd;margin-left:auto;font-size:13px}
+details p,footer{font-size:14px;color:#9eb6c5}
+details p{margin:0 0 15px 22px}
+footer{margin:24px 0}
+#phase{color:#8cebd9}
+</style>
+<main>
+<header>JARVIS <small>Preview · sample data</small></header>
+<nav aria-label="Project"><button>X3</button><button>Bridges</button><button>Hub</button></nav>
+<section>
+<div class="row"><span class="label" id="phase"></span><small id="mode">Voice ready</small></div>
+<canvas aria-hidden="true"></canvas>
+<div aria-live="polite"><h1></h1><p id="brief"></p></div>
+<div class="actions"><button class="primary" id="listen">Read aloud</button><button id="talk">Test mic</button></div>
+<div role="status" id="status"></div>
+<audio hidden controls></audio>
+</section>
+<h2>Work in progress</h2>
+<div id="items"></div>
+<footer>This preview uses invented examples. No server connection or commands. Mic tests stay on this device for up to 15 seconds of recording. Switch projects or leave to clear the clip.</footer>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const examples=[
+  ['Owner review','One decision on X3','The booking fix passed its checks. Review the change before merging. The live schedule is unchanged.',
+    ['Booking overlap','Checked','Two requests for the last spot produced one booking in a sample test.'],
+    ['Independent review','Ready','The reviewer traced the fix to the line that checks capacity before saving.'],
+    ['Staff reminder','Waiting','The next reminder depends on the approved schedule. Nothing has been posted.']],
+  ['Founder review','FAQ changes are ready','The new heading is on a local branch. A founder should check the wording and mobile layout before publishing.',
+    ['Heading update','Patch passed','Formatting passed. The browser layout still needs review.'],
+    ['Approval','Pending','Only the requester can continue this task in the approved channel.']],
+  ['Automatic recovery','One review is waiting','The other coding agent was unavailable. Jarvis can retry once when the agent is free and the budget allows.',
+    ['Local checks','Passed','The sample branch passed the same checks as the previous merge.'],
+    ['Review','Retry pending','If the branch changes, Jarvis will stop and ask for inspection.']]
+];
+const talk=$('#talk'), listen=$('#listen'), audio=$('audio'), mode=$('#mode'), statusLine=$('#status');
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+let generation=0,stream,recorder,timer,url,spoken,frame,analyser,context,level=0;
+function draw(time=0){
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(devicePixelRatio,2);
+  canvas.width=w*r;canvas.height=h*r;
+  ctx.scale(r,r);ctx.translate(w/2,h/2);
+  if(analyser){
+    const data=new Uint8Array(64);analyser.getByteFrequencyData(data);
+    level=data.reduce((a,b)=>a+b,0)/(data.length*255);
+  }
+  const motion=matchMedia('(prefers-reduced-motion: reduce)').matches?0:time/700;
+  const glow=ctx.createRadialGradient(0,0,0,0,0,78);
+  glow.addColorStop(0,'#4fe7cc36');glow.addColorStop(1,'#4fe7cc00');
+  ctx.fillStyle=glow;ctx.fillRect(-80,-80,160,160);
+  for(let i=0;i<34;i++){
+    ctx.beginPath();
+    for(let j=0;j<=150;j++){
+      const a=Math.PI*2*j/150;
+      const radius=45+i*.4+(7+level*18)*Math.sin(a*3+i*.09+motion)+4*Math.sin(a*5-i*.1-motion);
+      ctx.lineTo(radius*Math.cos(a),radius*Math.sin(a)*.95);
+    }
+    ctx.strokeStyle=i<18?'#86fce851':'#6abaff55';ctx.lineWidth=.85;ctx.stroke();
+  }
+  for(let i=-4;i<=4;i++){
+    const v=4+Math.abs(Math.cos(i*.8+motion))*(13+level*35);
+    ctx.fillStyle='#b6fff0';ctx.fillRect(i*4-1,-v/2,2,v);
+  }
+  if((spoken||analyser)&&motion)frame=requestAnimationFrame(draw);
+}
+function stopInput(){
+  clearTimeout(timer);
+  if(recorder?.state==='recording')recorder.stop();
+  stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;
+  context?.close().catch(()=>{});context=null;analyser=null;level=0;
+  cancelAnimationFrame(frame);draw();talk.textContent='Test mic';
+}
+function reset(){
+  generation++;
+  if(spoken)window.speechSynthesis.cancel();
+  spoken=null;listen.textContent='Read aloud';stopInput();
+  audio.pause();audio.removeAttribute('src');audio.hidden=true;
+  if(url)URL.revokeObjectURL(url);url=null;
+  mode.textContent='Preview';statusLine.textContent='';
+}
+function select(index){
+  reset();
+  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
+  const [phase,title,brief,...items]=examples[index];
+  $('#phase').textContent=phase;$('h1').textContent=title;$('#brief').textContent=brief;
+  $('#items').replaceChildren(...items.map(([title,state,body])=>{
+    const d=document.createElement('details'),s=document.createElement('summary'),v=document.createElement('span'),p=document.createElement('p');
+    s.textContent=title;v.textContent=state;s.append(v);p.textContent=body;d.append(s,p);return d;
+  }));
+}
+listen.onclick=()=>{
+  if(spoken){reset();return;}
+  reset();
+  const synth=window.speechSynthesis;
+  const voice=synth?.getVoices().find(v=>v.localService && /^en[-_]/i.test(v.lang));
+  if(!voice){statusLine.textContent='No local English voice available. Check your device voices or try again.';return;}
+  const key=generation;
+  spoken=new SpeechSynthesisUtterance($('h1').textContent+'. '+$('#brief').textContent);
+  spoken.voice=voice;spoken.lang=voice.lang;
+  spoken.onend=()=>{if(key===generation)reset();};
+  spoken.onerror=()=>{if(key===generation){reset();statusLine.textContent='Could not play the local voice.';}};
+  listen.textContent='Stop voice';mode.textContent='Speaking';draw(1);synth.speak(spoken);
+};
+talk.onclick=async()=>{
+  if(recorder){stopInput();return;}
+  reset();const key=generation;
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
+    statusLine.textContent='Mic access needs a supported browser on a secure page.';return;
+  }
+  try{
+    mode.textContent='Requesting mic';
+    const input=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(key!==generation){input.getTracks().forEach(t=>t.stop());return;}
+    stream=input;
+    const clips=[],rec=recorder=new MediaRecorder(stream);
+    rec.ondataavailable=e=>{if(key===generation && e.data.size)clips.push(e.data);};
+    rec.onstop=()=>{
+      if(key!==generation)return;
+      stopInput();mode.textContent='Preview';
+      if(!clips.length){statusLine.textContent='No audio captured.';return;}
+      audio.src=url=URL.createObjectURL(new Blob(clips,{type:rec.mimeType}));
+      audio.hidden=false;statusLine.textContent='Play back your mic test. No transcription in this preview.';
+    };
+    rec.onerror=()=>{if(key===generation){reset();statusLine.textContent='Recording stopped.';}};
+    context=new AudioContext();analyser=context.createAnalyser();analyser.fftSize=128;
+    context.createMediaStreamSource(stream).connect(analyser);
+    rec.start();mode.textContent='Recording';talk.textContent='Stop mic';draw(1);timer=setTimeout(stopInput,15000);
+  }catch{if(key===generation){reset();statusLine.textContent='Mic unavailable. Check browser permissions.';}}
+};
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>select(i));
+window.addEventListener('resize',()=>{cancelAnimationFrame(frame);draw(1);});
+window.addEventListener('pagehide',reset);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+select(0);
+</script>
+</html>

@@ -1,9 +1,18 @@
 'use strict';
 const revision=value=>typeof value==='string' && /^[a-f0-9]{40}$/.test(value);
 
+function reviewGap(t) {
+  if(!t.reviewRequired && !t.review)return '';
+  if(t.review?.result!=='clear')return t.review?.result || 'missing';
+  if(t.checkedHead && t.review.head!==t.checkedHead)return 'outdated';
+  if(t.goalReview && (!revision(t.checkedHead) || !t.review.goalLine ||
+      !['claude','codex'].includes(t.doneBy) || t.review.agent!==(t.doneBy==='claude'?'codex':'claude')))
+    return 'goal evidence missing';
+  return '';
+}
 function verified(t) {
-  if(t.status!=='done' || t.empty || !t.workflow?.checks?.length) return false;
-  if((t.reviewRequired || t.review) && t.review?.result!=='clear') return false;
+  if(t.status!=='done' || t.empty || !t.workflow?.checks?.length || reviewGap(t) ||
+     (t.goalReview && !t.reviewRequired))return false;
   if(t.checkedHead && (t.review && t.review.head!==t.checkedHead ||
     t.merged && t.mergedHead!==t.checkedHead))return false;
   return t.checkResults?.every(r=>r.status==='passed') &&
@@ -46,4 +55,4 @@ function warning(t,head) {
   return '';
 }
 
-module.exports={verified,changed,recovered,references,warning};
+module.exports={verified,changed,recovered,references,warning,reviewGap};

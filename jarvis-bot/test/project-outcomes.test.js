@@ -54,6 +54,23 @@ test('one weakened repair alerts immediately and new expected failures surface e
   assert.doesNotMatch(alerts,/private/);
 });
 
+test('new autonomous changes with less test evidence require inspection before review or repair',()=>{
+  const {checkCoverage}=require('../project-outcomes');
+  const counts={total:10,skipped:0,expectedFailures:0};
+  const result={key:'x3',status:'passed',passed:10,skipped:0,counts};
+  const head='a'.repeat(40);
+  const base=build(1,2,{merged:true,checkedHead:head,mergedHead:head,checkResults:[result]});
+  for(const change of [{passed:9},{skipped:1},{counts:undefined},{counts:{...counts,expectedFailures:1}}]){
+    const task=build(3,0,{goalReview:true,checkResults:[{...result,...change}]});
+    checkCoverage(task,[{...base,channel:'private'},{...base,mergedHead:'different'},{...base,repo:'another'}]);
+    assert.equal(task.checkResults[0].status,'passed');
+    checkCoverage(task,[base,task]);
+    assert.equal(task.checkResults[0].status,'unverified');
+    assert.equal(require('../check-diagnostics').canRepair(task.checkResults),false);
+    assert.match(analyze([base,task],scope).issues.join(' '),/T3 vs T1 needs review/);
+  }
+});
+
 test('retries never inflate first pass results',()=>{
   const row=build(1,0,{checkResults:[{key:'x3',status:'passed',retry:'resource busy'}]});
   assert.match(analyze([row],scope).lines.join(' '),/0\/1 passed first try · 1\/1 passed after local retry alone/);
