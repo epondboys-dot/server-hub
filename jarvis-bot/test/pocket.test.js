@@ -146,6 +146,29 @@ test('history shows only recent HQ milestones, keeps the selected export first a
   assert.match(replies[1].embeds[0].description,/No dated/);
 });
 
+test('private review distinguishes missing checks, patch-only work and stale clicks',async()=>{
+  const {tasks,state,add}=fixture();
+  state.tasks={};
+  add('T61',{workflow:{checks:['unit','browser','PRIVATE']},checkResults:[{key:'unit',status:'passed'}],pushed:new Date().toISOString()});
+  add('T62',{workflow:{checks:['patch']},checkResults:[{key:'patch',status:'passed'}]});
+  const ui=create(tasks,'hq',['owner']),replies=[];
+  const review=key=>ui.interact({customId:'pocket:v1:review:'+key,user:{id:'owner'},channelId:'hq',
+    client:{user:{id:'bot'}},message:{author:{id:'bot'},flags:{has:n=>n===64}},isButton:()=>true,
+    reply:async m=>replies.push(m)});
+  await review('all');
+  assert.equal(replies[0].flags,64);
+  assert.equal(replies[0].embeds[0].fields.length,1);
+  assert.match(replies[0].embeds[0].fields[0].value,/WebKit.*unknown check[\s\S]*details T61/);
+  await review('x3');
+  assert.match(replies[1].embeds[0].fields[1].value,/Behavior unverified/);
+  assert.doesNotMatch(JSON.stringify(replies),/PRIVATE/);
+  state.tasks.T61.dismissed=true;
+  state.tasks.T62.merged=new Date().toISOString();
+  await review('x3');
+  assert.equal(replies[2].embeds[0].fields.length,0);
+  assert.doesNotMatch(JSON.stringify(replies[2]),/T61|T62/);
+});
+
 test('live view updates only on change, expires and stops after access loss or a failed edit',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now});
   const {tasks,state}=fixture(),owners=['owner'],ui=create(tasks,'hq',owners);

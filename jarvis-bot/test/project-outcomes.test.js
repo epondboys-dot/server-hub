@@ -6,6 +6,13 @@ const pilot=require('../autopilot');
 const now=Date.parse('2026-12-11T12:00:00Z');
 const ago=days=>new Date(now-days*86400000).toISOString();
 const scope={channel:'hq',repo:'x3-discord-admin-ai',now};
+test('an absent suite replaces yesterday’s passing result with an explicit alert',()=>{
+  const report=analyze([build(1,1),build(2,0,{workflow:{checks:['x3']},checkResults:undefined})],scope);
+  assert.match(report.issues.join(' '),/T2 · missing results for X3 unit tests/);
+  assert.match(report.lines.join(' '),/Last checks T2 · missing results/);
+  assert.doesNotMatch(report.lines.join(' '),/Last checks T1/);
+});
+
 test('all project modes appear, while local planning requires a disclosed local goal',()=>{
   const names=['x3','retro','hub','bridges','trading','bridges-test','sixes','crease'];
   const projects=Object.fromEntries(names.map(n=>[n,n]));

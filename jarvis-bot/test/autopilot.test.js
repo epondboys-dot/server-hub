@@ -105,7 +105,13 @@ function fixture(setup) {
   const tick=(overrides={})=>p.tick({channel:'hq',owners:['1'],idle:()=>true,notify:text=>reports.push(text),
     handle:async(cmd,c)=>{
       actions.push(cmd);
-      if(cmd.startsWith('approve')) {state.tasks[c.pilot.task].status='done';return;}
+      if(cmd.startsWith('approve')) {
+        const task=state.tasks[c.pilot.task],head='a'.repeat(40);
+        Object.assign(task,{status:'done',checkedHead:head,doneBy:'codex',reviewRequired:true,
+          review:{result:'clear',agent:'claude',head,goalLine:'app.js:1'},
+          checkResults:task.workflow.checks.map(key=>({key,status:'passed'}))});
+        return;
+      }
       const id='T'+(++n);
       const t=state.tasks[id]={id,repo:c.pilot.repo,kind:'plan',profile:'owner',training:c.training,channel:c.channel,
         status:'planned',plan:ready,request:c.pilot.goal};
@@ -114,6 +120,20 @@ function fixture(setup) {
     },...overrides});
   return {p,state,actions,reports,stops,say,enable,tick,advance:(ms=900001)=>{time+=ms;}};
 }
+
+test('autopilot never describes a missing suite or goal review as waiting for merge',async()=>{
+  const f=fixture();
+  f.enable('x3');
+  await f.tick();
+  const task=f.state.tasks.T1;
+  assert.match(f.p.summary(),/waiting for merge/);
+  task.checkResults=[];
+  assert.match(f.p.summary(),/checks need attention/);
+  task.checkResults=task.workflow.checks.map(key=>({key,status:'passed'}));
+  delete task.review;
+  delete task.reviewRequired;
+  assert.match(f.p.summary(),/review needs attention/);
+});
 
 test('only the original owner can release an ordered dependency on a planner claim',async()=>{
   const f=fixture();

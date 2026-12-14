@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+Missing planned check results now follow the same rule across project summaries, planning context, owner priorities and the private dashboard. A pushed branch can still require verification. The Review button displays the outstanding evidence and leaves authorization with the owner.
+
 The optional Mac console shares project mappings and the HQ dashboard projection. It reads the saved task file separately without loading bot startup recovery. Local transcription accepts short questions for review, with no training, command dispatch or public listener. The phone still uses Discord.
 
 The HQ dashboard now builds its seven-day timeline on demand from existing plan timestamps. It includes only task IDs, project labels, times and fixed milestone descriptions. Watch refreshes skip timeline calculations. The offline copy supports local filtering and read-aloud without a new service.

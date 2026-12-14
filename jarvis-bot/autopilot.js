@@ -202,10 +202,10 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       if(!last || last.dismissed) return 'paused for review';
       if(resumable(j,last)) return 'plan saved, waiting for idle time';
       if(last.status==='planned') return 'plan needs review';
-      if(last.status==='done' && last.checkResults?.some(c=>c.status!=='passed')) return 'checks need attention';
+      if(last.status==='done' && (evidence.missingChecks(last).length || last.checkResults?.some(c=>c.status!=='passed'))) return 'checks need attention';
       if(last.status==='done' && j.reviewWait && retryable(j,last))
         return 'review retry when idle after <t:'+Math.ceil(j.reviewWait.at/1000)+':R>';
-      if(last.status==='done' && (last.reviewRequired || last.review) && !evidence.verified(last)) return 'review needs attention';
+      if(last.status==='done' && (last.reviewRequired || last.review || last.goalReview && !last.empty) && !evidence.verified(last)) return 'review needs attention';
       if(last.status==='done') return last.empty?'no change, needs review':'waiting for merge';
       return last.status+' · needs review';
     }

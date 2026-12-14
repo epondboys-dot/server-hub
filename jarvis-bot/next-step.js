@@ -16,6 +16,8 @@ function rank(t,waiting) {
   if(t.status==='failed' || t.status==='interrupted')return [1,'Inspect the stopped task before retrying.'];
   if(t.status==='planned')return [3,'Review the plan before approving it.'];
   if(t.empty)return [4,'No change recorded. Check whether the original issue remains.'];
+  if(require('./repair-evidence').missingChecks(t).length)
+    return [0,'A planned check has no recorded result. Verify it before publishing.'];
   if(require('./repair-evidence').reviewGap(t))
     return [0,'Resolve the outstanding review before merging.'];
   if(t.pushed || t.status==='pushed')return [4,'Check the branch review on GitHub.'];

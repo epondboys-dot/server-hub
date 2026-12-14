@@ -363,6 +363,8 @@ If a required runtime, helper or test path is missing before planning, a newly a
 
 ## Brain operations
 
+**Review** in the private HQ dashboard gathers recorded decisions with check evidence and a task details shortcut. Promised checks without results are flagged across priorities, project reports, agent context, the morning digest and publishing previews. A missing result is different from a failed run. Verify it before publishing.
+
 The [optional Mac console](../docs/JARVIS_MOBILE.md#optional-mac-console) runs for 30 minutes on loopback when started manually. It reads saved HQ plans, refreshes every 15 seconds and accepts a limited set of read-only status questions by text or reviewed local voice transcript. Discord remains the phone interface and the only place to authorize work through the bot.
 
 Type “Show my X3 dashboard” in HQ to start on a specific project. **What changed?** shows the latest 12 recorded HQ plan milestones over seven days, without interrupting a watch. The offline copy includes searchable timelines for all HQ projects and device read-aloud for visible results. Use text for X3 and Bridges.
