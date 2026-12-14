@@ -1,6 +1,6 @@
 # The Brain ("Jarvis"): hub agent plan (draft 0.2)
 
-Draft started October 29, 2026; updated November 20, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). Phase 0 (read-only daily briefing) and the Phase 1 Discord bot (`jarvis-bot/`) are built; everything after that is planning. Decisions marked **Open** need the owner (PondBoys).
+Draft started October 29, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). The dated implementation notes and the operational checks below supersede the original phase estimates. See `jarvis-bot/README.md` for operating instructions.
 
 ## December 12, 2026 · Continuing a goal
 
@@ -247,3 +247,5 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 ## Operational checks
 
 Owner HQ can inspect service states, job attempts and knowledge freshness without running models. Eastern calendar jobs persist the attempted day before dispatch and keep one status per job. Uncertain deliveries require inspection.
+
+Search scores one vector at a time and reads only the selected passages from the same published snapshot. Background practice requires a valid start record for paid judging. A cancelled practice pass stops before the next stage. Conversation reset invalidates outstanding writes in that channel. These changes leave model weights and owner training records unchanged.

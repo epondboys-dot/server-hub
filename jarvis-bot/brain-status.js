@@ -40,13 +40,14 @@ async function report({cfg,jobs,tasks,lastHealth,version,now=Date.now(),home=os.
   const readings=await Promise.all(services.map(async name=>service(name,await read(name).catch(()=>null))));
   const dir=path.join(home,'hub','bakeoff');
   const practice=cfg.BAKEOFF_BACKGROUND!=='off';
+  const since=practice && require('./model-bakeoff').practiceStart(dir,now);
   let fast=[];
   try{if(practice)fast=fs.readdirSync(dir);}catch(e){if(e.code!=='ENOENT')fast=null;}
   return ['Jarvis brain · '+(/^[a-f0-9]{7,64}$/.test(version)?version.slice(0,7):'unknown version')+' · uptime '+Math.floor(process.uptime()/60)+'m',
     ...readings,
     'Health polling · '+(cfg.HEALTH_CHECKS==='off'?'off':lastHealth?'last reading '+age(lastHealth.at,now):'awaiting first reading'),
     indexStatus(process.env.KB_DIR?path.join(process.env.KB_DIR,'kb.sqlite'):path.join(home,'hub','knowledge','kb.sqlite'),now),
-    'Practice · '+(!practice?'off':'plans '+(fs.existsSync(path.join(dir,'practice-start'))?'armed':'awaiting comparison')+
+    'Practice · '+(!practice?'off':'plans '+(since===null?'awaiting comparison':Number.isFinite(since)?'armed':'paused, invalid start record')+
       ' · routes '+(!fast?'unverified':fast.some(f=>/^\d{4}-\d\d-\d\d-fast\.md$/.test(f))?'armed':'awaiting comparison')),
     'Autopilot · '+(tasks.autopilot.summary()?'goals recorded':'no goals')+' · '+tasks.autopilot.budget(),
     'Scheduled jobs · Eastern · latest recorded attempt',...jobs.report(now),

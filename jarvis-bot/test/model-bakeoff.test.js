@@ -175,11 +175,26 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   const judge=async()=>{judges++;return true;};
   await bench.practice(cfg,[task],judge,dir);
   assert.equal(judges,0);
+  for(const bad of ['broken','2020-02-31','2000','2999-01-01']){
+    fs.writeFileSync(path.join(dir,'practice-start'),bad);
+    await bench.practice(cfg,[task],judge,dir);
+    assert.equal(judges,0);
+  }
   fs.writeFileSync(path.join(dir,'practice-start'),'2020-01-01');
+  for(const patch of [{status:'superseded'},{dismissed:true},{cancelRequested:true},{autopilot:true},{status:'failed'}]){
+    await bench.practice(cfg,[{...task,...patch}],judge,dir);
+    assert.equal(judges,0);
+  }
   await bench.practice(cfg,[{...task,training:'off'},task],judge,dir);
   await bench.practice(cfg,[task],judge,dir);
   assert.equal(judges,1);
   assert.match(bench.practiceSummary(dir),/1\/1 matched/);
+  const badRow={repo:'@everyone',model:'bad',at:new Date().toISOString(),passed:true};
+  fs.appendFileSync(path.join(dir,'practice.jsonl'),'null\n'+JSON.stringify(badRow)+'\n{"partial"');
+  const summary=bench.practiceSummary(dir);
+  assert.match(summary,/1\/1 matched/);
+  assert.match(summary,/invalid history records: 3/);
+  assert.doesNotMatch(summary,/@everyone/);
 });
 
 

@@ -573,13 +573,33 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   return report;
 }
 
+function practiceStart(dir, now = Date.now()) {
+  try {
+    const raw = fs.readFileSync(path.join(dir,'practice-start'),'utf8').trim();
+    const time = Date.parse(raw);
+    if (!Number.isFinite(time) || time > now) return NaN;
+    const iso = new Date(time).toISOString();
+    return raw === iso || raw === iso.slice(0,10) ? time : NaN;
+  } catch (e) { return e.code === 'ENOENT' ? null : NaN; }
+}
+
 function practiceSummary(dir = hub(), since = Date.now()-86400000) {
   const file = path.join(dir,'practice.jsonl');
-  if (!fs.existsSync(file)) return '';
+  let history;
+  try { history = fs.readFileSync(file,'utf8'); }
+  catch (e) { return e.code === 'ENOENT' ? '' : 'Local practice history unavailable.'; }
   const groups = new Map();
-  for (const line of fs.readFileSync(file,'utf8').split('\n').filter(Boolean)) {
-    const entry = JSON.parse(line);
-    if (Date.parse(entry.at) < since) continue;
+  let skipped = 0;
+  for (const line of history.split('\n').filter(Boolean)) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { skipped++; continue; }
+    const at = Date.parse(entry?.at);
+    if (!Number.isFinite(at) || at > Date.now() || ![true,false,null].includes(entry?.passed) ||
+        typeof entry.repo !== 'string' || !/^[\w.-]{1,100}$/.test(entry.repo) ||
+        typeof entry.model !== 'string' || !/^[\w./:-]{1,150}$/.test(entry.model)) {
+      skipped++; continue;
+    }
+    if (at < since) continue;
     const key = entry.repo + ' (' + entry.model + ')';
     const counts = groups.get(key) || {passed:0, total:0, errors:0};
     counts.total++;
@@ -587,17 +607,20 @@ function practiceSummary(dir = hub(), since = Date.now()-86400000) {
     if (entry.passed == null) counts.errors++;
     groups.set(key, counts);
   }
-  if (!groups.size) return '';
-  return 'Local practice, last 24 hours\n' + [...groups].map(([key,c]) => key + ': '+c.passed+'/'+c.total+' matched the approved plan; '+c.errors+' incomplete').join('\n');
+  const lines = [...groups].map(([key,c]) => key + ': '+c.passed+'/'+c.total+' matched the approved plan; '+c.errors+' incomplete');
+  if (skipped) lines.push('Skipped invalid history records: '+skipped);
+  return lines.length ? 'Local practice, last 24 hours\n' + lines.join('\n') : '';
 }
 
 async function practice(cfg,tasks,judge,dir=hub()) {
-  const start = path.join(dir,'practice-start');
-  if (controller || cfg.BAKEOFF_BACKGROUND === 'off' || !fs.existsSync(start)) return;
-  const since = Date.parse(fs.readFileSync(start,'utf8'));
+  if (controller || cfg.BAKEOFF_BACKGROUND === 'off') return;
+  const since = practiceStart(dir);
+  if (!Number.isFinite(since)) return;
   const claimDir = path.join(dir,'practice');
   for (const task of tasks) {
-    if (Date.parse(task.created) <= since || !Number.isFinite(Date.parse(task.created)) ||
+    if (!task || task.dismissed || task.cancelRequested || task.autopilot ||
+        ['superseded','discarded','failed','cancelled','interrupted','rejected'].includes(task.status) ||
+        Date.parse(task.created) <= since || Date.parse(task.created) > Date.now() || !Number.isFinite(Date.parse(task.created)) ||
         !task.approved || !/^T\d+$/.test(task.id) || !['claude','codex'].includes(task.agent) ||
         task.profile !== 'owner' || task.kind === 'look' || !task.plan || !task.request) continue;
     const e = {meta:{key:task.id,repo:task.repo,profile:task.profile,training:task.training,kind:'plan',verdict:'approved'},
@@ -613,7 +636,8 @@ async function practice(cfg,tasks,judge,dir=hub()) {
     let passed = null, answer;
     try {
       if (/cloud/i.test(model)) throw Error();
-      const gen = await generate({...cfg,benchmarkSignal:controller.signal},await localTag(cfg,tag(model)),e);
+      const context = {...cfg,benchmarkSignal:controller.signal};
+      const gen = await generate(context,await localTag(context,tag(model)),e);
       controller.signal.throwIfAborted();
       if (mask(gen.answer) !== gen.answer || /\[masked\]|bridges|\bx3\b/i.test(gen.answer)) throw Error();
       answer = gen.answer;
@@ -653,4 +677,4 @@ async function practiceRoutes(cfg,phrases,dir=hub()) {
     } finally { controller=undefined; }
   });
 }
-Object.assign(module.exports,{practiceRoutes,routeSummary});
+Object.assign(module.exports,{practiceRoutes,routeSummary,practiceStart});

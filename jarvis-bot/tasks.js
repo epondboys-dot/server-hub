@@ -2586,17 +2586,29 @@ async function judgePlan(cfg, example, candidate) {
       recordUsage({id:'bakeoff',kind:'judge',agent:'claude',model,machine:'jarvis',ms:Date.now()-started,tokens:parsed.tokens,cost:parsed.cost});
       return parsed.text.trim() === 'PASS';
     }
+let practiceGeneration=0;
+const retryPracticeAt=new Map();
 async function practiceWhenIdle(cfg) {
-  if (!pilotIdle()) return;
+  if (cfg.BAKEOFF_BACKGROUND==='off' || !pilotIdle()) return;
+  const generation=practiceGeneration;
   return exclusive("local practice", async()=>{}, async () => {
     const bench = require('./model-bakeoff');
-    if (await bench.practice(cfg,Object.values(state.tasks), (e,a)=>judgePlan(cfg,e,a))) return;
-    const idle=()=>!queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
-    if (idle()) await bench.practiceRoutes(cfg,loadPhrases());
-    if (idle() && state.localQuestions!==false) await bench.idleScreen(cfg);
+    async function step(name,work){
+      if (generation!==practiceGeneration || queue.length || idleWaiters.length ||
+          Date.now()<backgroundHoldUntil || Date.now()<retryPracticeAt.get(name)) return;
+      try { return await work(); }
+      catch {
+        retryPracticeAt.set(name,Date.now()+15*60000);
+        console.error('Background '+name+' unavailable. Retrying in 15 minutes.');
+      }
+    }
+    if (await step('plans',()=>bench.practice(cfg,Object.values(state.tasks),(e,a)=>judgePlan(cfg,e,a)))) return;
+    await step('routes',()=>bench.practiceRoutes(cfg,loadPhrases()));
+    if (state.localQuestions!==false) await step('screening',()=>bench.idleScreen(cfg));
   });
 }
 function stopBakeoff() {
+  practiceGeneration++;
   require('./model-bakeoff').stop();
   if (running?.id === 'bakeoff') running.child.kill('SIGTERM');
 }

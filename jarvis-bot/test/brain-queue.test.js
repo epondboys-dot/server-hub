@@ -9,6 +9,23 @@ const noSpawn=test.mock.method(require('node:child_process'),'spawn',()=>assert.
 const tasks=require('../tasks');
 noSpawn.mock.restore();
 const reply=async()=>{};
+test('idle practice isolates failing stages, backs off, and respects a stop between stages',async t=>{
+  const bench=require('../model-bakeoff'),calls=[];
+  const logs=t.mock.method(console,'error',()=>{});
+  t.mock.method(bench,'practice',async()=>{calls.push('plan');throw Error('private');});
+  t.mock.method(bench,'practiceRoutes',async()=>{calls.push('routes');});
+  t.mock.method(bench,'idleScreen',async()=>{calls.push('screen');});
+  await tasks.practiceWhenIdle({BAKEOFF_BACKGROUND:'off'});
+  await tasks.practiceWhenIdle({});
+  await tasks.practiceWhenIdle({});
+  assert.deepEqual(calls,['plan','routes','screen','routes','screen']);
+  assert.equal(logs.mock.callCount(),1);
+  assert.doesNotMatch(logs.mock.calls[0].arguments.join(' '),/private/);
+  bench.practiceRoutes.mock.mockImplementation(async()=>{calls.push('stop');tasks.stopBakeoff();});
+  await tasks.practiceWhenIdle({});
+  assert.equal(calls.at(-1),'stop');
+  assert.equal(tasks.busyLabel(),null);
+});
 const handle=(cmd,ctx={})=>tasks.handle(cmd,'owner',{},reply,{channel:'hq',ownerProfile:true,...ctx});
 test('clear queue releases knowledge, restart, planning and approval reservations',async()=>{
   const gate=Promise.withResolvers();

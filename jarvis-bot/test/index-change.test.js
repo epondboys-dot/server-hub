@@ -25,6 +25,11 @@ test('index switches atomically while old searches work and failed changes prese
     if(url.endsWith('/api/show'))return Response.json({details:{family:'test'},remote_model:model==='remote'?'remote':''});
     assert.ok(url.endsWith('/api/embed'));
     requests.push(model);
+    if(mode==='rotate' && input[0]==='test'){
+      mode='normal';
+      set('new');
+      await kb.reindex();
+    }
     if(mode==='wait' && model==='new'){started.resolve();await resume.promise;}
     if(mode==='stop')kb.stopReindex();
     opts.signal.throwIfAborted();
@@ -70,4 +75,16 @@ test('index switches atomically while old searches work and failed changes prese
   assert.equal(requests.at(-1),'nomic-embed-text');
   assert.equal((await kb.reindex()).embedded,70);
   assert.match(kb.modelStatus(),/Search index · old · configured old/);
+  const expected=await search();
+  assert.equal(expected.length,2);
+  assert.ok(expected.every(row=>!('embedding' in row) && row.project==='server-hub'));
+  const count=requests.length;
+  assert.deepEqual(await kb.search('test',2,'another-project'),[]);
+  assert.equal(requests.length,count);
+  mode='rotate';
+  assert.deepEqual(await search(),expected);
+  assert.equal(requests[count],'old');
+  assert.equal(requests.at(-1),'new');
+  const signal=AbortSignal.abort();
+  await assert.rejects(kb.search('test',2,null,signal),/abort/i);
 });
