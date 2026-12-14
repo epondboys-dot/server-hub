@@ -8,7 +8,16 @@ const names={x3:'X3',hub:'Hub',retro:'Retro',trading:'Trading',bridges:'Bridges'
 const prefix='pocket:v1:';
 const mentions={parse:[]};
 function dashboardRequest(text){
-  return /^(?:(?:hey )?jarvis[, ]+)?(?:please )?(?:(?:open|show|send|pull up)(?: me)? )?(?:(?:my|the|jarvis|project|mobile) ){0,2}dashboard[.!?]*$/i.test(text.trim());
+  const request=text.trim().toLowerCase().replace(/^(?:hey )?jarvis[, ]+/,'')
+    .replace(/^(?:please )?(?:(?:open|show|send|pull up)(?: me)? )?(?:(?:my|the|jarvis|project|mobile) ){0,2}/,'')
+    .replace(/[.!?]+$/,'');
+  if(request==='dashboard')return 'all';
+  for(const [key,name] of Object.entries(names)){
+    for(const alias of [key,name.toLowerCase()]){
+      if(request===alias+' dashboard' || request==='dashboard for '+alias)return key;
+    }
+  }
+  return null;
 }
 
 function taskRow(t,advice,now,waiting=false){
@@ -29,8 +38,31 @@ function taskRow(t,advice,now,waiting=false){
   return [t.id,state,[advice,...detail].filter(Boolean).join(' · ')];
 }
 
+// Derive recent milestones from stored timestamps, never from a model's summary.
+function timeline(rows,name,now){
+  const events=[];
+  for(const t of rows){
+    const add=(field,label)=>{
+      const value=t[field];
+      if(typeof value!=='string' || !/^\d{4}-\d\d-\d\dT/.test(value))return;
+      const time=Date.parse(value);
+      if(time<=now && time>now-7*86400000)events.push([time,name,t.id,label]);
+    };
+    add('merged','Merge recorded');
+    add('pushed','Branch pushed');
+    if(t.status==='failed')add('finished','Task failed');
+    if(t.status==='interrupted')add('finished','Task interrupted');
+    if(t.status==='done')add('finished',t.empty?'No edits recorded':
+      t.checkResults?.some(c=>c.status!=='passed')?'Check issue recorded':
+      verified(t) && t.workflow.checks.some(k=>k!=='patch')?'Work finished · checks verified':'Work finished');
+    add('approved','Work authorized');
+    add('created','Task created');
+  }
+  return events.sort((a,b)=>b[0]-a[0]).slice(0,12);
+}
+
 // Only fixed UI text and validated numeric fields leave the bot. Never serialize a task.
-function snapshot(tasks,channel,user,now=Date.now()){
+function snapshot(tasks,channel,user,now=Date.now(),history=false){
   if(!channel || !user)throw Error('Missing scope');
   const {goals,used,limit}=tasks.autopilot.dashboard(channel,user);
   const rows=tasks.allTasks().filter(t=>t.channel===channel && t.kind==='plan' && t.profile==='owner' &&
@@ -77,13 +109,14 @@ function snapshot(tasks,channel,user,now=Date.now()){
         passed.filter(t=>t.merged).length+' verified and merged. Counts exclude patch-only checks.']);
     }
     return {key,name,priority:lead?.priority??(goalAdvice?3:active.length || phase==='Running'?5:6),
-      status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
+      events:history?timeline(scoped,name,now):[],status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
   });
   const budget=used+'/'+limit+' paid autopilot attempts in 24h';
   const ranked=projects.slice().sort((a,b)=>a.priority-b.priority);
   const attention=ranked.filter(p=>p.priority<5);
   const pending=ranked.find(p=>p.priority===5);
-  const summary={key:'all',name:'Overview',view:['Owner HQ',attention.length?
+  const summary={key:'all',name:'Overview',events:projects.flatMap(p=>p.events).sort((a,b)=>b[0]-a[0]).slice(0,12),
+    view:['Owner HQ',attention.length?
     attention.length+' project'+(attention.length===1?'':'s')+' to review':pending?'Work in progress or queued':'No recent decisions',
     attention.length || pending?ranked[0].view[1]+'. '+ranked[0].view[2]:'No recent open plans need your review. Check individual goal states.',
     ...ranked.map(p=>[p.name,p.status,p.view[1]+'. '+p.view[2]]),
@@ -108,7 +141,8 @@ function render(data,selected='all',until=0){
       {type:2,style:2,label:'Save copy',custom_id:prefix+'save:'+page.key}
     ]},
     {type:1,components:[
-      {type:2,style:2,label:until?'Stop watching':'Watch for 5 min',custom_id:prefix+(until?'stop:':'watch:')+page.key}
+      {type:2,style:2,label:until?'Stop watching':'Watch for 5 min',custom_id:prefix+(until?'stop:':'watch:')+page.key},
+      {type:2,style:2,label:'What changed?',custom_id:prefix+'history:'+page.key}
     ]}
   ]};
 }
@@ -118,7 +152,7 @@ function offline(data,key){
   const pages=[page,...data.projects.filter(p=>p!==page)];
   const safe=x=>JSON.stringify(x).replaceAll('<','\\u003c');
   const values='const snapshot='+safe(data.now)+';\nconst names='+safe(pages.map(p=>p.name))+
-    ';\nconst examples='+safe(pages.map(p=>p.view))+';';
+    ';\nconst examples='+safe(pages.map(p=>p.view))+';\nconst timelines='+safe(pages.map(p=>p.events))+';';
   const file=path.join(__dirname,'jarvis-mobile.html');
   const html=fs.readFileSync(fs.existsSync(file)?file:path.join(__dirname,'../docs/jarvis-mobile.html'),'utf8');
   const block=/\/\* BEGIN DATA \*\/[\s\S]*?\/\* END DATA \*\//;
@@ -185,15 +219,15 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
     }
     return refresh(true);
   }
-  const launcher=target=>channel && target===channel?{components:[{type:1,components:[
-    {type:2,style:1,label:'Open dashboard',custom_id:prefix+'open'}
+  const launcher=(target,key='all')=>channel && target===channel && (key==='all'||Object.hasOwn(names,key))?{components:[{type:1,components:[
+    {type:2,style:1,label:'Open dashboard',custom_id:prefix+'open'+(key==='all'?'':':'+key)}
   ]}]}:{};
   return {
     launcher,
-    async open(msg){
+    async open(msg,key='all'){
       if(!authorized(msg.author.id,msg.channelId) || msg.author.bot || msg.attachments.size)return;
       return msg.channel.send({content:'**Jarvis HQ** · Open your private project dashboard.',
-        allowedMentions:mentions,...launcher(msg.channelId)});
+        allowedMentions:mentions,...launcher(msg.channelId,key)});
     },
     async interact(i){
       if(!i.customId?.startsWith(prefix))return false;
@@ -204,8 +238,8 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
         return true;
       }
       const action=i.customId.slice(prefix.length);
-      if(action==='open' && i.isButton?.()){
-        await i.reply({...render(snapshot(tasks,channel,i.user.id)),flags:64});
+      if((action==='open' || action.startsWith('open:') && Object.hasOwn(names,action.slice(5))) && i.isButton?.()){
+        await i.reply({...render(snapshot(tasks,channel,i.user.id),action.slice(5)||'all'),flags:64});
         return true;
       }
       if(!i.message.flags?.has?.(64)){
@@ -215,17 +249,26 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
       const [verb,key,...extra]=action.split(':');
       const select=action==='select' && i.isStringSelectMenu?.() && i.values?.length===1;
       const selected=select?i.values[0]:key;
-      if((!select && (!i.isButton?.() || !['save','refresh','audio','watch','stop'].includes(verb) || extra.length)) ||
+      if((!select && (!i.isButton?.() || !['save','refresh','audio','watch','stop','history'].includes(verb) || extra.length)) ||
         typeof selected!=='string' || (selected!=='all' && !Object.hasOwn(names,selected))){
         await deny('Open a new dashboard in HQ.');
         return true;
       }
-      if(verb!=='audio' && verb!=='save'){
+      if(!['audio','save','history'].includes(verb)){
         await changeView(i,selected,verb==='watch');
         return true;
       }
-      const data=snapshot(tasks,channel,i.user.id);
-      if(verb==='audio'){
+      const data=snapshot(tasks,channel,i.user.id,Date.now(),verb!=='audio');
+      if(verb==='history'){
+        const page=data.projects.find(p=>p.key===selected);
+        const lines=page.events.map(([time,name,id,label])=>
+          '<t:'+Math.floor(time/1000)+':R> · **'+name+' '+id+'** · '+label);
+        await i.reply({flags:64,allowedMentions:mentions,embeds:[{
+          title:page.name+' · Last 7 days',color:0x53d8bd,timestamp:new Date(data.now).toISOString(),
+          description:lines.join('\n') || 'No dated HQ plan activity recorded in the last seven days.',
+          footer:{text:'Up to 12 recorded milestones · Merge does not verify deployment'}
+        }]});
+      }else if(verb==='audio'){
         if(speaking){await deny('A briefing is being prepared. Try again shortly.');return true;}
         speaking=true;
         try{

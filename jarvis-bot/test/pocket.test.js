@@ -99,6 +99,53 @@ test('dashboard controls recheck owners, channel, bot, private message and actio
   assert.equal(await ui.interact({customId:'pt'}),false);
 });
 
+test('project shortcuts open the requested view without accepting extra instructions',async()=>{
+  const {dashboardRequest}=require('../pocket');
+  assert.equal(dashboardRequest('Jarvis, show my X3 dashboard.'),'x3');
+  assert.equal(dashboardRequest('Pull up the mobile dashboard for Bridges test'),'bridges-test');
+  assert.equal(dashboardRequest('Show me the dashboard for Hub'),'hub');
+  for(const text of ['X3 dashboard and approve T1','dashboard for unknown','constructor dashboard','dashboard for my team'])
+    assert.equal(dashboardRequest(text),null);
+  const {tasks}=fixture(),ui=create(tasks,'hq',['owner']),replies=[];
+  const launch=ui.launcher('hq','x3').components[0].components[0].custom_id;
+  const open=id=>ui.interact({customId:launch,channelId:'hq',user:{id},isButton:()=>true,
+    client:{user:{id:'bot'}},message:{author:{id:'bot'}},reply:async m=>replies.push(m)});
+  await open('other');
+  await open('owner');
+  assert.equal(replies[0].embeds,undefined);
+  assert.equal(replies[1].flags,64);
+  assert.match(replies[1].embeds[0].title,/^X3/);
+});
+
+test('history shows only recent HQ milestones, keeps the selected export first and caps the overview',async()=>{
+  const {tasks,add,state}=fixture();
+  const at=ms=>new Date(now-ms).toISOString();
+  add('T10',{created:at(7000),approved:at(6000),finished:at(5000),pushed:at(4000),merged:at(3000)});
+  add('T11',{finished:at(-1000),created:at(7*86400000),approved:'PRIVATE'});
+  const recent=snapshot(tasks,'hq','owner',now,true);
+  const x3=recent.projects.find(p=>p.key==='x3');
+  assert.deepEqual(x3.events.filter(e=>e[2]==='T10').map(e=>e[3]),
+    ['Merge recorded','Branch pushed','Work finished · checks verified','Work authorized','Task created']);
+  assert.doesNotMatch(JSON.stringify(recent.projects.map(p=>p.events)),/PRIVATE|\bT[3-8]\b|\bT11\b/);
+  assert.equal(snapshot(tasks,'hq','owner',now).projects[0].events.length,0);
+  const html=offline(recent,'x3').toString();
+  assert.ok(html.includes('const timelines=['+JSON.stringify(x3.events)));
+  assert.doesNotMatch(html,/sampleTime|PRIVATE/);
+  for(let n=12;n<35;n++)add('T'+n,{finished:at(100*n)});
+  assert.equal(snapshot(tasks,'hq','owner',now,true).projects[0].events.length,12);
+  const ui=create(tasks,'hq',['owner']),replies=[];
+  const click=key=>ui.interact({customId:'pocket:v1:history:'+key,channelId:'hq',user:{id:'owner'},
+    isButton:()=>true,client:{user:{id:'bot'}},message:{author:{id:'bot'},flags:{has:n=>n===64}},
+    reply:async m=>replies.push(m)});
+  await click('x3');
+  assert.equal(replies[0].flags,64);
+  assert.match(replies[0].embeds[0].description,/X3 T12/);
+  assert.doesNotMatch(replies[0].embeds[0].description,/PRIVATE|Hub|T9\b/);
+  state.tasks={};
+  await click('hub');
+  assert.match(replies[1].embeds[0].description,/No dated/);
+});
+
 test('live view updates only on change, expires and stops after access loss or a failed edit',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout'],now});
   const {tasks,state}=fixture(),owners=['owner'],ui=create(tasks,'hq',owners);
