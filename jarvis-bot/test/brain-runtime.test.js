@@ -42,4 +42,18 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.equal(new Set(probes).size,5);
   assert.match(messages.join(' '),/ollama · running/);
   assert.doesNotMatch(messages.join(' '),/private environment/);
+  const sent=[];
+  const open=(id,channelId)=>message({guild:{},channelId,author:{id},mentions:{has:()=>false},
+    attachments:new Map(),content:'Show my dashboard',channel:{send:async m=>sent.push(m)}});
+  await open('3'.repeat(18),hq);
+  await open(owner,'4'.repeat(18));
+  await open(owner,hq);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].embeds,undefined);
+  const [interact]=client.listeners('interaction');
+  await interact({customId:sent[0].components[0].components[0].custom_id,isButton:()=>true,channelId:hq,
+    client:{user:{id:'bot'}},message:{author:{id:'bot'}},user:{id:owner},reply:async m=>sent.push(m)});
+  assert.equal(sent[1].flags,64);
+  assert.equal(sent[1].components[0].components[0].options.length,9);
+  assert.equal(probes.length,5);
 });

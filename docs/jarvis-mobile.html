@@ -16,8 +16,9 @@ header small{border:1px solid #524431;border-radius:5px;padding:4px 8px;color:#f
 button{font:inherit;cursor:pointer;border:1px solid #293d4a;border-radius:14px;padding:11px 15px;min-height:46px;background:#14232e;color:inherit}
 button:hover,button:focus-visible{border-color:#72e1d1}
 button:focus-visible{outline:2px solid #72e1d1;outline-offset:2px}
-nav{margin:22px 0 12px;display:grid;grid-template-columns:repeat(3,1fr)}
-nav button{padding:10px 3px;font-size:14px}
+nav{margin:22px 0 12px;display:flex;overflow-x:auto;padding:3px}
+nav button{flex:1 0 auto;min-width:86px;padding-inline:12px}
+nav button{padding-block:10px;font-size:14px}
 [aria-pressed=true]{background:#193737;color:#93f3dc;border-color:#38746c}
 section{border:1px solid #233744;background:linear-gradient(155deg,#142633,#0d1821 60%);border-radius:24px;padding:20px;margin:12px 0}
 canvas{display:block;width:100%;height:154px}
@@ -35,15 +36,15 @@ summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:15px;p
 summary::-webkit-details-marker{display:none}
 summary:before{content:'+';font-size:20px;color:#7edac9}
 details[open] summary:before{content:'−'}
-summary span{color:#a5bfcd;margin-left:auto;font-size:13px}
+summary span{color:#a5bfcd;margin-left:auto;font-size:13px;text-align:right}
 details p,footer{font-size:14px;color:#9eb6c5}
 details p{margin:0 0 15px 22px}
 footer{margin:24px 0}
 #phase{color:#8cebd9}
 </style>
 <main>
-<header>JARVIS <small>Preview · sample data</small></header>
-<nav aria-label="Project"><button>X3</button><button>Bridges</button><button>Hub</button></nav>
+<header>JARVIS <small id="stamp">Preview · sample data</small></header>
+<nav aria-label="Project"></nav>
 <section>
 <div class="row"><span class="label" id="phase"></span><small id="mode">Voice ready</small></div>
 <canvas aria-hidden="true"></canvas>
@@ -52,13 +53,16 @@ footer{margin:24px 0}
 <div role="status" id="status"></div>
 <audio hidden controls></audio>
 </section>
-<h2>Work in progress</h2>
+<h2>Project details</h2>
 <div id="items"></div>
 <footer>This preview uses invented examples. No server connection or commands. Mic tests stay on this device for up to 15 seconds of recording. Switch projects or leave to clear the clip.</footer>
 </main>
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
+/* BEGIN DATA */
+const snapshot=null;
+const names=['X3','Bridges','Hub'];
 const examples=[
   ['Owner review','One decision on X3','The booking fix passed its checks. Review the change before merging. The live schedule is unchanged.',
     ['Booking overlap','Checked','Two requests for the last spot produced one booking in a sample test.'],
@@ -71,7 +75,21 @@ const examples=[
     ['Local checks','Passed','The sample branch passed the same checks as the previous merge.'],
     ['Review','Retry pending','If the branch changes, Jarvis will stop and ask for inspection.']]
 ];
+/* END DATA */
 const talk=$('#talk'), listen=$('#listen'), audio=$('audio'), mode=$('#mode'), statusLine=$('#status');
+const idleLabel=snapshot?'Offline':'Preview';
+if(snapshot){
+  $('title').textContent='Jarvis · HQ snapshot';
+  const stamp=()=>{
+    const age=Date.now()-snapshot;
+    $('#stamp').textContent=age<0?'Check clock':age>=900000?'Old snapshot':'Snapshot · '+Math.floor(age/60000)+'m ago';
+  };
+  stamp();setInterval(stamp,30000);
+  $('footer').textContent='Saved '+new Date(snapshot).toLocaleString()+'. This copy does not refresh. Open the dashboard in HQ for current records. Mic tests stay on this device. Switching projects clears the clip.';
+}
+for(const name of names){
+  const button=document.createElement('button');button.textContent=name;$('nav').append(button);
+}
 const canvas=$('canvas'),ctx=canvas.getContext('2d');
 let generation=0,stream,recorder,timer,url,spoken,frame,analyser,context,level=0;
 function draw(time=0){
@@ -114,7 +132,7 @@ function reset(){
   spoken=null;listen.textContent='Read aloud';stopInput();
   audio.pause();audio.removeAttribute('src');audio.hidden=true;
   if(url)URL.revokeObjectURL(url);url=null;
-  mode.textContent='Preview';statusLine.textContent='';
+  mode.textContent=idleLabel;statusLine.textContent='';
 }
 function select(index){
   reset();
@@ -133,7 +151,8 @@ listen.onclick=()=>{
   const voice=synth?.getVoices().find(v=>v.localService && /^en[-_]/i.test(v.lang));
   if(!voice){statusLine.textContent='No local English voice available. Check your device voices or try again.';return;}
   const key=generation;
-  spoken=new SpeechSynthesisUtterance($('h1').textContent+'. '+$('#brief').textContent);
+  const stale=snapshot && (Date.now()-snapshot>=900000 || Date.now()<snapshot);
+  spoken=new SpeechSynthesisUtterance((stale?'Saved report. Refresh in Discord for current results. ':'')+$('h1').textContent+'. '+$('#brief').textContent);
   spoken.voice=voice;spoken.lang=voice.lang;
   spoken.onend=()=>{if(key===generation)reset();};
   spoken.onerror=()=>{if(key===generation){reset();statusLine.textContent='Could not play the local voice.';}};
@@ -154,7 +173,7 @@ talk.onclick=async()=>{
     rec.ondataavailable=e=>{if(key===generation && e.data.size)clips.push(e.data);};
     rec.onstop=()=>{
       if(key!==generation)return;
-      stopInput();mode.textContent='Preview';
+      stopInput();mode.textContent=idleLabel;
       if(!clips.length){statusLine.textContent='No audio captured.';return;}
       audio.src=url=URL.createObjectURL(new Blob(clips,{type:rec.mimeType}));
       audio.hidden=false;statusLine.textContent='Play back your mic test. No transcription in this preview.';

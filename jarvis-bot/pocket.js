@@ -1,0 +1,179 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {verified,reviewGap}=require('./repair-evidence');
+const {shortlist}=require('./next-step');
+const {labels}=require('./project-flow');
+const names={x3:'X3',hub:'Hub',retro:'Retro',trading:'Trading',bridges:'Bridges',
+  'bridges-test':'Bridges test',sixes:'Sixes',crease:'Crease'};
+const prefix='pocket:v1:';
+const mentions={parse:[]};
+
+function taskRow(t,advice,now){
+  const age=now-Math.max(...[t.created,t.approved,t.finished,t.pushed,t.merged].map(v=>Date.parse(v)||0));
+  const checks=t.checkResults || [];
+  const state=t.merged?'Merged':t.queued?'Queued':['working','building'].includes(t.status)?'Building':
+    t.status==='planning'?'Planning':t.status==='planned'?'Plan ready':
+    ['failed','interrupted'].includes(t.status)?'Stopped':t.empty?'No edits':
+    checks.some(c=>c.status!=='passed')?'Check issue':reviewGap(t)?'Review needed':
+    t.pushed || t.status==='pushed'?'Pushed':verified(t)&&t.workflow.checks.some(k=>k!=='patch')?'Checks passed':'Verify behavior';
+  const detail=checks.filter(c=>Object.hasOwn(labels,c.key)).map(c=>labels[c.key]+' '+
+    (['passed','failed','running'].includes(c.status)?c.status:'unverified')+
+    (Number.isSafeInteger(c.passed)&&c.passed>0?' ('+c.passed+' passed)':'')).slice(0,6);
+  if(t.reviewRequired || t.review)detail.push(reviewGap(t)?'Review outstanding':'Review clear');
+  if(typeof t.checkedHead==='string' && /^[a-f0-9]{40}$/.test(t.checkedHead))detail.push('Checked '+t.checkedHead.slice(0,7));
+  if(t.merged && t.checkedHead && t.checkedHead!==t.mergedHead)detail.push('Merged revision unverified');
+  if(age>=0 && age<now)detail.push(age<3600000?'Updated within the hour':'Updated '+Math.floor(age/3600000)+'h ago');
+  return [t.id,state,[advice,...detail].filter(Boolean).join(' · ')];
+}
+
+// Only fixed UI text and validated numeric fields leave the bot. Never serialize a task.
+function snapshot(tasks,channel,user,now=Date.now()){
+  if(!channel || !user)throw Error('Missing scope');
+  const {goals,used,limit}=tasks.autopilot.dashboard(channel,user);
+  const rows=tasks.allTasks().filter(t=>t.channel===channel && t.kind==='plan' && t.profile==='owner' &&
+    typeof t.id==='string' && /^T\d{1,12}$/.test(t.id) && !t.dismissed && !t.cancelRequested &&
+    !['superseded','discarded','cancelled'].includes(t.status));
+  const projects=Object.entries(names).map(([key,name])=>{
+    const scoped=rows.filter(t=>tasks.projectAliases[t.repo]===key);
+    const picks=shortlist(scoped,{waiting:tasks.autopilot.waitingForIdle,now});
+    const goal=goals[key];
+    const items=picks.slice(0,4).map(p=>taskRow(p.task,p.advice,now));
+    const merged=scoped.filter(t=>t.merged).sort((a,b)=>Date.parse(b.merged)-Date.parse(a.merged))[0];
+    if(merged)items.push(taskRow(merged,'Last recorded merge. Deployment unverified.',now));
+    const phase=goal?.phase || 'No personal goal';
+    const goalAdvice={
+      'Verify prerequisite':'Verify the prerequisite before continuing.',
+      'Completion reported':'Check the result before confirming completion.',
+      'Awaiting merge':'Review the pending merge.',
+      'Cycle limit reached':'Review progress before extending the goal.',
+      'Paused':'Review why the goal paused before resuming.',
+      'Expired':'Decide whether to renew the goal.',
+      'Needs attention':'Check the goal status in HQ.'
+    }[phase];
+    const lead=picks[0]?.priority===5 && goalAdvice?null:picks[0];
+    const headline=lead?name+' · '+items[0][0]+' · '+items[0][1]:name+' · '+phase;
+    const brief=lead?.advice || goalAdvice || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
+    const cycles=goal?.cycles;
+    items.push(['Autopilot',phase,cycles==null?'No cycle count available.':cycles+' of 3 cycles used.']);
+    const recent=scoped.filter(t=>Date.parse(t.finished)>now-7*86400000 && Date.parse(t.finished)<=now &&
+      ['done','failed','interrupted'].includes(t.status) && t.workflow?.checks?.some(k=>k!=='patch'));
+    if(recent.length){
+      const passed=recent.filter(verified);
+      items.push(['Last 7 days',passed.length+'/'+recent.length+' verified',
+        passed.filter(t=>t.merged).length+' verified and merged. Counts exclude patch-only checks.']);
+    }
+    return {key,name,priority:lead?.priority??(goalAdvice?3:6),status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
+  });
+  const budget=used+'/'+limit+' paid autopilot attempts in 24h';
+  const ranked=projects.slice().sort((a,b)=>a.priority-b.priority);
+  const attention=ranked.filter(p=>p.priority<5);
+  const summary={key:'all',name:'Overview',view:['Owner HQ',attention.length?
+    attention.length+' project'+(attention.length===1?'':'s')+' to review':'No recent decisions',
+    attention.length?attention[0].view[1]+'. '+attention[0].view[2]:'No recent open plans need your review. Check individual goal states.',
+    ...ranked.map(p=>[p.name,p.status,p.view[1]+'. '+p.view[2]]),
+    ['Paid attempts',used+'/'+limit,budget]]};
+  return {now,budget,projects:[summary,...projects]};
+}
+
+function render(data,selected='all'){
+  const page=data.projects.find(p=>p.key===selected);
+  if(!page)throw Error('Unknown project');
+  const [phase,title,description,...items]=page.view;
+  const embed={title,description:phase+' · '+description,color:0x53d8bd,
+    fields:items.map(([name,label,value])=>({name:name+' · '+label,value})),
+    timestamp:new Date(data.now).toISOString(),footer:{text:'HQ snapshot · '+data.budget}};
+  return {allowedMentions:mentions,embeds:[embed],components:[
+    {type:1,components:[{type:3,custom_id:prefix+'select',placeholder:'View a project',
+      options:data.projects.map(p=>({label:p.name,value:p.key,default:p===page}))}]},
+    {type:1,components:[
+      {type:2,style:1,label:'Refresh',custom_id:prefix+'refresh:'+page.key},
+      {type:2,style:2,label:'Hear briefing',custom_id:prefix+'audio:'+page.key},
+      {type:2,style:2,label:'Save copy',custom_id:prefix+'save:'+page.key}
+    ]}
+  ]};
+}
+function offline(data,key){
+  const page=data.projects.find(p=>p.key===key);
+  if(!page)throw Error('Unknown project');
+  const pages=[page,...data.projects.filter(p=>p!==page)];
+  const safe=x=>JSON.stringify(x).replaceAll('<','\\u003c');
+  const values='const snapshot='+safe(data.now)+';\nconst names='+safe(pages.map(p=>p.name))+
+    ';\nconst examples='+safe(pages.map(p=>p.view))+';';
+  const file=path.join(__dirname,'jarvis-mobile.html');
+  const html=fs.readFileSync(fs.existsSync(file)?file:path.join(__dirname,'../docs/jarvis-mobile.html'),'utf8');
+  const block=/\/\* BEGIN DATA \*\/[\s\S]*?\/\* END DATA \*\//;
+  if(!block.test(html))throw Error('Dashboard template unavailable');
+  const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const fallback='<body><noscript><style>main{display:none}</style><section><h1>Offline HQ snapshot</h1>'+
+    new Date(data.now).toISOString()+' · Refresh in Discord.'+
+    pages.map(p=>'<h2>'+escape(p.view[1])+'</h2><p>'+escape(p.view[2])+'</p>').join('')+'</section></noscript>';
+  return Buffer.from(html.replace(block,()=>values).replace('<main>',()=>fallback+'<main>')
+    .replace('Pocket preview','HQ snapshot').replace('Preview · sample data','HQ snapshot')
+    .replace('This preview uses invented examples. No server connection or commands.','Offline HQ snapshot.'));
+}
+function briefing(data,key){
+  const page=data.projects.find(p=>p.key===key);
+  const [phase,title,brief]=page.view;
+  return [title,brief,key!=='all' && !title.endsWith(phase) && 'Autopilot. '+phase,
+    key==='all' && data.budget.replace('/',' of ')].filter(Boolean).join('. ').replace(/ · /g,'. ').replace(/\.{2,}/g,'.');
+}
+function create(tasks,channel,owners,speak=require('./briefing-audio').synthesize){
+  let speaking=false;
+  const authorized=(id,target)=>channel && target===channel && owners.includes(id);
+  const launcher=target=>channel && target===channel?{components:[{type:1,components:[
+    {type:2,style:1,label:'Open dashboard',custom_id:prefix+'open'}
+  ]}]}:{};
+  return {
+    launcher,
+    async open(msg){
+      if(!authorized(msg.author.id,msg.channelId) || msg.author.bot || msg.attachments.size)return;
+      return msg.channel.send({content:'**Jarvis HQ** · Open your private project dashboard.',
+        allowedMentions:mentions,...launcher(msg.channelId)});
+    },
+    async interact(i){
+      if(!i.customId?.startsWith(prefix))return false;
+      const deny=content=>i.reply({flags:64,content,allowedMentions:mentions});
+      if(!authorized(i.user.id,i.channelId) || i.user.bot || !i.message?.author?.id ||
+        i.message.author.id!==i.client.user.id){
+        await deny('Only an owner in Jarvis HQ can use this dashboard.');
+        return true;
+      }
+      const action=i.customId.slice(prefix.length);
+      if(action==='open' && i.isButton?.()){
+        await i.reply({...render(snapshot(tasks,channel,i.user.id)),flags:64});
+        return true;
+      }
+      if(!i.message.flags?.has?.(64)){
+        await deny('Open a new private dashboard in HQ.');
+        return true;
+      }
+      const [verb,key,...extra]=action.split(':');
+      const select=action==='select' && i.isStringSelectMenu?.() && i.values?.length===1;
+      const selected=select?i.values[0]:key;
+      if((!select && (!i.isButton?.() || !['save','refresh','audio'].includes(verb) || extra.length)) ||
+        typeof selected!=='string' || (selected!=='all' && !Object.hasOwn(names,selected))){
+        await deny('Open a new dashboard in HQ.');
+        return true;
+      }
+      const data=snapshot(tasks,channel,i.user.id);
+      if(verb==='audio'){
+        if(speaking){await deny('A briefing is being prepared. Try again shortly.');return true;}
+        speaking=true;
+        try{
+          await i.deferReply({flags:64});
+          const content=briefing(data,selected);
+          let attachment;
+          try{attachment=await speak(content);}catch{/* Text remains available when the local voice is unavailable. */}
+          if(authorized(i.user.id,i.channelId))await i.editReply({allowedMentions:mentions,
+            content:attachment?content:'Local voice unavailable. '+content,
+            files:attachment?[{attachment,name:'jarvis-briefing.mp3'}]:[]});
+        }finally{speaking=false;}
+      }else if(verb==='save'){
+        await i.reply({flags:64,content:'All HQ projects · offline copy. Keep this file private. Open it in a browser for local read-aloud.',
+          allowedMentions:mentions,files:[{attachment:offline(data,selected),name:'jarvis-hq.html'}]});
+      }else await i.update(render(data,selected));
+      return true;
+    }
+  };
+}
+module.exports={snapshot,render,offline,briefing,create};

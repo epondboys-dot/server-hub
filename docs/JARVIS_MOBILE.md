@@ -1,5 +1,13 @@
 # Jarvis on a phone
 
+## Using HQ from Discord
+
+Tap **Open dashboard** on the HQ startup message or ask “Show my dashboard”. Choose a project and tap **Refresh** to read the latest saved state. The dashboard counts projects needing attention, including paused goals with no open branch. A merge alone does not establish deployment. Only HQ owners can open the view. It contains HQ plan status and personal goal states, with no prompts, raw logs or records from other channels.
+
+**Hear briefing** returns a short text summary and, when local speech tools work, an MP3. **Save copy** returns an HTML snapshot of every HQ project. Both travel through Discord as private replies. Treat downloaded files as private. The copy has no live connection. In a browser it flags snapshots older than 15 minutes. Without scripts it shows a dated summary. For up-to-date results use Discord.
+
+## Testing with sample data
+
 Open [the single-file preview](jarvis-mobile.html) in a browser. It uses sample projects, a browser-reported local English voice when available and an optional 15-second microphone test. The waveform responds to microphone input. Speech animation is illustrative. No commands, uploads, transcripts, network requests or persistent audio storage. Some browsers restrict microphone or voice access for local files.
 
 ## What to borrow
@@ -14,7 +22,7 @@ The [December 4 video](https://www.youtube.com/watch?v=UJz7Ud94hL0) was reviewed
 
 ## Suggested rollout
 
-1. Keep Discord as the primary command and notification surface. Build a read-only owner projection of HQ job status, pending decisions, reviewed revision, suite and age. Use the same evidence rules. Keep founder, staff, client and athlete content out. Reject unrecognized sessions, avoid raw task logs and disable caching.
+1. Verify the Discord dashboard against a known HQ task on the phone. Check its revision, check results and age, then compare the spoken summary and the offline copy. Keep Discord as the primary command and notification surface.
 2. Test on the Mac over loopback. On the iPhone, localhost refers to the phone. Remote access requires a separate owner decision. One candidate is [private Tailscale Serve](https://tailscale.com/kb/1312/serve) with owner-only access controls, separate app authentication and an HTTPS origin. Keep Ollama, agent tools, secrets and the local model APIs inaccessible. No public Funnel or port forwarding. No networking changes are included here.
 3. Test iPhone Safari [microphone permissions](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) and [local speech voices](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService). Use push-to-talk, explicit stop and a transcript preview. Reuse MLX Whisper only after authenticated transport, size and duration limits, cancellation and retention tests. Existing Discord voice handling excludes Bridges and X3 content. Resolve project-specific voice policy before accepting either.
 4. Start with spoken read-only requests. Route through shared authorization and task services. Keep approval in the originating authorized channel. Require duplicate-request protection, revocation, stale-view warnings and wrong-project tests before enabling writes. Never give browser code agent credentials or a direct Ollama endpoint.

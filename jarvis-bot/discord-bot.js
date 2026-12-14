@@ -223,12 +223,15 @@ function chunks(text, size = 1900) {
   return out.filter(s => s.trim());
 }
 
-async function send(target, text, files = []) {
-  for (const c of chunks(text)) await target.send({ content: c, allowedMentions: { parse: [] } });
+async function send(target, text, files = [], controls = {}) {
+  const parts=chunks(text);
+  for (const [index,c] of parts.entries()) await target.send({ content: c, allowedMentions: { parse: [] },
+    ...(index===parts.length-1?controls:{}) });
   for (const {name,data} of files) await target.send({files:[new AttachmentBuilder(data,{name})],allowedMentions:{parse:[]}});
 }
 
 const HELP = [
+  '- Owner HQ · “Show my dashboard” opens project status, checks and next steps. Tap Refresh, Hear briefing or Save copy.',
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
@@ -298,13 +301,22 @@ client.once(Events.ClientReady, async c => {
   setTimeout(() => announceResult().catch(() => {}), 5000);
   console.log(`${new Date().toISOString()} Jarvis online as ${c.user.tag}; obeys ${owners.length} owner account(s)`);
   const resumable = tasks.interruptedAtStart.length ? `\nInterrupted by the restart: ${tasks.interruptedAtStart.map(id => `**${id}**`).join(', ')}. Send \`approve <id>\` to run it again from a clean copy, or \`discard <id>\`.` : '';
-  try { await send(await homeChannel(), 'Jarvis is online. Type `help` for commands.' + resumable); } catch (e) {
+  try {
+    const home=await homeChannel();
+    await send(home, 'Jarvis is online. Type `help` for commands.' + resumable, [], pocket.launcher(home.id));
+  } catch (e) {
     console.error('Could not post the online message:', e.message);
   }
 });
 
+const pocket=require('./pocket').create(tasks,channelId,owners);
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
+  try{if(await pocket.interact(i))return;}
+  catch{
+    if(!i.replied && !i.deferred)await i.reply({content:'Dashboard unavailable. Open a new one in HQ.',flags:64}).catch(()=>{});
+    return;
+  }
   if (!i.isStringSelectMenu || !i.isStringSelectMenu() || i.customId !== require('./x3-pt').SELECT_ID) return;
   try { await require('./x3-pt').onSelect(i); }
   catch (e) { console.error('pt booking:', e.message); try { await i.reply({ content: 'Booking didn\'t go through. Try again in a moment.', flags: 64 }); } catch {} }
@@ -431,6 +443,10 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    if(/^(?:please )?(?:(?:open|show|send)(?: me)? )?(?:(?:my|the|jarvis|project|mobile) )?dashboard[.!?]*$/i.test(text)){
+      try{return await pocket.open(msg);}
+      catch{return send(msg.channel,'Dashboard unavailable. Check project status in HQ.');}
+    }
     if(/^(?:brain (?:health|status|audit)|how(?:'s| is) (?:your|jarvis['’]s) brain(?: doing)?|are (?:all )?your (?:jobs|processes) running)[?!.]*$/i.test(text))
       return withTyping(msg.channel,async()=>send(msg.channel,await require('./brain-status').report({
         cfg,jobs,tasks,lastHealth,version:installedVersion(),recovery:knowledge.recoveryStatus()
