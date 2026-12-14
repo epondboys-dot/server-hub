@@ -18,6 +18,7 @@ test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 let route = null; // what the fake router answers next
 let requests = [];
 global.fetch = async (url, options) => {
+  if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
   requests.push(JSON.parse(options.body));
   return { ok: true, json: async () => ({ message: { content: JSON.stringify(route || { intent: 'chat' }) } }) };
 };

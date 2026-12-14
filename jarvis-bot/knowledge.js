@@ -418,21 +418,44 @@ function playbook() { try { return fs.readFileSync(path.join(KB_DIR, 'skills', `
 // ---------- asking ----------
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
 async function search(question, k = 8, project = null, stop) {
-  const d = db();
-  const columns = 'SELECT project, source, heading, text, embedding FROM chunks';
-  let model,rows;
-  try {
-    d.exec('BEGIN');
-    model=d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value || legacyModel;
-    rows=project ? d.prepare(columns + ' WHERE project = ?').all(project) : d.prepare(columns).all();
-    d.exec('COMMIT');
-  } finally {d.close();}
-  if (!rows.length) return [];
-  await checkWeights(model,stop);
-  const [q] = await embed([question],stop,model);
-  if(rows.some(r=>r.embedding.byteLength!==q.length*4))throw Error('Search vector dimensions differ from the published index.');
-  return rows.map(r => ({ ...r, score: cosine(q, new Float32Array(r.embedding.buffer, r.embedding.byteOffset, r.embedding.byteLength / 4)) }))
-    .sort((a, b) => b.score - a.score).slice(0, k).map(({ embedding, ...r }) => r);
+  if (!Number.isSafeInteger(k) || k < 1) return [];
+  const scope = project ? ' WHERE project = ?' : '';
+  const args = project ? [project] : [];
+  const published = d => d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value || legacyModel;
+  // Don't hold a SQLite snapshot while waiting for Ollama. If a migration
+  // publishes during embedding, retry once against the newly published model.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    stop?.throwIfAborted();
+    const initial = db();
+    let model;
+    try {
+      if (!initial.prepare('SELECT 1 FROM chunks' + scope + ' LIMIT 1').get(...args)) return [];
+      model = published(initial);
+    } finally { initial.close(); }
+    await checkWeights(model, stop);
+    const [q] = await embed([question], stop, model);
+    stop?.throwIfAborted();
+    const d = db();
+    try {
+      d.exec('BEGIN');
+      if (published(d) !== model) continue;
+      const best = [];
+      const rows = d.prepare('SELECT rowid AS id, embedding FROM chunks' + scope + ' ORDER BY rowid');
+      for (const {id, embedding} of rows.iterate(...args)) {
+        if (embedding?.byteLength !== q.length * 4) throw Error('Search vector dimensions differ from the published index.');
+        const score = cosine(q, new Float32Array(embedding.buffer, embedding.byteOffset, q.length));
+        if (!Number.isFinite(score)) throw Error('Invalid published search vector.');
+        if (best.length === k && score <= best.at(-1).score) continue;
+        let i = best.length;
+        while (i && best[i-1].score < score) i--;
+        best.splice(i, 0, {id, score});
+        if (best.length > k) best.pop();
+      }
+      const passage = d.prepare('SELECT project, source, heading, text FROM chunks WHERE rowid = ?');
+      return best.map(({id, score}) => ({...passage.get(id), score}));
+    } finally { d.close(); }
+  }
+  throw Error('Search model changed during both attempts. Try again.');
 }
 // Context block for chat: the best passages above a similarity floor, or '' when nothing relevant is known.
 async function contextFor(question, k = 5, floor = 0.55, project = null, stop) {

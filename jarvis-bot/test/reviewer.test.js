@@ -18,6 +18,7 @@ function setup(t) {
 
 function mockModel(t, predict) {
   return t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.equal(url, 'http://127.0.0.1:11434/api/chat');
     const { messages, model } = JSON.parse(options.body);
     assert.equal(model, 'qwen3:30b');
@@ -74,7 +75,8 @@ test('a missing model on retry reports the final error and the case that stopped
   const { run, replies } = setup(t);
   let calls = 0;
   t.mock.method(global, 'setTimeout', fn => { fn(); return 0; });
-  t.mock.method(global, 'fetch', async () => {
+  t.mock.method(global, 'fetch', async url => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     const first = ++calls === 1;
     return { ok: false, status: first ? 500 : 404, text: async () => JSON.stringify({ error: first ? 'token repeat limit reached' : 'model not found' }) };
   });
@@ -134,7 +136,7 @@ test('real task review pins the local branch, omits unrelated files and leaves t
   assert.equal(git('status', '--porcelain'), before);
   await run('T8');
   assert.match(replies.at(-1), /Choose a hub coding task/);
-  assert.equal(mock.mock.callCount(), 1);
+  assert.deepEqual(mock.mock.calls.map(c=>new URL(c.arguments[0]).pathname),['/api/show','/api/chat']);
   assert.equal(records().length, 1);
 });
 
@@ -143,6 +145,7 @@ test('an Ollama server error is retried once and its message is shown', async t 
   let calls = 0;
   t.mock.method(global, 'setTimeout', (fn) => { fn(); return 0; });
   t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     calls++;
     assert.equal(JSON.parse(options.body).model, 'qwen3:30b');
     return { ok: false, status: 500, text: async () => JSON.stringify({ error: 'model requires more system memory (20 GiB) than is available (12 GiB)' }) };
@@ -158,6 +161,7 @@ test('a model that loops on one example counts it as unsure and keeps going', as
   let calls = 0;
   t.mock.method(global, 'setTimeout', (fn) => { fn(); return 0; });
   t.mock.method(global, 'fetch', async (url, options) => {
+    if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     calls++;
     const body = JSON.parse(options.body);
     assert.equal(typeof body.format, 'object');

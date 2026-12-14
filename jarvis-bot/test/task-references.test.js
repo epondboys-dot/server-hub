@@ -67,6 +67,7 @@ test('"plan T68-T72" with no project named goes to the project those tasks were 
   t.after(() => { global.fetch = original; });
   const asked = [];
   global.fetch = async (url, init) => {
+    if(url.endsWith('/api/show')) return {ok:true,json:async()=>({details:{family:'qwen'}})};
     asked.push(JSON.parse(init.body).messages.at(-1).content);
     return { ok: true, json: async () => ({ message: { content: JSON.stringify({ intent: 'chat', request: 'x' }) } }) };
   };

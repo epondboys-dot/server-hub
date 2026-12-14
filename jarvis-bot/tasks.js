@@ -146,9 +146,17 @@ function flushIdle() { while (!busy() && !queue.length && idleWaiters.length) { 
 // Run fn as soon as no agent job is running or waiting (right away if idle). Used for self-updates.
 function whenIdle(fn) { if (!busy() && !queue.length) fn(); else idleWaiters.push(fn); }
 function busyLabel() { return busy() ? `${busy()}${queue.length ? ` (+${queue.length} waiting)` : ''}` : null; }
-async function exclusive(label, reply, fn) {
+function dropWaiting(index=0,count=queue.length){
+  const removed=queue.splice(index,count);
+  for(const item of removed){
+    try{item.onDrop?.();}catch{console.error('Queue cleanup failed.');}
+  }
+  setImmediate(flushIdle);
+  return removed.map(item=>item.label);
+}
+async function exclusive(label, reply, fn, onDrop) {
   if (busy()) {
-    queue.push({ label, reply, fn });
+    queue.push({ label, reply, fn, onDrop });
     return reply(`Queued (#${queue.length}) behind ${busy()}. I'll start it by myself when that finishes (\`clear queue\` drops waiting jobs).`);
   }
   active = label;
@@ -156,7 +164,7 @@ async function exclusive(label, reply, fn) {
     active = null;
     const next = queue.shift();
     if (!next) setImmediate(flushIdle);
-    if (next) exclusive(next.label, next.reply, next.fn).catch(e => next.reply(`Queued job failed: ${plainError(e)}`));
+    if (next) exclusive(next.label, next.reply, next.fn,next.onDrop).catch(e => next.reply(`Queued job failed: ${plainError(e)}`));
   }
 }
 let backgroundHoldUntil=0;
@@ -934,10 +942,9 @@ async function routeProject(text, cfg) {
   const named = words.map(w => PROJECTS[w]).find(Boolean);
   if (named) return Object.keys(PROJECTS).find(k => PROJECTS[k] === named);
   try {
-    const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
+    const res = await require('./local-chat').post(cfg,{ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: 'json', options: { temperature: 0 },
         messages: [{ role: 'system', content: 'Pick which project a request is about. Projects: trading (AI trading desk, paper trading, market map, Alpaca), retro (Rewind Arcade browser game store), crease (The Crease lacrosse highlight video engine), x3 (X3 gym Discord admin bot), sixes (Sixes lacrosse video game in Unreal Engine). Answer JSON {"project": "<one of trading|retro|crease|x3|sixes|none>"}.' },
-          { role: 'user', content: text }] }) });
+          { role: 'user', content: text }] });
     const p = JSON.parse((await res.json()).message.content).project;
     return PROJECTS[p] ? p : null;
   } catch { return null; }
@@ -987,6 +994,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!pend || pend.action !== 'killswitch' || Date.now() - pend.at > 2 * 60000) return reply('Nothing to confirm. Type `kill switch` first.');
     pendingConfirm.delete(author);
     autopilot.command('pause autopilot',{owner:true,user:author,channel:ctx.channel || 'shutdown'});
+    holdBackground();
+    dropWaiting();
     knowledge?.stopReindex();
     const done = [];
     require('./model-bakeoff').stop();
@@ -1027,7 +1036,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       pend.sentAt = Date.now();
       try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, 'reboot T0 lax-sixes -'), 60000, 'pa-reboot', 'the PA PC worker', '')); }
       catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
-    });
+    },()=>{pend.cancelled=true;pend.queued=false;});
   }
   const paOp = /^(?:(build|test|push|checkpoint|commit)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push|commit))$/i.exec(text.trim());
   if (paOp) {
@@ -1041,7 +1050,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const run = async (op, timeoutMs, startMsg) => {
       const go = async () => {
         if (startMsg) await reply(startMsg);
-        try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '')); }
+        try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 ${repo} -`), timeoutMs, `${word}-${op}`, `the ${m.name} worker`, '',op!=='status')); }
         catch (e) { return reply(e.buildReport || `${label} ${op} on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
       };
       return op === 'status' ? go() : exclusive(`${op} ${word}`, reply, go);
@@ -1052,7 +1061,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     // Owner, Dec 2: commit from Discord. Show exactly what would be committed, then wait for `confirm commit`.
     if (ask === 'commit') {
       let list;
-      try { list = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `changes T0 ${repo} -`), 60000, `${word}-changes`, `the ${m.name} worker`, ''); }
+      try { list = await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `changes T0 ${repo} -`), 60000, `${word}-changes`, `the ${m.name} worker`, '',false); }
       catch (e) { return reply(`${label} changes on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
       if (/^Nothing to commit/i.test(String(list).trim())) return reply(list);
       const lastPa = Object.values(state.tasks).filter(t => t.repo === repo && t.doneBy && !t.dismissed).sort((a, b) => b.n - a.n)[0];
@@ -1390,7 +1399,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if(ctx.pilot && !machine && LIMIT_RE.test(e.message))ctx.defer?.('agent limit');
       return reply(`**${id}** ${kind === 'look' ? 'lookup' : 'planning'} failed: ${plainError(e, machine ? `the ${machine.name}` : '')}.`);
     }
-    });
+    },()=>{if(inLine)origin.waiting--;});
   }
 
   if (v === 'retry') v = 'approve';
@@ -1444,12 +1453,6 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.status === 'cancelled' && t.approved) { t.status = 'failed'; delete t.cancelRequested; save(); } // a stopped build can be run again
     if (changedNothing) { t.status = 'failed'; t.empty = false; t.retriedEmpty = (t.retriedEmpty || 0) + 1; save(); }
     if (!['planned', 'interrupted', 'failed'].includes(t.status)) return reply(`${t.id} is ${t.status}; only a planned, interrupted or failed task, or a finished one that changed nothing, can be run again.`);
-    if (t.status === 'interrupted' || t.status === 'failed') { // start the approved work over from a clean copy
-      const src0 = path.join(PROJECTS_DIR, t.repo);
-      try { git(src0, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
-      try { git(src0, ['worktree', 'prune']); } catch {}
-      try { git(src0, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
-    }
     if (t.queued) return reply(`${t.id} is already queued.`);
     const approvedStatus = t.status;
     const dp = !t.ownChoice ? prefFor(t.repo, 'do') : null;
@@ -1465,6 +1468,12 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     return exclusive(`${t.id}`, reply, async () => {
     t.queued = false;
     if (t.status !== approvedStatus) { save(); return; }
+    if (t.status === 'interrupted' || t.status === 'failed') {
+      // Keep partial work intact until the retry actually owns the queue.
+      const src0 = path.join(PROJECTS_DIR, t.repo);
+      try { git(src0, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
+      try { git(src0, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
+    }
     delete t.builderReason;
     if(preferred){
       if(t.agent!==preferred.agent)delete t.modelAsk;
@@ -1680,20 +1689,19 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.status = 'failed'; t.error = e.message; t.finished = new Date().toISOString(); save();
       return reply(`**${t.id}** stopped: ${plainError(e)}.\nThe copy is kept at ~/work/${t.id}; \`discard ${t.id}\` removes it.`);
     }
-    });
+    },()=>{t.queued=false;save();});
   }
 
   // Owner, Dec 3: `clear queue` drops jobs waiting behind the running one ("stop t53" had been queued as a request).
   if (/^clear\s+(the\s+)?queue$/i.test(text.trim())) {
     if (!queue.length) return reply('Nothing is waiting.');
-    const gone = queue.splice(0).map(q => q.label);
-    setImmediate(flushIdle);
+    const gone = dropWaiting();
     return reply(`Dropped ${gone.length} waiting job${gone.length === 1 ? '' : 's'}: ${gone.join('; ')}.${busy() ? ` ${busy()} keeps running (\`cancel\` it to stop it).` : ''}`);
   }
   if (v === 'cancel') {
     const id = String(rest[0] || '').toUpperCase();
     const qi = queue.findIndex(q => q.label === id);
-    if (qi >= 0) { queue.splice(qi, 1); return reply(`Removed ${id} from the queue; it hasn't started.`); }
+    if (qi >= 0) { dropWaiting(qi,1); return reply(`Removed ${id} from the queue; it hasn't started.`); }
     if (!running || running.id !== id) {
       const t = state.tasks[id];
       if (t && ['planned', 'answered', 'done', 'failed', 'interrupted', 'cancelled'].includes(t.status)) return reply(`${id} isn't running; it's already ${t.status}. \`discard ${id}\` throws it away${t.status === 'planned' ? ` (nothing was changed; it was only a plan)` : ''}.`);
@@ -1961,7 +1969,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       return reply(`${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`);
     }
     if (machine) {
-      try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, ''); }
+      try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, '',false); }
       catch (e) { return reply(`Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`); }
       t.status = 'discarded'; save();
       return reply(`${t.id} discarded on the ${machine.name}.`);
@@ -2076,9 +2084,8 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     `Recent agent tasks (newest first):\n${recentTasksText(8,channel) || '(none)'}`,
     lastPlan ? `Plan Jarvis proposed most recently (${lastPlan.id}, ${NAME_OF[lastPlan.repo]}): ${short(lastPlan.plan, 500)}` : '',
     recent ? `Recent conversation:\n${recent}` : '', `New message: ${text}`].filter(Boolean).join('\n\n');
-  const res = await fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: require('./router-prompt').schema(actions), options: { temperature: 0, num_ctx: 8192 },
-      messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] }) });
+  const res = await require('./local-chat').post(cfg,{ model: cfg.OLLAMA_FAST_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think: false, format: require('./router-prompt').schema(actions), options: { temperature: 0, num_ctx: 8192 },
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] });
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
   const j = JSON.parse((await res.json()).message.content);
   const tid = v => { const m = /^T\d+$/i.exec(String(v || '').trim()); return m && state.tasks[m[0].toUpperCase()]?.channel === channel ? m[0].toUpperCase() : null; };
@@ -2494,13 +2501,15 @@ function attention(channel, page) {
 
 // Nightly backup of the Sixes working folder (non-destructive; skipped quietly if the PA PC is off).
 async function nightlySixesCheckpoint(cfg) {
-  if (busy()) return null;
+  if (!pilotIdle()) return null;
+  return exclusive('nightly PC backup',async()=>{},async()=>{
   const out = [];
   for (const repo of ['lax-sixes', 'the-crease']) {
     try { out.push(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machineFor(repo, cfg), `checkpoint T0 ${repo} -`), 10 * 60000, `${repo}-nightly`, 'the PA PC worker', '')); }
     catch (e) { out.push(`Nightly ${repo} backup skipped: ${e.message.slice(0, 200)}`); }
   }
   return out.join('\n');
+  });
 }
 
 // A few phone-sized lines for `status`: is anything actually being worked on, and how far along.
@@ -2577,17 +2586,29 @@ async function judgePlan(cfg, example, candidate) {
       recordUsage({id:'bakeoff',kind:'judge',agent:'claude',model,machine:'jarvis',ms:Date.now()-started,tokens:parsed.tokens,cost:parsed.cost});
       return parsed.text.trim() === 'PASS';
     }
+let practiceGeneration=0;
+const retryPracticeAt=new Map();
 async function practiceWhenIdle(cfg) {
-  if (!pilotIdle()) return;
+  if (cfg.BAKEOFF_BACKGROUND==='off' || !pilotIdle()) return;
+  const generation=practiceGeneration;
   return exclusive("local practice", async()=>{}, async () => {
     const bench = require('./model-bakeoff');
-    if (await bench.practice(cfg,Object.values(state.tasks), (e,a)=>judgePlan(cfg,e,a))) return;
-    const idle=()=>!queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
-    if (idle()) await bench.practiceRoutes(cfg,loadPhrases());
-    if (idle() && state.localQuestions!==false) await bench.idleScreen(cfg);
+    async function step(name,work){
+      if (generation!==practiceGeneration || queue.length || idleWaiters.length ||
+          Date.now()<backgroundHoldUntil || Date.now()<retryPracticeAt.get(name)) return;
+      try { return await work(); }
+      catch {
+        retryPracticeAt.set(name,Date.now()+15*60000);
+        console.error('Background '+name+' unavailable. Retrying in 15 minutes.');
+      }
+    }
+    if (await step('plans',()=>bench.practice(cfg,Object.values(state.tasks),(e,a)=>judgePlan(cfg,e,a)))) return;
+    await step('routes',()=>bench.practiceRoutes(cfg,loadPhrases()));
+    if (state.localQuestions!==false) await step('screening',()=>bench.idleScreen(cfg));
   });
 }
 function stopBakeoff() {
+  practiceGeneration++;
   require('./model-bakeoff').stop();
   if (running?.id === 'bakeoff') running.child.kill('SIGTERM');
 }
