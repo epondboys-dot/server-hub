@@ -36,6 +36,7 @@ mkdir -p "$APP"
 # Every module in the folder (Dec 7: a fixed list left out x3-status.js, bridges-status.js and x3-schedule.js).
 install -m 644 "$SRC"/*.js "$SRC/jarvis-channels.example.json" "$SRC/voice-transcribe.py" "$SRC/package.json" "$APP/"
 install -m 644 "$SRC/../docs/jarvis-mobile.html" "$APP/"
+install -m 644 "$SRC/local-console.html" "$APP/"
 # b44: the only way agents reach Base44, pinned to the Bridges TEST copy (owner, Dec 7).
 install -m 755 "$SRC/b44" "$APP/"
 install -m 755 "$SRC/../jarvis-mlx/setup-images.sh" "$APP/"

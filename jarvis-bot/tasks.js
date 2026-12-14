@@ -28,19 +28,7 @@ const WORK_DIR = path.join(HOME, 'work');
 const STATE_DIR = path.join(HOME, 'hub', 'tasks');
 const STATE_FILE = path.join(STATE_DIR, 'tasks.json');
 
-const PROJECTS = {
-  trading: 'ai-daytrading-bot', 'trading-bot': 'ai-daytrading-bot', 'ai-daytrading-bot': 'ai-daytrading-bot', desk: 'ai-daytrading-bot',
-  retro: 'retro-game-platform', arcade: 'retro-game-platform', 'retro-game-platform': 'retro-game-platform', rewind: 'retro-game-platform',
-  crease: 'the-crease', 'the-crease': 'the-crease',
-  x3: 'x3-discord-admin-ai', 'x3-discord-admin-ai': 'x3-discord-admin-ai', gym: 'x3-discord-admin-ai',
-  sixes: 'lax-sixes', 'lax-sixes': 'lax-sixes', lax: 'lax-sixes', lacrosse: 'lax-sixes', unreal: 'lax-sixes',
-  'bridges-test': 'bridges-test', bridgestest: 'bridges-test', 'bridges-test-copy': 'bridges-test',
-  bridges: 'bridges-app', 'bridges-app': 'bridges-app', btb: 'bridges-app', brilliance: 'bridges-app', bridgemetric: 'bridges-app',
-  hub: 'server-hub', 'server-hub': 'server-hub', updater: 'server-hub', jarvis: 'server-hub',
-  'rewind-arcade': 'retro-game-platform', platform: 'retro-game-platform', 'trading-desk': 'ai-daytrading-bot',
-  daytradingbot: 'ai-daytrading-bot', daytrading: 'ai-daytrading-bot', tradingbot: 'ai-daytrading-bot', 'day-trading': 'ai-daytrading-bot', 'daytrading-bot': 'ai-daytrading-bot',
-  'crease-engine': 'the-crease', 'content-engine': 'the-crease', highlights: 'the-crease', 'lax-sixes-game': 'lax-sixes', 'x3-bot': 'x3-discord-admin-ai',
-};
+const {PROJECTS,NAME_OF,STALE_DAYS,lastTouched,isStale}=require('./project-catalog');
 // Where each project's agents work. Anything not listed runs here on Jarvis (~/projects, ~/work).
 // Sixes stays on the PA PC (owner, Nov 23): Jarvis reaches it over the hub network with a key that can only run
 // the PA PC worker script (plan, do, discard). Builds and the Unreal editor are never run by agents.
@@ -2010,7 +1998,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
 const PROJECT_APPROVAL = /^(?:go ahead with|approve|run|do) (?:the )?([\w-]+) plan[.! ]*$/i;
 const APPROVE_RE = /^(yes|yeah|yep|yup|go|go ahead|go for it|do it|approve|approved|ok go|ok do it|run it|send it|ship it|proceed|sounds good|lets do it|let's do it|lgtm)[.! ]*$/i;
 const STOP_RE = /^(stop|cancel|stop it|cancel it|abort)[.! ]*$/i;
-const NAME_OF = { 'bridges-test': 'bridges-test', 'bridges-app': 'bridges', 'server-hub': 'hub', 'ai-daytrading-bot': 'trading', 'retro-game-platform': 'retro', 'the-crease': 'crease', 'x3-discord-admin-ai': 'x3', 'lax-sixes': 'sixes' };
+
 const pendingAsk = new Map(); // channel -> request waiting for "which project?"
 const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
 
@@ -2486,9 +2474,7 @@ function trimLog(file, days = 60) {
 function focusOf(channel) { return (state.focus || {})[channel || 'dm'] || null; }
 
 const ATTENTION_RE = /^(?:what needs me\??|attention(?:\s+([1-9]\d{0,5}))?)$/i;
-const STALE_DAYS = 14; // tasks untouched this long leave "what needs me" (they stay in `tasks` and `details`)
-const lastTouched = t => Math.max(...[t.created, t.approved, t.finished, t.merged].map(x => Date.parse(x || '') || 0));
-const isStale = t => { const at = lastTouched(t); return at > 0 && Date.now() - at > STALE_DAYS * 864e5; }; // no date recorded: never stale
+
 function attention(channel, page) {
   const rows = [];
   let stale = 0;

@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+The optional Mac console shares project mappings and the HQ dashboard projection. It reads the saved task file separately without loading bot startup recovery. Local transcription accepts short questions for review, with no training, command dispatch or public listener. The phone still uses Discord.
+
 The HQ dashboard now builds its seven-day timeline on demand from existing plan timestamps. It includes only task IDs, project labels, times and fixed milestone descriptions. Watch refreshes skip timeline calculations. The offline copy supports local filtering and read-aloud without a new service.
 
 Mobile follow-up uses a five-minute in-memory watch on one private HQ card per owner. No agent budget is spent. Project priorities distinguish saved plans and pending review retries from running work. Verified completions appear consistently in HQ and the dashboard. Repair summaries require the existing verification rules before reporting a successful retest.
