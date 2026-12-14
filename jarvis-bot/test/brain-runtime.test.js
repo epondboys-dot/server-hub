@@ -51,10 +51,14 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   await merge('Merge116');
   assert.equal(messages.length,1);
   assert.match(messages[0],/PR #116.*confirm merge pr 116/s);
+  messages.length=0;
+  await merge('Merger pr116');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/PR #116.*confirm merge pr 116/s);
   sha='b'.repeat(40);
   await merge('confirm merge116');
   assert.match(messages[1],/changed since your preview/);
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,5);
   assert.ok(requests.every(r=>r.startsWith('GET https://api.github.com/repos/epondboys-dot/server-hub/pulls/116')));
   api.mock.restore();
   messages.length=0;

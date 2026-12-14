@@ -34,6 +34,14 @@ function fixture() {
   return {prs,writes,send,updates:()=>updates,expire:()=>time+=600000};
 }
 
+test('phone autocorrect can preview a named PR but cannot infer digits or consent',()=>{
+  assert.deepEqual(parse('Merger pr116'),parse('merge pr 116'));
+  assert.deepEqual(parse('Please merger PR #116.'),parse('merge pr 116'));
+  assert.equal(parse('Merge pr16').first,16);
+  for(const text of ['confirm merger pr116','merger pr116 and update','merger pr116-117',
+    'merger T116','merger pr116 bridges','merger 116'])assert.equal(parse(text),null);
+});
+
 test('compact merge requests keep preview, range and update semantics',()=>{
   for(const text of ['Merge116','merge#116','mergePR116','Please mergePR#116.'])
     assert.deepEqual(parse(text),parse('merge pr 116'));
