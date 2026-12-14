@@ -577,7 +577,25 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         !(saved && j.retryAt) && t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }
   }
-  return {command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserve,budget,available,active:()=>active};
+  // Dashboard output is deliberately closed vocabulary. No goals, task
+  // prompts, reasons from logs, user IDs or private channel names.
+  function dashboard(channel,user){
+    const goals={};
+    for(const j of jobs()){
+      if(!names.includes(j.name) || projects[j.name]!==j.repo || j.user!==user || j.channel!==channel)continue;
+      const s=status(j);
+      const phase=j.paused==='agent reports goal complete'?'Completion reported':
+        j.paused?'Paused':s==='expired'?'Expired':s==='running'?'Running':
+        s==='ready'?(available()?'Ready for idle time':'Waiting for budget'):
+        s.startsWith('review retry')?'Review retry pending':s.includes('retry when idle')?'Retry pending':
+        s.startsWith('waiting for owner')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
+        s.startsWith('waiting for')?'Waiting on other work':s.startsWith('plan saved')?'Plan saved':
+        s==='cycle limit reached'?'Cycle limit reached':'Needs attention';
+      goals[j.name]={phase,cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
+    }
+    return {goals,used:attempts().length,limit};
+  }
+  return {dashboard,command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserve,budget,available,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair,history=[]}) {

@@ -1,0 +1,147 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {create,snapshot,render,offline}=require('../pocket');
+const pilot=require('../autopilot');
+const now=Date.now();
+const projects={x3:'x3-discord-admin-ai',hub:'server-hub',bridges:'bridges-app'};
+function fixture(){
+  const state={tasks:{}};
+  const autopilot=pilot.create({state,projects,now:()=>now,save:()=>{}});
+  function add(id,extra){
+    state.tasks[id]={id,channel:'hq',profile:'owner',repo:projects.x3,kind:'plan',status:'done',
+      finished:new Date(now-30000).toISOString(),workflow:{checks:['x3']},request:'PRIVATE',
+      summary:'</script><script>PRIVATE',checkResults:[{key:'x3',status:'passed',passed:9}],...extra};
+  }
+  add('T1',{merged:new Date(now).toISOString()});
+  add('T2',{checkResults:[{key:'x3',status:'failed',reason:'PRIVATE'}]});
+  add('T3',{profile:'bridges-founders',repo:projects.bridges});
+  add('T4',{channel:'elsewhere'});
+  add('T5',{dismissed:true});
+  add('T6',{kind:'look'});
+  add('T7',{status:'superseded'});
+  add('T8',{cancelRequested:true});
+  add('T9',{repo:projects.hub,review:{result:'clear',head:'different',note:'PRIVATE'},checkedHead:'a'.repeat(40)});
+  const tasks={allTasks:()=>Object.values(state.tasks),autopilot,
+    projectAliases:Object.fromEntries(Object.entries(projects).map(([key,repo])=>[repo,key]))};
+  return {tasks,state,add};
+}
+
+test('HQ projection is read-only, evidence based and contains no task text or restricted rows',()=>{
+  const {tasks,state}=fixture();
+  const owner={user:'owner',channel:'hq',owner:true};
+  tasks.autopilot.command('start autopilot for hub: PRIVATE',owner);
+  tasks.autopilot.command('confirm autopilot',owner);
+  state.autopilot.jobs.hub.paused='PRIVATE';
+  const before=JSON.stringify(state);
+  const data=snapshot(tasks,'hq','owner',now);
+  const report=JSON.stringify(data);
+  assert.equal(data.projects.length,9);
+  assert.doesNotMatch(report,/PRIVATE|\bT[3-8]\b|bridges-app|different|elsewhere/);
+  assert.match(report,/T2 · Check issue/);
+  assert.match(report,/T9 · Review needed/);
+  assert.match(report,/1\/2 verified/);
+  assert.match(report,/Paused/);
+  assert.doesNotMatch(JSON.stringify(snapshot(tasks,'hq','other',now)),/Paused/);
+  for(const p of data.projects){
+    const card=render(data,p.key);
+    assert.equal(card.components[0].components[0].options.filter(o=>o.default)[0].value,p.key);
+    assert.ok(JSON.stringify(card.embeds).length<6000);
+  }
+  const html=offline(data,'hub').toString();
+  assert.match(html,/const names=\["Hub","Overview"/);
+  assert.doesNotMatch(html,/Booking overlap|PRIVATE|sample data|invented examples|<script src/);
+  assert.match(html,/connect-src 'none'/);
+  assert.equal(JSON.stringify(state),before);
+});
+
+test('paused goals with only a past merge still surface in the briefing and script-free copy',()=>{
+  const {tasks,state}=fixture();
+  state.tasks={T1:state.tasks.T1};
+  const owner={user:'owner',channel:'hq',owner:true};
+  tasks.autopilot.command('start autopilot for x3: PRIVATE',owner);
+  tasks.autopilot.command('confirm autopilot',owner);
+  state.autopilot.jobs.x3.paused='PRIVATE';
+  const data=snapshot(tasks,'hq','owner',now);
+  assert.match(data.projects[0].view[2],/X3 · Paused/);
+  assert.equal(data.projects[0].view[3][1],'Paused');
+  const html=offline(data,'all').toString();
+  assert.match(html,/<noscript>.*X3 · Paused.*<\/noscript>/);
+  assert.doesNotMatch(html,/PRIVATE/);
+});
+
+test('dashboard controls recheck owners, channel, bot, private message and action on each click',async()=>{
+  const {tasks,state}=fixture(),owners=['owner'],ui=create(tasks,'hq',owners);
+  assert.deepEqual(ui.launcher('dm'),{});
+  assert.equal(ui.launcher('hq').components[0].components[0].custom_id,'pocket:v1:open');
+  let replies=[],updates=[];
+  const click=(action,overrides={})=>ui.interact({customId:'pocket:v1:'+action,channelId:'hq',user:{id:'owner'},
+    isButton:()=>true,client:{user:{id:'bot'}},message:{author:{id:'bot'},flags:{has:n=>n===64}},
+    reply:async m=>replies.push(m),update:async m=>updates.push(m),...overrides});
+  for(const overrides of [{user:{id:'stranger'}},{user:{id:'owner',bot:true}},{channelId:'other'},
+    {message:{author:{id:'impostor'}}},{message:{author:{id:'bot'}}}])await click('save:x3',overrides);
+  for(const action of ['save:constructor','select','refresh:hub:extra','save:../x','approve:T2'])await click(action);
+  assert.ok(replies.every(m=>m.flags===64 && !m.files && !m.embeds));
+  assert.equal(updates.length,0);
+  await click('open');
+  assert.equal(replies.at(-1).flags,64);
+  assert.equal(replies.at(-1).embeds.length,1);
+  await click('select',{isButton:()=>false,isStringSelectMenu:()=>true,values:['x3']});
+  assert.match(updates.at(-1).embeds[0].title,/T2/);
+  state.tasks.T2.dismissed=true;
+  await click('refresh:x3');
+  assert.doesNotMatch(JSON.stringify(updates.at(-1)),/\bT2\b/);
+  await click('save:x3');
+  assert.equal(replies.at(-1).flags,64);
+  assert.ok(Buffer.isBuffer(replies.at(-1).files[0].attachment));
+  owners.length=0;
+  await click('open');
+  assert.equal(replies.at(-1).embeds,undefined);
+  assert.equal(await ui.interact({customId:'pt'}),false);
+});
+
+test('spoken briefings defer privately, reject overlap, and fall back to safe text',async()=>{
+  const {tasks}=fixture(),gate=Promise.withResolvers(),calls=[],replies=[];
+  const ui=create(tasks,'hq',['owner'],async text=>{
+    calls.push(text);
+    if(calls.length>1)throw Error('PRIVATE');
+    return gate.promise;
+  });
+  const hear=()=>ui.interact({customId:'pocket:v1:audio:x3',user:{id:'owner'},channelId:'hq',
+    client:{user:{id:'bot'}},message:{author:{id:'bot'},flags:{has:n=>n===64}},isButton:()=>true,
+    deferReply:async m=>assert.equal(m.flags,64),editReply:async m=>replies.push(m),reply:async m=>replies.push(m)});
+  const first=hear();
+  await hear();
+  assert.equal(calls.length,1);
+  assert.match(replies[0].content,/being prepared/);
+  gate.resolve(Buffer.alloc(512));
+  await first;
+  assert.equal(replies[1].files[0].name,'jarvis-briefing.mp3');
+  await hear();
+  assert.match(replies[2].content,/voice unavailable.*X3.*T2/);
+  assert.doesNotMatch(JSON.stringify({replies,calls}),/PRIVATE/);
+});
+
+test('speech files use a private temporary directory and are cleared on success and failure',async()=>{
+  const {synthesize}=require('../briefing-audio');
+  const fs=require('node:fs'),path=require('node:path');
+  for(const fail of [true,false]){
+    let dir;
+    const run=async(bin,args)=>{
+      if(bin==='/usr/bin/say'){
+        dir=path.dirname(args[1]);
+        assert.equal(fs.readFileSync(args[3],'utf8'),'HQ summary');
+        assert.equal(args.includes('HQ summary'),false);
+        fs.writeFileSync(args[1],'sample');
+        if(fail)throw Error('unavailable');
+      }else{
+        assert.equal(bin,'/opt/homebrew/bin/ffmpeg');
+        assert.equal(args.at(-1),'pipe:1');
+        return {stdout:Buffer.alloc(400)};
+      }
+    };
+    if(fail)await assert.rejects(synthesize('HQ summary',run),/unavailable/);
+    else assert.equal((await synthesize('HQ summary',run)).length,400);
+    assert.equal(fs.existsSync(dir),false);
+  }
+  await assert.rejects(synthesize('[[rate 999]]',assert.fail),/Invalid/);
+});

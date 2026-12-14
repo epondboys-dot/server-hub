@@ -246,7 +246,9 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
-New editable goals require an independent review tied to a changed line and the requested milestone. One delayed read-only review retry can recover from unavailable paid capacity. Newly ordered goals require an owner-confirmed completion when no merge is recorded. Project cards, playbook and searchable passages now publish in one transaction. The [mobile prototype](docs/JARVIS_MOBILE.md) explores voice and visual feedback using sample data only.
+New editable goals require an independent review tied to a changed line and the requested milestone. One delayed read-only review retry can recover from unavailable paid capacity. Newly ordered goals require an owner-confirmed completion when no merge is recorded. Project cards, playbook and searchable passages now publish in one transaction.
+
+The [mobile dashboard](docs/JARVIS_MOBILE.md) reads saved HQ task evidence and personal autopilot goals through private Discord interactions. Owners can refresh, hear a locally generated briefing or save a dated offline copy. No new listener, command authority or model calls are required.
 
 Owner HQ can inspect service states, job attempts and knowledge freshness without running models. Eastern calendar jobs persist the attempted day before dispatch and keep one status per job. Uncertain deliveries require inspection.
 

@@ -363,6 +363,10 @@ If a required runtime, helper or test path is missing before planning, a newly a
 
 ## Brain operations
 
+In owner HQ, tap **Open dashboard** on the startup message or ask “Show my dashboard”. Only the launcher is public to the channel. Each tap checks owner access in the configured HQ channel. The private view covers owner plans recorded there and your HQ goals. It excludes activity from other channels, including founders and restricted X3 work. Each refresh reads saved state without starting agents, testing a deployment or changing approvals.
+
+Pick a project to see up to four recent priorities (14 days), the latest recorded merge, goal state and seven-day check evidence when available. **Hear briefing** uses the Mac's `/usr/bin/say` and `/opt/homebrew/bin/ffmpeg` to return a private MP3 through Discord, with a text fallback. **Save copy** sends an offline HTML file for **all** HQ projects, starting on the selected view. Keep it private. See [phone usage](../docs/JARVIS_MOBILE.md).
+
 See the [phone preview and design notes](../docs/JARVIS_MOBILE.md) for sample visuals and local voice controls. The preview is independent of the running bot.
 
 On new editable goals the independent reviewer must explain how an added line advances the approved milestone. Jarvis verifies that the line exists in the patch. Pure deletions, unclear explanations and smaller test counts against the last comparable verified merge can require manual inspection. The reviewer still makes a judgment about the behavior.
