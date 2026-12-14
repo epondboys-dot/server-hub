@@ -6,7 +6,9 @@ const TTL=10*60000;
 
 function parse(input) {
   const text=input.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
-    .replace(/^(?:please |can you |could you )+/,'');
+    .replace(/^(?:please |can you |could you )+/,'')
+    // Phone shorthand belongs to the same preview path as "merge 116".
+    .replace(/^(confirm )?merge(?=(?:pr\s*)?#?\d)/,'$1merge ');
   if(/^(?:cancel|stop) (?:the )?(?:merge |update )?batch$/.test(text)) return {cancel:true};
   const match=/^(confirm )?(merge and (?:update|install)|merge|update|install|execute|apply) (.+)$/.exec(text);
   if(!match) return null;
