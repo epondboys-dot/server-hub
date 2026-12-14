@@ -189,8 +189,9 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     if(wait) return wait;
     if(active===j) return 'running';
     if(j.inFlight) return 'interrupted, review before restarting';
-    if(j.retryAt>now())return j.reason+' · retry when idle after <t:'+Math.ceil(j.retryAt/1000)+':R>';
     const last=state.tasks[j.task];
+    if(j.retryAt>now() && (!j.task || resumable(j,last)))
+      return j.reason+' · retry when idle after <t:'+Math.ceil(j.retryAt/1000)+':R>';
     if(j.task && !last?.merged) {
       if(!last || last.dismissed) return 'paused for review';
       if(resumable(j,last)) return 'plan saved, waiting for idle time';
@@ -240,7 +241,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   // The preview and scheduler share selection. A saved plan costs no new start.
   function queueFor(scoped) {
     const candidates=scoped.filter(j=>live(j) && !j.inFlight);
-    const saved=candidates.filter(j=>resumable(j,state.tasks[j.task]));
+    const saved=candidates.filter(j=>!(j.retryAt>now()) && resumable(j,state.tasks[j.task]));
     const ready=candidates.filter(j=>status(j)==='ready').sort((x,y)=>
       x.count-y.count || Number(Boolean(x.retryAt))-Number(Boolean(y.retryAt)) ||
       Number(y.name==='x3')-Number(x.name==='x3') || (x.started || 0)-(y.started || 0));
@@ -374,7 +375,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       for(const name of p.list) {
         const repo=projects[name];
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
-          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,engines:name==='retro'?p.engines:[],
+          independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,saveForSetup:true,engines:name==='retro'?p.engines:[],
           layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key};
       }
@@ -408,7 +409,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       local.length && 'Separate branches and local checks for '+local.join(', ')+'. One repair and retest per cycle for a test failure or review finding. Tests run as Jarvis.',
       ...local.map(name=>{const notice=setupNotice(name);return notice && name+' · '+notice;}),
       local.length && 'One local test retry per cycle for a busy resource or port, with no extra download.',
-      local.length && 'Missing local setup gets two idle rechecks after 30 minutes and then two hours. Planning resumes if fixed.',
+      local.length && 'Missing setup gets two idle rechecks after 30 minutes and then two hours, shared across planning and building. An unchanged saved plan can resume if fixed.',
       assist.length && 'With local help on, Ollama can use the goal and filtered tracked filenames to suggest files for '+assist.join(', ')+'.',
       review.length && 'Read-only plans for '+review.join(', ')+'. You approve implementation separately.',
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',
@@ -428,9 +429,9 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const j=saved || queue.ready[0];
     if(!j) return;
     active=j;
+    delete j.retryAt;
+    delete j.reason;
     if(!saved) {
-      delete j.retryAt;
-      delete j.reason;
       j.started=now(); j.count++; j.task=null;
       a.starts.push(j.started);
     }
@@ -439,21 +440,27 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     try {
       save(); // Fail closed across a restart, including before the task ID is allocated.
       const allowed=()=>live(j) && active===j;
+      function waitForSetup(label,plan){
+        const attempts=j.setupRetries || 0;
+        const delay=[30,120][attempts]*60000;
+        if(!j.setupRecovery || !canEdit(j.name,j.goal) || !allowed() || j.retryAt ||
+          !delay || now()+delay>=j.until || !/^[a-zA-Z0-9 ._-]{1,48}$/.test(label))return false;
+        if(plan){
+          if(!j.continuity || !j.saveForSetup || !eligible(j,plan))return false;
+          j.checkpoint=fingerprint(j,plan);
+        }else{
+          if(j.task || saved)return false;
+          j.count--; // No paid planning. Keep the rolling start charged.
+        }
+        j.setupRetries=attempts+1;
+        j.reason=(plan?'plan saved · ':'')+'setup required · '+label+' · recheck '+j.setupRetries+'/2';
+        j.retryAt=now()+delay;
+        save();
+        return true;
+      }
       const ctx={ownerProfile:true,userId:j.user,channel,training:'off',pilot:j,allowed,editable:canEdit(j.name,j.goal),
         register(t){j.task=t.id; t.autopilot=j.key;if(j.layoutCheck)t.layoutCheck=true;},
-        waitForSetup(label){
-          const attempts=j.setupRetries || 0;
-          const delay=[30,120][attempts]*60000;
-          if(!j.setupRecovery || !canEdit(j.name,j.goal) || !allowed() || j.task || saved || j.retryAt ||
-            !delay || now()+delay>=j.until || !/^[a-zA-Z0-9 ._-]{1,48}$/.test(label)) return false;
-          // No task or paid call was started. Keep the rolling start charged.
-          j.count--;
-          j.setupRetries=attempts+1;
-          j.reason='setup required · '+label+' · recheck '+j.setupRetries+'/2';
-          j.retryAt=now()+delay;
-          save();
-          return true;
-        },
+        waitForSetup:label=>waitForSetup(label),
         defer(reason){
           if(!j.recovery || !allowed() || j.retried || j.count>=3 || now()+1800000>=j.until ||
             !['temporary Git outage','agent limit'].includes(reason))return false;
@@ -472,7 +479,16 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       }
       if(t.status==='planned' && j.continuity) j.next=t.suggestions || [];
       if(eligible(j,t)) {
-        if(idle() && agentsReady() && available() && !competingWork(j,t)) await handle('approve '+t.id,ctx);
+        if(idle() && agentsReady() && available() && !competingWork(j,t)){
+          // X3 tests live in the detached planning copy. Only its Python
+          // runtime and checkout are shared with the running service.
+          const gaps=j.saveForSetup?setup(j.name,{beforeBuild:true}):[];
+          const blocker=gaps.find(g=>!g.missing)||gaps[0];
+          if(blocker){
+            if(!blocker.missing || !waitForSetup(blocker.label,t))
+              j.paused='setup required · check '+blocker.label+' · plan retained for review';
+          }else await handle('approve '+t.id,ctx);
+        }
         else if(j.continuity) j.checkpoint=fingerprint(j,t);
       }
     } catch { j.paused='stopped, review required'; }
@@ -489,7 +505,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         t?.prepared?.length && 'Installed '+t.prepared.join(', '),
         t?.review && ['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '),
         status(j)==='waiting for merge' && 'Review with `details '+t.id+'` and publish for review with `push '+t.id+'`.',
-        detail && mask(detail).slice(0,900),t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
+        !(saved && j.retryAt) && detail && mask(detail).slice(0,900),
+        !(saved && j.retryAt) && t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }
   }
   return {command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserve,budget,available,active:()=>active};

@@ -17,7 +17,7 @@ The HQ queue preview shares scheduling logic with the autopilot worker. At equal
 During approved repairs, point to earlier reviewed and merged fixes from the same goal, project and channel using Git revisions. Track passing reruns separately from verified changes. No additional training collection.
 
 New editable goals allow one local retry for a busy port or resource, including explicit SQLite contention. Compare reported counts on retry. Weekly reports separate these from first passes. Unclassified failures need inspection before paid repair.
-For new editable goals, missing setup before paid planning gets two bounded rechecks within the original approval window. These survive restarts and respect owner pauses and daily limits.
+For newly confirmed editable goals, missing setup shares two bounded rechecks across planning and building. A saved plan can resume without replanning. These waits survive restarts and respect owner pauses and daily limits.
 
 Owner HQ roadmaps show recorded merges and proposed next steps. The owner can renew eligible goals together for seven days with a fresh confirmation. The planner receives up to six recent merged milestones for the same goal to limit context growth. Renewal preserves the original project permissions and rolling budgets.
 

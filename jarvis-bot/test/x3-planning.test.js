@@ -35,7 +35,7 @@ test('X3 plans and branches use fetched main without updating service files',asy
   assert.deepEqual(calls[0],{cwd:planning,write:false,revision:first},replies.join('\n'));
   const second=commit('second');
   await ask('plan x3 check schedule again');
-  assert.deepEqual(calls[1],{cwd:planning,write:false,revision:second});
+  assert.deepEqual(calls[1],{cwd:planning,write:false,revision:second},replies.join('\n'));
   await ask('approve T2');
   assert.deepEqual(calls[2],{cwd:path.join(home,'work','T2'),write:true,revision:second},replies.join('\n'));
   fs.writeFileSync(path.join(planning,'pending.txt'),'unfinished');

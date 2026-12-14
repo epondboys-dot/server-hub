@@ -166,11 +166,11 @@ function stopCycle(job) {
   t.cancelRequested=new Date().toISOString();
   if (running?.id===t.id) running.child.kill('SIGTERM');
 }
-function projectSetup(name,dir=path.join(PROJECTS_DIR,PROJECTS[name])){
-  return require('./project-setup').inspect(name,{dir,home:HOME,python:X3_PY});
+function projectSetup(name,dir=path.join(PROJECTS_DIR,PROJECTS[name]),options){
+  return require('./project-setup').inspect(name,{dir,home:HOME,python:X3_PY,beforeBuild:options?.beforeBuild});
 }
 const autopilot=pilot.create({state,projects:PROJECTS,save,stop:stopCycle,isStale:task=>isStale(task),
-  setup:name=>projectSetup(name)});
+  setup:(name,options)=>projectSetup(name,undefined,options)});
 function holdBackground() {
   backgroundHoldUntil=Date.now()+30*60000;
   const job=autopilot.active();

@@ -3,9 +3,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 // Filesystem probes only. No repository code, Git operations or package managers.
-function inspect(name,{dir,home,python,node=process.execPath}){
+function inspect(name,{dir,home,python,node=process.execPath,beforeBuild=false}){
   const required={
-    x3:()=>[[python,'X3 Python','run'],[path.join(dir,'tests'),'X3 tests','directory']],
+    x3:()=>[[python,'X3 Python','run'],...beforeBuild?[]:[[path.join(dir,'tests'),'X3 tests','directory']]],
     hub:()=>[[node,'Node runtime','run'],[path.join(dir,'jarvis-bot'),'Hub test directory','directory']],
     retro:()=>[[path.join(home,'bin','retro-test'),'Retro test helper','run'],
       [path.join(dir,'node_modules/vite/bin/vite.js'),'Vite'],

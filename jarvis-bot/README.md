@@ -26,7 +26,9 @@ The morning briefing flags a check that failed or went unverified on at least tw
 
 “How is X3 doing?” also shows prevention suggestions when two or more tasks under one goal recover from the same check and failure category within 14 days. Local retries and verified, merged repairs count separately. A clean first pass clears that check's pattern. Up to two suggestions reach the next planner for that goal. These are informational and never start work or trigger a morning alert by themselves.
 
-Goal previews, the queue and project health flag missing local setup for X3, Hub and Retro. The morning report limits setup alerts to active editing goals with cycles remaining. These read-only checks inspect the local checkout, test directories, runtimes and helper files. They do not fetch Git updates or prove a browser can launch. Jarvis rechecks prerequisites before paying a planner or builder. If setup changes after planning, the build pauses for inspection.
+Goal previews, the queue and project health flag missing local setup for X3, Hub and Retro. The morning report limits setup alerts to active editing goals with cycles remaining. These read-only checks inspect the local checkout, test directories, runtimes and helper files. They do not fetch Git updates or prove a browser can launch.
+
+For newly confirmed editing goals, missing prerequisites before planning or before build approval share two idle rechecks, after 30 minutes and then another two hours. A saved plan resumes without a second planning call or cycle if setup returns, the plan and revision still match and the goal is still authorized. Permission problems, exhausted retries or a failed final worktree check require review. Existing goals keep their original limits.
 
 New goals can carry up to two proposed milestones into the next planning cycle. Ask “How’s X3 doing?” to see them. The planner checks them against current code and the confirmed goal each time. Projects with fewer cycles go first, with X3 winning ties. When both paid agents are cooling down, Jarvis waits before starting a cycle.
 
