@@ -10,7 +10,7 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
   const owner='1'.repeat(18),hq='2'.repeat(18);
   fs.writeFileSync(path.join(home,'.jarvis-bot.env'),
-    'DISCORD_BOT_TOKEN=fixture\nOWNER_DISCORD_ID='+owner+'\nJARVIS_CHANNEL_ID='+hq+'\nAUTO_UPDATE=off');
+    'DISCORD_BOT_TOKEN=fixture\nOWNER_DISCORD_ID='+owner+'\nJARVIS_CHANNEL_ID='+hq+'\nAUTO_UPDATE=off\nJARVIS_PUSH_TOKEN=fixture');
   const client=new EventEmitter(),timers=[],probes=[],messages=[];
   client.login=async token=>assert.equal(token,'fixture');
   client.isReady=()=>false;
@@ -38,6 +38,30 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   await ask(owner,'4'.repeat(18));
   assert.equal(probes.length,0);
   assert.equal(messages.length,0);
+  const requests=[];
+  let sha='a'.repeat(40);
+  const api=t.mock.method(global,'fetch',async(url,{method})=>{
+    requests.push(method+' '+url);
+    return {ok:true,json:async()=>url.includes('/files?')?[]:{
+      state:'open',base:{ref:'main'},title:'Dashboard',head:{repo:{full_name:'epondboys-dot/server-hub'},sha,ref:'demo'}
+    }};
+  });
+  const merge=content=>message({guild:{},channelId:hq,author:{id:owner,username:'tester'},mentions:{has:()=>false},
+    attachments:new Map(),content,channel:{sendTyping:async()=>{},send:async m=>messages.push(m.content)}});
+  await merge('Merge116');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/PR #116.*confirm merge pr 116/s);
+  messages.length=0;
+  await merge('Merger pr116');
+  assert.equal(messages.length,1);
+  assert.match(messages[0],/PR #116.*confirm merge pr 116/s);
+  sha='b'.repeat(40);
+  await merge('confirm merge116');
+  assert.match(messages[1],/changed since your preview/);
+  assert.equal(requests.length,5);
+  assert.ok(requests.every(r=>r.startsWith('GET https://api.github.com/repos/epondboys-dot/server-hub/pulls/116')));
+  api.mock.restore();
+  messages.length=0;
   await ask(owner,hq);
   assert.equal(new Set(probes).size,5);
   assert.match(messages.join(' '),/ollama · running/);

@@ -6,7 +6,12 @@ const TTL=10*60000;
 
 function parse(input) {
   const text=input.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
-    .replace(/^(?:please |can you |could you )+/,'');
+    .replace(/^(?:please |can you |could you )+/,'')
+    // Autocorrect can add a trailing r. Only recover an explicit single PR
+    // preview, never a confirmation, project change, range or install.
+    .replace(/^merger (pr\s*#?\s*\d+)$/,'merge $1')
+    // Phone shorthand belongs to the same preview path as "merge 116".
+    .replace(/^(confirm )?merge(?=(?:pr\s*)?#?\d)/,'$1merge ');
   if(/^(?:cancel|stop) (?:the )?(?:merge |update )?batch$/.test(text)) return {cancel:true};
   const match=/^(confirm )?(merge and (?:update|install)|merge|update|install|execute|apply) (.+)$/.exec(text);
   if(!match) return null;
