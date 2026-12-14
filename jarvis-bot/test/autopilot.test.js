@@ -96,10 +96,10 @@ test('expired interrupted, unmerged and dependent goals cannot be extended',asyn
   f.state.tasks.T1.merged=true;
   assert.match(f.say('renew autopilot x3'),/No eligible/);
 });
-function fixture() {
+function fixture(setup) {
   let time=1000,n=0;
   const state={tasks:{}},actions=[],reports=[],stops=[];
-  const p=pilot.create({projects:tasks._test.PROJECTS,state,save:()=>{},stop:j=>stops.push(j.name),now:()=>time});
+  const p=pilot.create({projects:tasks._test.PROJECTS,state,setup,save:()=>{},stop:j=>stops.push(j.name),now:()=>time});
   const say=(s,o=owner)=>p.command(s,o);
   const enable=target=>{say('start autopilot for '+target);say('confirm autopilot');};
   const tick=(overrides={})=>p.tick({channel:'hq',owners:['1'],idle:()=>true,notify:text=>reports.push(text),
@@ -331,6 +331,63 @@ test('due setup retries yield to an untouched project and saved plans bypass the
   f.advance();
   await f.tick();
   assert.match(f.actions[2],/^plan x3 /);
+});
+
+test('missing build setup preserves a planned task through restart without another planning charge',async()=>{
+  const f=fixture(()=>[{label:'X3 Python',missing:true}]);
+  f.enable('x3');
+  await f.tick();
+  assert.equal(f.actions.length,1);
+  assert.match(f.say('project queue'),/plan saved.*X3 Python.*recheck 1\/2/);
+  const state=structuredClone(f.state),job=state.autopilot.jobs.x3;
+  let time=job.retryAt-1,missing=true;
+  const p=pilot.create({projects:tasks._test.PROJECTS,state,save:()=>{},now:()=>time,
+    setup:()=>missing?[{label:'X3 Python',missing:true}]:[]});
+  const actions=[];
+  const tick=()=>p.tick({owners:['1'],channel:'hq',idle:()=>true,notify:()=>{},
+    handle:async cmd=>{actions.push(cmd);state.tasks.T1.status='done';}});
+  await tick();
+  assert.equal(job.setupRetries,1);
+  time++;
+  await tick();
+  assert.equal(job.retryAt,time+7200000);
+  assert.equal(job.setupRetries,2);
+  missing=false;
+  await tick();
+  assert.deepEqual(actions,[]);
+  time=job.retryAt;
+  await tick();await tick();
+  assert.deepEqual(actions,['approve T1']);
+  assert.equal(job.count,1);
+  assert.equal(state.autopilot.starts.length,1);
+  assert.equal(job.retryAt,undefined);
+});
+
+test('saved setup waits respect changes, permission failures, approval scope and retry caps',async()=>{
+  for(const mode of ['changed','cancelled','paused','expired','permission','exhausted','legacy','budget','other work']){
+    let missing=true;
+    const f=fixture(()=>missing?[{label:'Vite',missing:mode!=='permission'}]:[]);
+    f.enable('retro');
+    const j=f.state.autopilot.jobs.retro;
+    if(mode==='legacy')delete j.saveForSetup;
+    if(mode==='exhausted')j.setupRetries=2;
+    await f.tick();
+    if(mode==='legacy'){
+      assert.deepEqual(f.actions.slice(1),['approve T1']);
+      continue;
+    }
+    if(['permission','exhausted'].includes(mode))assert.match(j.paused,/retained for review/);
+    if(mode==='changed')f.state.tasks.T1.plannedOn='other';
+    if(mode==='cancelled')f.state.tasks.T1.cancelRequested=true;
+    if(mode==='paused')f.say('pause autopilot');
+    if(mode==='expired')f.advance(8*86400000);
+    if(mode==='budget')f.p.configureBudget(0);
+    if(mode==='other work')f.state.tasks.T2={repo:j.repo,status:'planned'};
+    missing=false;
+    f.advance(1800001);
+    await f.tick();
+    assert.equal(f.actions.length,1,mode);
+  }
 });
 
 test('X3 leads equal priorities and suggestions are short and filtered',async()=>{

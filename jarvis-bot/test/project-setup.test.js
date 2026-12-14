@@ -13,6 +13,8 @@ test('setup reports only fixed labels for inaccessible or missing local prerequi
   const opts={dir,home,python:process.execPath};
   assert.deepEqual(inspect('x3',opts),[{label:'project checkout',missing:true}]);
   fs.mkdirSync(dir);
+  assert.deepEqual(inspect('x3',{...opts,beforeBuild:true}),[]);
+  assert.deepEqual(inspect('x3',opts),[{label:'X3 tests',missing:true}]);
   assert.deepEqual(inspect('retro',opts).map(r=>r.label),['Retro test helper','Vite','Playwright']);
   fs.mkdirSync(path.join(dir,'tests'));
   assert.deepEqual(inspect('x3',opts),[]);
