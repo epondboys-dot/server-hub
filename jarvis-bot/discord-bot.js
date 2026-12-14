@@ -241,7 +241,7 @@ const HELP = [
   '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates.',
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
-  '- Owner HQ: “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. “How are my projects doing?” shows checks, overdue reviews and weekly results.',
+  '- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify an unmerged completion with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.',
   '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',

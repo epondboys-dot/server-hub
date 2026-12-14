@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+New editable goals require an independent review tied to a changed line and the requested milestone. One delayed read-only review retry can recover from unavailable paid capacity. Newly ordered goals require an owner-confirmed completion when no merge is recorded. Project cards, playbook and searchable passages now publish in one transaction. The [mobile prototype](docs/JARVIS_MOBILE.md) explores voice and visual feedback using sample data only.
+
 Owner HQ can inspect service states, job attempts and knowledge freshness without running models. Eastern calendar jobs persist the attempted day before dispatch and keep one status per job. Uncertain deliveries require inspection.
 
 Search scores one vector at a time and reads only the selected passages from the same published snapshot. Background practice requires a valid start record for paid judging. A cancelled practice pass stops before the next stage. Conversation reset invalidates outstanding writes in that channel. These changes leave model weights and owner training records unchanged.

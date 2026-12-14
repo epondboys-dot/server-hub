@@ -14,7 +14,7 @@ X3 planning reads a detached copy at `~/work/x3-planning`. An edited planning co
 
 Jarvis allows 12 paid agent launch attempts per rolling 24 hours across standing goals by default. Set `AUTOPILOT_DAILY_CALLS` to 0–99 in the bot settings to adjust this. Zero or invalid values suspend automatic calls. The counter persists before each launch including retries, fallback agents, repairs and reviews. Manual requests, local work and unrelated practice runs are separate. Each attempt can consume a different number of tokens.
 
-The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. A change with a skipped review needs owner attention.
+The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. New editable goals get one idle retry at least 30 minutes after an unavailable review. The retry uses paid capacity and checks the saved goal, branch, commit, tree and test results. It cannot edit files. An outstanding review still needs attention after this retry.
 
 With local help enabled, newly confirmed goals on X3, Hub, Retro, Bridges and Trading give the installed Ollama agent model up to 15 seconds to choose up to five likely files from 80 filtered Git paths. The model receives the standing goal and filenames only. The paid planner verifies the choices. Missing or invalid responses fall back to normal planning. `local off` skips this assistance. Remote PA PC and Base44 work skips this step. Planning help grants no edit permissions. The HQ project report includes planning-only projects and shows missing check history explicitly.
 
@@ -38,7 +38,7 @@ In the owner's home Discord channel, type `Keep working on X3 automatically: imp
 
 Ask “Show me the project roadmap” or “Show me the X3 roadmap” for your goals here, the last three merged milestones per goal, open work and proposals. “Keep X3 going for another week” or “Renew autopilot for all” previews expired or cycle-limited goals with no pending work or unmet dependencies. Review the selected projects, browser downloads and scope before saying “confirm autopilot” within five minutes. If a selected goal changes, request a new preview. Renewal grants up to three cycles over seven days, keeping milestones, prior retry use, project order, permissions and rolling daily limits. Paused or completed goals stay stopped.
 
-To select a group, try “Keep working on X3, Retro and Bridges automatically: improve reliability”. Each receives the same goal, so keep it general. Use “start autopilot for X3 then Hub then Retro” to wait for each preceding goal’s first recorded merge or planner completion report. This does not verify deployment. Replacing a prerequisite blocks its dependent until you propose a new sequence. Confirmation replaces only the selected goals. All share the original seven-day window.
+To select a group, try “Keep working on X3, Retro and Bridges automatically: improve reliability”. Each receives the same goal. In new sequences like “start autopilot for X3 then Hub then Retro”, each project waits for the preceding goal’s first recorded merge or your verification of its completion report. If the planner claims the goal is already satisfied, inspect the project, then say `accept completion T<n>` in owner HQ to release the next goal. Only the original owner can verify it. A recorded merge does not verify deployment. Replacing a prerequisite blocks its dependent until you propose a new sequence. Existing approvals retain their original terms.
 
 Jarvis checks for idle time each minute from 5 am to midnight on the Mac. A goal lasts seven days and allows three cycles per project, with four starts across projects per rolling 24 hours and at least 15 minutes between starts. A cycle can use multiple paid agent calls. It plans one step, reports in the home channel and waits for a recorded merge before continuing. Interrupted runs, outstanding work, local changes and failed checks need review. Background tasks have training disabled.
 
@@ -362,6 +362,14 @@ New editable autopilot approvals include a single three-second retry for a busy 
 If a required runtime, helper or test path is missing before planning, a newly approved editable goal can recheck twice while idle, first after 30 minutes and then after another two hours. Each attempt uses a daily start. Waiting for setup does not consume a paid call or work cycle. Permissions errors and wrong file types pause immediately. Existing goals retain their original limits through renewal.
 
 ## Brain operations
+
+See the [phone preview and design notes](../docs/JARVIS_MOBILE.md) for sample visuals and local voice controls. The preview is independent of the running bot.
+
+On new editable goals the independent reviewer must explain how an added line advances the approved milestone. Jarvis verifies that the line exists in the patch. Pure deletions, unclear explanations and smaller test counts against the last comparable verified merge can require manual inspection. The reviewer still makes a judgment about the behavior.
+
+Bridges founders and X3 owner builds parse changed JavaScript modules and Python before branch creation. Unsupported files are counted separately. Invalid syntax and malformed output share one local correction per build attempt. Runtime checks still require a project test run.
+
+On a successful refresh, search, project cards and the playbook share one SQLite snapshot. Markdown exports remain available for reference and can be older. A refresh with cards disabled retires changed cards until regeneration. Owner look answers require acceptance of the exact answer. Withdrawing the latest acceptance retires the answer on refresh without reviving the previous version. Task history stays intact. Startup index contention gets idle retries after one, five and fifteen additional minutes. Updates cancel the wait.
 
 In owner HQ ask “How is your brain doing?” for a read-only check of launchd services, health polling, search freshness, practice prerequisites, agent budget and scheduled jobs. A loaded nightly job normally sits idle between runs. A running process alone cannot prove a successful Discord delivery. An armed practice role still needs eligible examples and idle time. Search publication over 36 hours old is flagged for inspection.
 
