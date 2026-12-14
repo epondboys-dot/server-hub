@@ -231,7 +231,7 @@ async function send(target, text, files = [], controls = {}) {
 }
 
 const HELP = [
-  '- Owner HQ · “Show my dashboard” opens project status, checks and next steps. Tap Refresh, Hear briefing or Save copy.',
+  '- Owner HQ · Type or say “Show my mobile dashboard”. Tap Open dashboard to see project checks, watch changes for five minutes, hear a briefing or save a copy.',
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
@@ -443,7 +443,7 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
-    if(/^(?:please )?(?:(?:open|show|send)(?: me)? )?(?:(?:my|the|jarvis|project|mobile) )?dashboard[.!?]*$/i.test(text)){
+    if(require('./pocket').dashboardRequest(text)){
       try{return await pocket.open(msg);}
       catch{return send(msg.channel,'Dashboard unavailable. Check project status in HQ.');}
     }
@@ -493,6 +493,10 @@ client.on(Events.MessageCreate, async msg => {
     return tasks.exclusive('voice transcription', t => send(msg.channel,t), async () => {
       try {
         const transcript = await voice.transcribe(audio);
+        if(meta.owner && !isDM && msg.channelId===channelId && require('./pocket').dashboardRequest(transcript)){
+          return msg.channel.send({content:'Heard a dashboard request. Tap to open privately.',
+            allowedMentions:{parse:[]},...pocket.launcher(msg.channelId)});
+        }
         voice.remember(key,msg.id,transcript);
         return await send(msg.channel,'Heard “' + transcript + '”\nSend `use voice ' + msg.id + '` to use this text, or `teach voice ' + msg.id + ' as look hub` to save a routing example. The preview lasts ten minutes.');
       } catch { return send(msg.channel,'Could not transcribe this note. Check the local voice installation, privacy exclusions and five-minute limit.'); }

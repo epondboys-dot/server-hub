@@ -16,8 +16,9 @@ header small{border:1px solid #524431;border-radius:5px;padding:4px 8px;color:#f
 button{font:inherit;cursor:pointer;border:1px solid #293d4a;border-radius:14px;padding:11px 15px;min-height:46px;background:#14232e;color:inherit}
 button:hover,button:focus-visible{border-color:#72e1d1}
 button:focus-visible{outline:2px solid #72e1d1;outline-offset:2px}
-nav{margin:22px 0 12px;display:flex;overflow-x:auto;padding:3px}
-nav button{flex:1 0 auto;min-width:86px;padding-inline:12px}
+nav{margin:22px 0 12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+nav button{min-width:0;padding-inline:3px;overflow-wrap:anywhere}
+@media(min-width:630px){nav{display:flex;flex-wrap:wrap}nav button{flex:1 0 95px}}
 nav button{padding-block:10px;font-size:14px}
 [aria-pressed=true]{background:#193737;color:#93f3dc;border-color:#38746c}
 section{border:1px solid #233744;background:linear-gradient(155deg,#142633,#0d1821 60%);border-radius:24px;padding:20px;margin:12px 0}
@@ -94,7 +95,8 @@ const canvas=$('canvas'),ctx=canvas.getContext('2d');
 let generation=0,stream,recorder,timer,url,spoken,frame,analyser,context,level=0;
 function draw(time=0){
   const w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(devicePixelRatio,2);
-  canvas.width=w*r;canvas.height=h*r;
+  if(canvas.width!==Math.floor(w*r)||canvas.height!==Math.floor(h*r)){canvas.width=w*r;canvas.height=h*r;}
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.scale(r,r);ctx.translate(w/2,h/2);
   if(analyser){
     const data=new Uint8Array(64);analyser.getByteFrequencyData(data);
@@ -130,7 +132,7 @@ function reset(){
   generation++;
   if(spoken)window.speechSynthesis.cancel();
   spoken=null;listen.textContent='Read aloud';stopInput();
-  audio.pause();audio.removeAttribute('src');audio.hidden=true;
+  audio.pause();audio.removeAttribute('src');audio.load();audio.hidden=true;
   if(url)URL.revokeObjectURL(url);url=null;
   mode.textContent=idleLabel;statusLine.textContent='';
 }
@@ -176,7 +178,7 @@ talk.onclick=async()=>{
       stopInput();mode.textContent=idleLabel;
       if(!clips.length){statusLine.textContent='No audio captured.';return;}
       audio.src=url=URL.createObjectURL(new Blob(clips,{type:rec.mimeType}));
-      audio.hidden=false;statusLine.textContent='Play back your mic test. No transcription in this preview.';
+      audio.hidden=false;statusLine.textContent='Play back your mic test. This file cannot transcribe or send commands.';
     };
     rec.onerror=()=>{if(key===generation){reset();statusLine.textContent='Recording stopped.';}};
     context=new AudioContext();analyser=context.createAnalyser();analyser.fftSize=128;

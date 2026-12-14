@@ -2,6 +2,10 @@
 
 ## Using HQ from Discord
 
+In HQ you can also send a voice note saying “Jarvis, show my mobile dashboard”. A matching local transcript offers the same button without storing a training example. Other voice requests still need transcript review. Project voice restrictions still apply.
+
+Tap **Watch for 5 min** on the overview or a project to check saved records every 15 seconds. Changes edit the same private message. The timestamp marks the latest displayed snapshot. Closing Discord may leave the watch running until its deadline. **Stop watching**, **Refresh** or switching projects ends it early. Only one watch runs per owner. After a bot restart or failed edit, refresh manually. The offline copy never follows a watch.
+
 Tap **Open dashboard** on the HQ startup message or ask “Show my dashboard”. Choose a project and tap **Refresh** to read the latest saved state. The dashboard counts projects needing attention, including paused goals with no open branch. A merge alone does not establish deployment. Only HQ owners can open the view. It contains HQ plan status and personal goal states, with no prompts, raw logs or records from other channels.
 
 **Hear briefing** returns a short text summary and, when local speech tools work, an MP3. **Save copy** returns an HTML snapshot of every HQ project. Both travel through Discord as private replies. Treat downloaded files as private. The copy has no live connection. In a browser it flags snapshots older than 15 minutes. Without scripts it shows a dated summary. For up-to-date results use Discord.

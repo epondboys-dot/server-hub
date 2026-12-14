@@ -7,12 +7,15 @@ const names={x3:'X3',hub:'Hub',retro:'Retro',trading:'Trading',bridges:'Bridges'
   'bridges-test':'Bridges test',sixes:'Sixes',crease:'Crease'};
 const prefix='pocket:v1:';
 const mentions={parse:[]};
+function dashboardRequest(text){
+  return /^(?:(?:hey )?jarvis[, ]+)?(?:please )?(?:(?:open|show|send|pull up)(?: me)? )?(?:(?:my|the|jarvis|project|mobile) ){0,2}dashboard[.!?]*$/i.test(text.trim());
+}
 
-function taskRow(t,advice,now){
+function taskRow(t,advice,now,waiting=false){
   const age=now-Math.max(...[t.created,t.approved,t.finished,t.pushed,t.merged].map(v=>Date.parse(v)||0));
   const checks=t.checkResults || [];
   const state=t.merged?'Merged':t.queued?'Queued':['working','building'].includes(t.status)?'Building':
-    t.status==='planning'?'Planning':t.status==='planned'?'Plan ready':
+    t.status==='planning'?'Planning':waiting?(t.status==='planned'?'Plan saved':'Review retry pending'):t.status==='planned'?'Plan ready':
     ['failed','interrupted'].includes(t.status)?'Stopped':t.empty?'No edits':
     checks.some(c=>c.status!=='passed')?'Check issue':reviewGap(t)?'Review needed':
     t.pushed || t.status==='pushed'?'Pushed':verified(t)&&t.workflow.checks.some(k=>k!=='patch')?'Checks passed':'Verify behavior';
@@ -37,13 +40,16 @@ function snapshot(tasks,channel,user,now=Date.now()){
     const scoped=rows.filter(t=>tasks.projectAliases[t.repo]===key);
     const picks=shortlist(scoped,{waiting:tasks.autopilot.waitingForIdle,now});
     const goal=goals[key];
-    const items=picks.slice(0,4).map(p=>taskRow(p.task,p.advice,now));
+    const active=picks.filter(p=>p.priority===5);
+    const visible=picks.slice(0,4);
+    if(active.length && !visible.includes(active[0]))visible[3]=active[0];
+    const items=visible.map(p=>taskRow(p.task,p.advice,now,p.priority===5));
     const merged=scoped.filter(t=>t.merged).sort((a,b)=>Date.parse(b.merged)-Date.parse(a.merged))[0];
     if(merged)items.push(taskRow(merged,'Last recorded merge. Deployment unverified.',now));
     const phase=goal?.phase || 'No personal goal';
     const goalAdvice={
       'Verify prerequisite':'Verify the prerequisite before continuing.',
-      'Completion reported':'Check the result before confirming completion.',
+      'Completion reported':'Check '+(goal?.id || 'the result')+' before confirming completion.',
       'Awaiting merge':'Review the pending merge.',
       'Cycle limit reached':'Review progress before extending the goal.',
       'Paused':'Review why the goal paused before resuming.',
@@ -52,7 +58,15 @@ function snapshot(tasks,channel,user,now=Date.now()){
     }[phase];
     const lead=picks[0]?.priority===5 && goalAdvice?null:picks[0];
     const headline=lead?name+' · '+items[0][0]+' · '+items[0][1]:name+' · '+phase;
-    const brief=lead?.advice || goalAdvice || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
+    const information={
+      'Owner verified':'You verified this completion. Dependent goals follow their own limits.',
+      'Waiting for budget':limit?'Waiting for a paid attempt to become available.':'Automatic paid attempts are disabled.',
+      'Waiting on other work':'Waiting for another task or prerequisite.',
+      'Ready for idle time':'Ready for the next available work slot.',
+      'Running':'Work is in progress.',
+      'Retry pending':'Waiting to retry when idle.'
+    }[phase];
+    const brief=lead?.advice || goalAdvice || information || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
     const cycles=goal?.cycles;
     items.push(['Autopilot',phase,cycles==null?'No cycle count available.':cycles+' of 3 cycles used.']);
     const recent=scoped.filter(t=>Date.parse(t.finished)>now-7*86400000 && Date.parse(t.finished)<=now &&
@@ -62,26 +76,29 @@ function snapshot(tasks,channel,user,now=Date.now()){
       items.push(['Last 7 days',passed.length+'/'+recent.length+' verified',
         passed.filter(t=>t.merged).length+' verified and merged. Counts exclude patch-only checks.']);
     }
-    return {key,name,priority:lead?.priority??(goalAdvice?3:6),status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
+    return {key,name,priority:lead?.priority??(goalAdvice?3:active.length || phase==='Running'?5:6),
+      status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
   });
   const budget=used+'/'+limit+' paid autopilot attempts in 24h';
   const ranked=projects.slice().sort((a,b)=>a.priority-b.priority);
   const attention=ranked.filter(p=>p.priority<5);
+  const pending=ranked.find(p=>p.priority===5);
   const summary={key:'all',name:'Overview',view:['Owner HQ',attention.length?
-    attention.length+' project'+(attention.length===1?'':'s')+' to review':'No recent decisions',
-    attention.length?attention[0].view[1]+'. '+attention[0].view[2]:'No recent open plans need your review. Check individual goal states.',
+    attention.length+' project'+(attention.length===1?'':'s')+' to review':pending?'Work in progress or queued':'No recent decisions',
+    attention.length || pending?ranked[0].view[1]+'. '+ranked[0].view[2]:'No recent open plans need your review. Check individual goal states.',
     ...ranked.map(p=>[p.name,p.status,p.view[1]+'. '+p.view[2]]),
     ['Paid attempts',used+'/'+limit,budget]]};
   return {now,budget,projects:[summary,...projects]};
 }
 
-function render(data,selected='all'){
+function render(data,selected='all',until=0){
   const page=data.projects.find(p=>p.key===selected);
   if(!page)throw Error('Unknown project');
   const [phase,title,description,...items]=page.view;
   const embed={title,description:phase+' · '+description,color:0x53d8bd,
     fields:items.map(([name,label,value])=>({name:name+' · '+label,value})),
     timestamp:new Date(data.now).toISOString(),footer:{text:'HQ snapshot · '+data.budget}};
+  if(until)embed.description+='\nWatching for changes until <t:'+Math.floor(until/1000)+':t>. Refresh or change project to stop.';
   return {allowedMentions:mentions,embeds:[embed],components:[
     {type:1,components:[{type:3,custom_id:prefix+'select',placeholder:'View a project',
       options:data.projects.map(p=>({label:p.name,value:p.key,default:p===page}))}]},
@@ -89,6 +106,9 @@ function render(data,selected='all'){
       {type:2,style:1,label:'Refresh',custom_id:prefix+'refresh:'+page.key},
       {type:2,style:2,label:'Hear briefing',custom_id:prefix+'audio:'+page.key},
       {type:2,style:2,label:'Save copy',custom_id:prefix+'save:'+page.key}
+    ]},
+    {type:1,components:[
+      {type:2,style:2,label:until?'Stop watching':'Watch for 5 min',custom_id:prefix+(until?'stop:':'watch:')+page.key}
     ]}
   ]};
 }
@@ -120,6 +140,51 @@ function briefing(data,key){
 function create(tasks,channel,owners,speak=require('./briefing-audio').synthesize){
   let speaking=false;
   const authorized=(id,target)=>channel && target===channel && owners.includes(id);
+  const watches=new Map();
+  async function changeView(i,selected,start){
+    const user=i.user.id;
+    const previous=watches.get(user);
+    if(previous && previous.message!==i.message.id){
+      if(start)return i.reply({flags:64,content:'Already watching another dashboard. Stop it or wait up to five minutes.'});
+      return i.update(render(snapshot(tasks,channel,user),selected));
+    }
+    if(previous)clearTimeout(previous.timer);
+    const session={message:i.message.id};
+    const pending=previous?.pending;
+    watches.set(user,session);
+    const current=()=>watches.get(user)===session;
+    const close=()=>{if(current())watches.delete(user);};
+    const until=start?Date.now()+300000:0;
+    let last;
+    async function refresh(first){
+      if(!current() || !authorized(user,i.channelId)){close();return;}
+      try{
+        const data=snapshot(tasks,channel,user);
+        const live=data.now<until;
+        const card=render(data,selected,live?until:0);
+        const signature=JSON.stringify(data.projects.find(p=>p.key===selected).view)+data.budget;
+        if(first || !live || last!==signature){
+          session.pending=first && !pending?i.update(card):i.editReply(card);
+          await session.pending;
+          session.pending=null;
+          last=signature;
+        }
+        if(!current() || !live){close();return;}
+        session.timer=setTimeout(()=>refresh(false),Math.min(15000,Math.max(0,until-Date.now())));
+        session.timer.unref?.();
+      }catch(error){
+        close();
+        if(first)throw error;
+      }
+    }
+    if(pending){
+      // A late edit must finish before we change the selected project.
+      session.pending=pending;
+      try{await i.deferUpdate();}catch(error){close();throw error;}
+      await pending.catch(()=>{});
+    }
+    return refresh(true);
+  }
   const launcher=target=>channel && target===channel?{components:[{type:1,components:[
     {type:2,style:1,label:'Open dashboard',custom_id:prefix+'open'}
   ]}]}:{};
@@ -150,9 +215,13 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
       const [verb,key,...extra]=action.split(':');
       const select=action==='select' && i.isStringSelectMenu?.() && i.values?.length===1;
       const selected=select?i.values[0]:key;
-      if((!select && (!i.isButton?.() || !['save','refresh','audio'].includes(verb) || extra.length)) ||
+      if((!select && (!i.isButton?.() || !['save','refresh','audio','watch','stop'].includes(verb) || extra.length)) ||
         typeof selected!=='string' || (selected!=='all' && !Object.hasOwn(names,selected))){
         await deny('Open a new dashboard in HQ.');
+        return true;
+      }
+      if(verb!=='audio' && verb!=='save'){
+        await changeView(i,selected,verb==='watch');
         return true;
       }
       const data=snapshot(tasks,channel,i.user.id);
@@ -171,9 +240,9 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
       }else if(verb==='save'){
         await i.reply({flags:64,content:'All HQ projects · offline copy. Keep this file private. Open it in a browser for local read-aloud.',
           allowedMentions:mentions,files:[{attachment:offline(data,selected),name:'jarvis-hq.html'}]});
-      }else await i.update(render(data,selected));
+      }
       return true;
     }
   };
 }
-module.exports={snapshot,render,offline,briefing,create};
+module.exports={snapshot,render,offline,briefing,create,dashboardRequest};

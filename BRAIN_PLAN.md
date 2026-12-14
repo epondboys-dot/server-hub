@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+Mobile follow-up uses a five-minute in-memory watch on one private HQ card per owner. No agent budget is spent. Project priorities distinguish saved plans and pending review retries from running work. Verified completions appear consistently in HQ and the dashboard. Repair summaries require the existing verification rules before reporting a successful retest.
+
 New editable goals require an independent review tied to a changed line and the requested milestone. One delayed read-only review retry can recover from unavailable paid capacity. Newly ordered goals require an owner-confirmed completion when no merge is recorded. Project cards, playbook and searchable passages now publish in one transaction.
 
 The [mobile dashboard](docs/JARVIS_MOBILE.md) reads saved HQ task evidence and personal autopilot goals through private Discord interactions. Owners can refresh, hear a locally generated briefing or save a dated offline copy. No new listener, command authority or model calls are required.

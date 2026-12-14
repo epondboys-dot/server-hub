@@ -99,6 +99,81 @@ test('dashboard controls recheck owners, channel, bot, private message and actio
   assert.equal(await ui.interact({customId:'pt'}),false);
 });
 
+test('live view updates only on change, expires and stops after access loss or a failed edit',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const {tasks,state}=fixture(),owners=['owner'],ui=create(tasks,'hq',owners);
+  const edits=[],replies=[];
+  let fail=false;
+  const click=(action,id='panel')=>ui.interact({customId:'pocket:v1:'+action,channelId:'hq',user:{id:'owner'},
+    isButton:()=>true,client:{user:{id:'bot'}},message:{id,author:{id:'bot'},flags:{has:n=>n===64}},
+    reply:async m=>replies.push(m),update:async m=>edits.push(m),editReply:async m=>{
+      edits.push(m);
+      if(fail)throw Error('Gone');
+    }});
+  const tick=async ms=>{t.mock.timers.tick(ms);await Promise.resolve();};
+  await click('watch:x3');
+  assert.match(edits[0].embeds[0].description,/Watching/);
+  await click('watch:hub','other');
+  assert.equal(replies[0].flags,64);
+  await tick(15000);
+  assert.equal(edits.length,1);
+  state.tasks.T2.dismissed=true;
+  await tick(15000);
+  assert.equal(edits.length,2);
+  assert.doesNotMatch(edits[1].embeds[0].title,/T2/);
+  await tick(270000);
+  assert.equal(edits.length,3);
+  assert.doesNotMatch(edits[2].embeds[0].description,/Watching/);
+  await click('watch:hub');
+  await click('stop:hub');
+  state.tasks.T9.dismissed=true;
+  await tick(15000);
+  assert.equal(edits.length,5);
+  await click('watch:x3');
+  owners.length=0;
+  state.tasks.T2.dismissed=false;
+  await tick(15000);
+  assert.equal(edits.length,6);
+  owners.push('owner');
+  await click('watch:x3');
+  fail=true;
+  state.tasks.T2.dismissed=true;
+  await tick(15000);
+  await tick(300000);
+  assert.equal(edits.length,8);
+});
+
+test('a delayed live edit cannot overwrite a newly selected project',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const {tasks,state}=fixture(),ui=create(tasks,'hq',['owner']);
+  const gate=Promise.withResolvers(),events=[];
+  const base={channelId:'hq',user:{id:'owner'},client:{user:{id:'bot'}},
+    message:{id:'panel',author:{id:'bot'},flags:{has:n=>n===64}}};
+  await ui.interact({...base,customId:'pocket:v1:watch:x3',isButton:()=>true,
+    update:async()=>{},editReply:async()=>{events.push('editing');await gate.promise;events.push('done');}});
+  state.tasks.T2.dismissed=true;
+  t.mock.timers.tick(15000);
+  const changing=ui.interact({...base,customId:'pocket:v1:select',isStringSelectMenu:()=>true,values:['hub'],
+    deferUpdate:async()=>events.push('deferred'),editReply:async m=>events.push(m.embeds[0].title)});
+  assert.deepEqual(events,['editing','deferred']);
+  gate.resolve();
+  await changing;
+  t.mock.timers.tick(300000);
+  assert.deepEqual(events,['editing','deferred','done','Hub · T9 · Review needed']);
+});
+
+test('pending plans stay visible behind blockers and do not claim to be running',()=>{
+  const {tasks,state,add}=fixture();
+  state.tasks={};
+  tasks.autopilot.waitingForIdle=t=>t.id==='T10';
+  add('T10',{status:'planned',finished:new Date(now-16*86400000).toISOString()});
+  const overview=snapshot(tasks,'hq','owner',now).projects[0].view;
+  assert.match(overview[2],/T10.*Waiting for idle/);
+  for(let n=11;n<=16;n++)add('T'+n,{status:'failed'});
+  const page=render(snapshot(tasks,'hq','owner',now),'x3');
+  assert.match(JSON.stringify(page),/T10 · Plan saved/);
+});
+
 test('spoken briefings defer privately, reject overlap, and fall back to safe text',async()=>{
   const {tasks}=fixture(),gate=Promise.withResolvers(),calls=[],replies=[];
   const ui=create(tasks,'hq',['owner'],async text=>{
