@@ -1,6 +1,6 @@
 'use strict';
 // Jarvis's own knowledge base: everything the hub has learned about its projects, kept on this Mac only.
-//  - learn():  nightly (and after each agent task). Reads each read-only clone in ~/projects (docs, rules, build
+//  - learn(): nightly and on request. Reads each read-only clone in ~/projects (docs, rules, build
 //    status, handoffs, recent commits), Jarvis's finished tasks and briefings; splits them into passages; embeds new
 //    passages with the local nomic-embed-text model; and writes a "skill card" per project with the local model
 //    (what it is, how to run and test it, its rules, where it stands, what changed). Nothing leaves this machine.
@@ -123,18 +123,38 @@ function readTaskState() {
   catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
 }
 const {mayLearn} = require('./training');
+function currentTask(t) {
+  if(!mayLearn(t) || t.dismissed || t.cancelRequested ||
+    ['superseded','discarded','cancelled','rejected'].includes(t.status))return false;
+  if(t.kind==='look' || t.status==='answered')
+    return t.kind==='look' && t.status==='answered' && typeof t.plan==='string' && t.acceptedLook===sha(t.plan);
+  return true;
+}
 function taskMaterial(st) {
-  return Object.values(st.tasks || {}).filter(mayLearn).filter(t => t.status !== 'superseded').filter(t => t.plan || t.summary || t.result || t.error).map(t => {
+  const all=Object.values(st.tasks || {});
+  const rows=all.filter(currentTask).filter(t => t.plan || t.summary || t.result || t.error);
+  // Keep only the latest accepted version per exact question and conversation.
+  const latest=new Map();
+  for(const t of all)if(t?.kind==='look' && t.request && /^T\d+$/.test(t.id) && Object.hasOwn(t,'acceptedLook') && mayLearn(t)){
+    const key=JSON.stringify([t.channel,t.repo,String(t.request).trim()]);
+    if(!latest.has(key) || Number(t.id.slice(1))>Number(latest.get(key).id.slice(1)))latest.set(key,t);
+  }
+  const selected=new Set(latest.values());
+  return rows.filter(t=>t.kind!=='look'||!t.request||selected.has(t)).map(t => {
+    const stopped=['failed','interrupted'].includes(t.status);
     const sections = [
+      t.kind==='look'?'Owner-accepted answer. Recheck current files.':
+        t.merged || t.mergedOutside?'Merged work. Verify current behavior.':'Historical task only. Do not assume implementation.',
       `Request: ${String(t.request || '').slice(0, 1500)}`,
       `Agent: ${t.doneBy || t.agent || ''}`,
       howItWent(t),
-      t.error && `Recorded error:\n${String(t.error).slice(0, 1500)}`,
-      (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
-      t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
+      stopped && 'Stopped task. Inspect the task record before retrying.',
+      stopped && t.error && 'Recorded error:\n'+String(t.error).slice(0,1500),
+      !stopped && (t.summary || t.result) && `Agent-reported outcome:\n${String(t.summary || t.result).slice(0, 5000)}`,
+      !stopped && t.plan && `${t.status === 'answered' ? 'Agent answer' : 'Plan'}:\n${t.plan}`,
     ];
     return { project: t.repo || 'hub', source: `Jarvis task ${t.id} (${t.status})`, text: mask(sections.filter(Boolean).join('\n')).slice(0, 12000) };
-  });
+  }).filter(doc=>mayLearn({repo:doc.project,text:doc.text}));
 }
 // How a task went, not just what it said (owner, Dec 2: the local model should learn "what they do and how they do it").
 function howItWent(t) {
@@ -161,10 +181,10 @@ function phraseMaterial() {
 }
 
 // Per-agent record from the usage log: runs, time, kinds, projects (last 30 days).
-function usageMaterial() {
+function usageMaterial(tasks) {
   let rows = [];
   try { rows = fs.readFileSync(path.join(HOME, 'hub', 'usage.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
-  const since = Date.now() - 30 * 864e5; rows = rows.filter(r => Date.parse(r.at) >= since);
+  const since = Date.now() - 30 * 864e5; rows = rows.filter(r => Date.parse(r.at) >= since && mayLearn(r) && (!tasks[r.id] || currentTask(tasks[r.id])));
   if (!rows.length) return [];
   const by = {};
   for (const r of rows) {
@@ -193,12 +213,31 @@ function reviewerFeedback() {
   }));
 }
 
-let background;
+let background, recovery='';
+function recoveryStatus(){return recovery;}
 function stopReindex(){ background?.abort(); }
-async function reindex(){
+async function reindex({startup=false,wait=require('node:timers/promises').setTimeout,idle=()=>true}={}){
   if(background)return {busy:true};
   background=new AbortController();
-  try{return await learn({cards:false,reindexOnly:true,stop:background.signal});}
+  const stop=background.signal;
+  try{
+    const delays=startup?[60000,300000,900000]:[];
+    for(let i=0;;i++){
+      stop.throwIfAborted();
+      recovery='checking published model';
+      const result=i && !idle()?{busy:true}:await learn({cards:false,reindexOnly:true,stop});
+      stop.throwIfAborted();
+      if(!result.busy || i>=delays.length){
+        recovery=result.busy?'busy, deferred to next learning run':'';
+        return result;
+      }
+      recovery='busy, retry '+(i+1)+'/'+delays.length+' in '+delays[i]/60000+'m';
+      await wait(delays[i],undefined,{signal:stop,ref:false});
+    }
+  }catch(error){
+    recovery=stop.aborted?'':'stopped, check learn status';
+    throw error;
+  }
   finally{background=undefined;}
 }
 // ---------- learning ----------
@@ -288,26 +327,29 @@ async function refreshIndex(d, cards, log, progress,model,rebuild) {
   const taskDocs = taskMaterial(taskState);
   const feedback = reviewerFeedback();
   for (const [id, r] of Object.entries(taskState.specialistRatings || {})) {
+    // Owner corrections already have secrets redacted. Retain their safe
+    // context in local search without passing them to training collection.
+    if(!mayLearn(r) || /bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)/i.test(r.note))continue;
     const ownerNote = mask(`Owner marked the earlier answer ${r.rating}. Owner's verification: ${r.note}`);
     feedback.push({ project: r.repo, source: `Owner review of specialist ${r.specialist} (answer ${id})`,
       ratedAt: Date.parse(r.ratedAt) || 0, ownerNote, text: ownerNote });
   }
-  const talk = phraseMaterial(), usage = usageMaterial();
+  const talk = phraseMaterial(), usage = usageMaterial(taskState.tasks || {});
+  const stagedCards=new Map();
   const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage];
   for (const name of repos) {
     progress(`Reading project ${name}`);
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
     for (const m of projectDocs) docs.push({ project: name, ...m });
-    if (!cards) continue;
+    if (name===PLAYBOOK) continue;
     const key = projectDocs.filter(m => m.key);
     const material = key.map(m => `--- ${m.source} ---\n${m.text.slice(0, 6000)}`).join('\n\n').slice(0, 40000);
     const tasks = taskDocs.filter(t => t.project === name).slice(-5).map(t => `--- ${t.source} ---\n${t.text.slice(0, 2000)}`).join('\n\n');
     const reviews = feedback.filter(r => r.project === name).sort((a, b) => a.ratedAt - b.ratedAt).slice(-5)
       .map(r => `--- ${r.source} ---\n${r.ownerNote}`).join('\n\n');
     const verified = reviews ? `\n\nOwner-checked reviews (use the owner's verification when it corrects an earlier agent report):\n${reviews}` : '';
-    const fp = sha(material + tasks + verified), metaKey = `card:${name}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
-    const target = path.join(KB_DIR, 'skills', `${name}.md`);
-    if (prev && prev.value === fp && fs.existsSync(target)) continue;
+    const fp = sha(JSON.stringify(['project-v2',material,tasks,verified]));
+    if (reuseCard(d,stagedCards,name,fp) || !cards) continue;
     log(`writing skill card for ${name}`);
     progress(`Writing the ${name} skill card with Ollama`);
     const card = await generate(`Write the skill card for the project "${name}" from the material below. Markdown, under 450 words, with these headings:
@@ -320,13 +362,11 @@ async function refreshIndex(d, cards, log, progress,model,rebuild) {
 
 ${material}\n\n${tasks}${verified}`);
     if (!card) throw new Error(`Local Ollama returned an empty skill card for ${name}.`);
-    fs.writeFileSync(target + '.tmp', `# ${name} skill card\n_Written by Jarvis's local model on ${now.slice(0, 10)} from the project's own docs; check the sources before acting._\n\n${mask(card)}\n`);
-    fs.renameSync(target + '.tmp', target);
-    d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(metaKey, fp);
+    stagedCards.set(name,{fp,text:`# ${name} skill card\n_Written by Jarvis's local model on ${now.slice(0, 10)} from the project's own docs; check the sources before acting._\n\n${mask(card)}\n`});
   }
-  if (cards) await writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress);
-  for (const f of fs.readdirSync(path.join(KB_DIR, 'skills')).filter(name => name.endsWith('.md')))
-    docs.push({ project: f === `${PLAYBOOK}.md` ? 'server-hub' : f.replace(/\.md$/, ''), source: `skill card ${f}`, text: fs.readFileSync(path.join(KB_DIR, 'skills', f), 'utf8') });
+  await writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress,stagedCards,cards);
+  for(const [name,{text}] of stagedCards)
+    docs.push({project:name===PLAYBOOK?'server-hub':name,source:'skill card '+name+'.md',text});
 
   const fresh = [], has = d.prepare('SELECT 1 FROM chunks WHERE hash = ?');
   progress('Checking passages against the last completed index');
@@ -353,10 +393,27 @@ ${material}\n\n${tasks}${verified}`);
     publishModel(d,model,width);
     d.exec('INSERT INTO chunks (hash, project, source, heading, text, embedding, seen) SELECT hash, project, source, heading, text, embedding, seen FROM staged');
     const gone = d.prepare('DELETE FROM chunks WHERE hash NOT IN (SELECT hash FROM retained)').run().changes;
+    d.exec("DELETE FROM meta WHERE key LIKE 'card:%' OR key LIKE 'publishedCard:%'");
+    const publish=d.prepare('INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)');
+    publish.run('cardSnapshot','1');
+    for(const [name,card] of stagedCards)publish.run('publishedCard:'+name,JSON.stringify(card));
     d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run('learnedAt', new Date().toISOString());
     d.exec('COMMIT');
     log(`removed ${gone} outdated passages`);
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
+  // Markdown mirrors are for the owner. Bot readers always use the committed snapshot.
+  for(const [name,{text}] of stagedCards){
+    const file=path.join(KB_DIR,'skills',name+'.md');
+    const tmp=file+'.'+crypto.randomUUID()+'.tmp';
+    try{
+      if(fs.existsSync(file) && fs.readFileSync(file,'utf8')===text)continue;
+      fs.writeFileSync(tmp,text,{mode:0o600,flag:'wx'});
+      fs.renameSync(tmp,file);
+    }catch{
+      try{fs.unlinkSync(tmp);}catch{}
+      log('Could not export a skill card. Published index is intact.');
+    }
+  }
   return { projects: repos.length, passages: seen.size, embedded: fresh.length };
 }
 
@@ -365,7 +422,16 @@ ${material}\n\n${tasks}${verified}`);
 // switches, the usage log, the owner's reviews and his phrases/corrections. Kept as skills/agents-playbook.md, indexed
 // like the project cards so `ask`, chat and the local agent can use it. It records; it never changes routing by itself.
 const PLAYBOOK = 'agents-playbook';
-async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress) {
+function reuseCard(d,cards,name,fp){
+  const data=d.prepare('SELECT value FROM meta WHERE key=?').get('publishedCard:'+name);
+  if(!data)return false;
+  let previous;
+  try{previous=JSON.parse(data.value);}catch{return false;}
+  if(previous?.fp!==fp || typeof previous.text!=='string' || !previous.text)return false;
+  cards.set(name,previous);
+  return true;
+}
+async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progress,stagedCards,cards) {
   const recent = taskDocs.slice(-40).map(t => `--- ${t.project} · ${t.source} ---\n${t.text.replace(/(Plan|Agent answer|Agent-reported outcome):\n[\s\S]*/, m => m.slice(0, 700))}`).join('\n\n').slice(0, 45000);
   const reviews = feedback.sort((a, b) => a.ratedAt - b.ratedAt).slice(-10).map(r => `--- ${r.source} ---\n${r.ownerNote}`).join('\n\n');
   const reportsDir = path.join(HOME, 'hub', 'bakeoff');
@@ -373,9 +439,8 @@ async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progr
     .map(f => fs.readFileSync(path.join(reportsDir, f),'utf8').slice(-2000)).join('\n') : '';
   const material = [recent, reports, usage.map(u => u.text).join('\n'), talk.map(t => t.text).join('\n'), reviews && `Owner reviews:\n${reviews}`].filter(Boolean).join('\n\n');
   if (!material.trim()) return;
-  const fp = sha(material), metaKey = `card:${PLAYBOOK}`, prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(metaKey);
-  const target = path.join(KB_DIR, 'skills', `${PLAYBOOK}.md`);
-  if (prev && prev.value === fp && fs.existsSync(target)) return;
+  const fp = sha('playbook-v2\n'+material);
+  if(reuseCard(d,stagedCards,PLAYBOOK,fp) || !cards)return;
   log('writing the agents playbook'); progress('Writing the agents playbook with Ollama');
   const card = await generate(`You are Jarvis, the owner's home AI hub, learning from the coding agents you dispatch (Claude Code and Codex) and from how the owner talks to you. From the material below, write your playbook. Markdown, under 600 words, these headings:
 Bridges founders and X3 owners can ask “What’s left?” or “Did the tests pass?” in project channels with tasks enabled. A patch check alone does not verify app behavior. Channel approvals and branch review still apply.
@@ -384,12 +449,12 @@ New editable autopilot goals allow one local retry per cycle for a busy port or 
 New editable Retro goals check desktop and phone layout in offline WebKit after a successful build. The preview lists this check. It measures overflow, control access and catalog navigation. It cannot verify a physical phone or visual quality.
 Repair credit requires a file change, passing checks and clear review of the tested commit. A merged fix must match that revision before the same goal can reuse it as a reference. Confirm task merges in the same account and channel as the preview.
 Missing prerequisites before planning can receive two automatic rechecks on new editable goals. Check the reported time before restarting. Jarvis does not install missing packages or change permissions.
-In owner HQ “What will you work on next?” shows your current autopilot queue. Saved plans are first, then ready projects with fewer cycles used. At equal cycle counts new work precedes retries and X3 leads ties. Agent capacity and project readiness can change the order.
+In owner HQ “What will you work on next?” shows your current autopilot queue. Due review retries come first, then saved plans, then ready projects with fewer cycles used. At equal cycle counts new work precedes retries and X3 leads ties. Agent capacity and project readiness can change the order.
 Owner HQ autopilot needs a confirmed seven-day goal. Only X3, Hub and Retro can proceed to branch edits, local checks and one repair. Other projects stop at planning. Wait for owner review and merge. Use autopilot status or pause autopilot in owner HQ.
 In owner HQ “Show me the X3 roadmap” or “show me the project roadmap” shows recent merged milestones and proposed steps. “Renew autopilot for all” previews eligible goals for another seven days. Only the original owner can confirm here. Pauses and unfinished work require review.
-For selected projects use “start autopilot for X3 and Bridges”. With “then” instead of “and”, the next project waits for the preceding goal’s first recorded merge or planner completion report. Each project gets the same goal.
+For selected projects use “start autopilot for X3 and Bridges”. With “then” instead of “and”, the next project waits for the preceding goal’s first recorded merge or the owner’s explicit acceptance of a planner completion report. Each project gets the same goal.
 Owner HQ accepts “merge 76 through 83 and update” for consecutive server-hub PRs. Preview and confirm once. Merge alone omits the update. A bare number refers to a PR, T76 to a task. Cancel batch stops subsequent requests.
-New goals check local prerequisites and request an independent paid review after successful checks. Retro can prepare missing Playwright browsers listed in the confirmation. Include offline to skip browser downloads. Read details T<n> for a review finding.
+For new editable goals require a changed line and a goal explanation from the reviewer. Unavailable reviews get one delayed read-only retry. New goals check local prerequisites and request an independent paid review after successful checks. Retro can prepare missing Playwright browsers listed in the confirmation. Include offline to skip browser downloads. Read details T<n> for a review finding.
 In HQ, “Keep working automatically on X3: check scheduling; Retro: check saves” previews separate goals. Ask “What’s blocked?” for decisions. One delayed planning retry per newly confirmed goal is allowed for transient fetch failures or local planning usage limits.
 In HQ “Test my local models” checks code repair choices, retrieval, numeric image transcription and routing on synthetic inputs. “Stop model tests” cancels an active comparison. These checks are separate from live project validation and never change models.
 “Should we switch models?” checks installed model digests and the last owner bake-off. A changed model or a result over 30 days old needs retesting. Synthetic scores alone cannot select a replacement.
@@ -409,11 +474,26 @@ Autopilot status shows the rolling paid attempt allowance. Manual requests are s
 
 ${material}`, 32768);
   if (!card) throw new Error('Local Ollama returned an empty agents playbook.');
-  fs.writeFileSync(target + '.tmp', `# Jarvis agents playbook\n_Written by Jarvis's local model on ${now.slice(0, 10)} from task records, agent usage, owner reviews and owner phrasing; check the tasks before acting on it._\n\n${mask(card)}\n`);
-  fs.renameSync(target + '.tmp', target);
-  d.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(metaKey, fp);
+  stagedCards.set(PLAYBOOK,{fp,text:`# Jarvis agents playbook\n_Written by Jarvis's local model on ${now.slice(0, 10)} from task records, agent usage, owner reviews and owner phrasing; check the tasks before acting on it._\n\n${mask(card)}\n`});
 }
-function playbook() { try { return fs.readFileSync(path.join(KB_DIR, 'skills', `${PLAYBOOK}.md`), 'utf8'); } catch { return null; } }
+function skillCard(name){
+  if(!/^[\w.-]+$/.test(name))return null;
+  const file=path.join(KB_DIR,'kb.sqlite');
+  if(fs.existsSync(file)){
+    const d=new DatabaseSync(file,{readOnly:true});
+    try{
+      const rows=d.prepare("SELECT key,value FROM meta WHERE key IN ('cardSnapshot',?)").all('publishedCard:'+name);
+      if(rows.some(r=>r.key==='cardSnapshot')){
+        const row=rows.find(r=>r.key==='publishedCard:'+name);
+        return row?JSON.parse(row.value).text:null;
+      }
+    }finally{d.close();}
+  }
+  // Older installations have only the file until the first successful refresh.
+  try{return fs.readFileSync(path.join(KB_DIR,'skills',name+'.md'),'utf8');}
+  catch(e){if(e.code==='ENOENT')return null;throw e;}
+}
+function playbook(){try{return skillCard(PLAYBOOK);}catch{return null;}}
 
 // ---------- asking ----------
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
@@ -509,8 +589,11 @@ function modelStatus() {
 }
 function stats() {
   const d = db(); const n = d.prepare('SELECT project, COUNT(*) n FROM chunks GROUP BY project ORDER BY n DESC').all();
-  const at = d.prepare("SELECT value FROM meta WHERE key = 'learnedAt'").get(); d.close();
-  const cards = fs.readdirSync(path.join(KB_DIR, 'skills')).filter(f => f.endsWith('.md'));
+  const at = d.prepare("SELECT value FROM meta WHERE key = 'learnedAt'").get();
+  const cards = d.prepare("SELECT 1 FROM meta WHERE key='cardSnapshot'").get()
+    ? d.prepare("SELECT key FROM meta WHERE key LIKE 'publishedCard:%' ORDER BY key").all().map(r=>r.key.slice('publishedCard:'.length)+'.md')
+    : fs.readdirSync(path.join(KB_DIR, 'skills')).filter(f => f.endsWith('.md'));
+  d.close();
   return { learnedAt: at?.value || null, passages: n, skillCards: cards };
 }
 
@@ -523,13 +606,17 @@ function learnStatus() {
     const values = Object.fromEntries(rows.map(r => [r.key, r.value]));
     const last = values.learnedAt ? `Last published index: ${values.learnedAt}.` : 'No completed search index yet.';
     if (!values.learnProgress) return last;
-    const { at, state, phase } = JSON.parse(values.learnProgress);
+    let progress;
+    try{progress=JSON.parse(values.learnProgress);}catch{}
+    if(!['working','complete','failed'].includes(progress?.state) || !Number.isFinite(Date.parse(progress.at)) ||
+      typeof progress.phase!=='string')return 'Learning progress unavailable. '+last;
+    const {at,state,phase}=progress;
     const label = { working: 'Last reported step', complete: 'Learning completed', failed: 'Learning stopped during this step' }[state];
     return `${label} (${at}): ${phase}.\n${last}`;
   } finally { d.close(); }
 }
 
-module.exports = { citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
+module.exports = { recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

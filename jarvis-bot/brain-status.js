@@ -27,16 +27,18 @@ function indexStatus(file,now){
     db=new (require('node:sqlite').DatabaseSync)(file,{readOnly:true});
     const rows=db.prepare("SELECT key,value FROM meta WHERE key IN ('learnedAt','learnProgress')").all();
     const data=Object.fromEntries(rows.map(r=>[r.key,r.value]));
-    const p=JSON.parse(data.learnProgress||'{}');
+    let p;
+    try{p=JSON.parse(data.learnProgress||'{}');}catch{}
     const count=db.prepare('SELECT count(*) n FROM chunks').get().n;
     const freshness=age(data.learnedAt,now);
     return ['Search index',count+' passages','published '+freshness,
       now-Date.parse(data.learnedAt)>36*3600000 && 'over 36h old',
-      p.state==='failed' && 'last refresh failed',
-      p.state==='working' && 'last progress '+age(p.at,now)].filter(Boolean).join(' · ');
+      data.learnProgress && !['working','complete','failed'].includes(p?.state) && 'progress unavailable',
+      p?.state==='failed' && 'last refresh failed',
+      p?.state==='working' && 'last progress '+age(p.at,now)].filter(Boolean).join(' · ');
   }catch{return 'Search index · unreadable';}finally{db?.close();}
 }
-async function report({cfg,jobs,tasks,lastHealth,version,now=Date.now(),home=os.homedir(),read=probe}){
+async function report({cfg,jobs,tasks,lastHealth,version,recovery,now=Date.now(),home=os.homedir(),read=probe}){
   const readings=await Promise.all(services.map(async name=>service(name,await read(name).catch(()=>null))));
   const dir=path.join(home,'hub','bakeoff');
   const practice=cfg.BAKEOFF_BACKGROUND!=='off';
@@ -47,6 +49,7 @@ async function report({cfg,jobs,tasks,lastHealth,version,now=Date.now(),home=os.
     ...readings,
     'Health polling · '+(cfg.HEALTH_CHECKS==='off'?'off':lastHealth?'last reading '+age(lastHealth.at,now):'awaiting first reading'),
     indexStatus(process.env.KB_DIR?path.join(process.env.KB_DIR,'kb.sqlite'):path.join(home,'hub','knowledge','kb.sqlite'),now),
+    ...(recovery?['Startup index check · '+recovery]:[]),
     'Practice · '+(!practice?'off':'plans '+(since===null?'awaiting comparison':Number.isFinite(since)?'armed':'paused, invalid start record')+
       ' · routes '+(!fast?'unverified':fast.some(f=>/^\d{4}-\d\d-\d\d-fast\.md$/.test(f))?'armed':'awaiting comparison')),
     'Autopilot · '+(tasks.autopilot.summary()?'goals recorded':'no goals')+' · '+tasks.autopilot.budget(),

@@ -292,7 +292,9 @@ async function homeChannel() {
 }
 
 client.once(Events.ClientReady, async c => {
-  knowledge.reindex().catch(()=>console.error('Search index refresh stopped. Check learn status. Previous index retained.'));
+  knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel()}).catch(error=>{
+    if(error.name!=='AbortError')console.error('Search index refresh stopped. Check learn status. Previous index retained.');
+  });
   setTimeout(() => announceResult().catch(() => {}), 5000);
   console.log(`${new Date().toISOString()} Jarvis online as ${c.user.tag}; obeys ${owners.length} owner account(s)`);
   const resumable = tasks.interruptedAtStart.length ? `\nInterrupted by the restart: ${tasks.interruptedAtStart.map(id => `**${id}**`).join(', ')}. Send \`approve <id>\` to run it again from a clean copy, or \`discard <id>\`.` : '';
@@ -431,7 +433,7 @@ client.on(Events.MessageCreate, async msg => {
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
     if(/^(?:brain (?:health|status|audit)|how(?:'s| is) (?:your|jarvis['’]s) brain(?: doing)?|are (?:all )?your (?:jobs|processes) running)[?!.]*$/i.test(text))
       return withTyping(msg.channel,async()=>send(msg.channel,await require('./brain-status').report({
-        cfg,jobs,tasks,lastHealth,version:installedVersion()
+        cfg,jobs,tasks,lastHealth,version:installedVersion(),recovery:knowledge.recoveryStatus()
       })));
     if(/^(?:how (?:often|much) (?:do you|does jarvis) (?:need|use) (?:paid agents|claude|codex)|why (?:do you|does jarvis) (?:hand off|escalate) (?:questions|project questions)|how (?:are|did) (?:my |the )?local answers (?:doing|do))[?!.]*$/i.test(text))
       return tasks.localQuestion('local results',cfg,message=>send(msg.channel,message));

@@ -563,9 +563,8 @@ async function localSpecialist(text, cfg, reply) {
   if (request.length > 400) return reply('Describe the research job in 400 characters or fewer.');
   return exclusive(`a local agent draft on ${proj.repo}`, reply, async () => {
     if (find()) return reply(`An agent named ${name} already exists for ${proj.repo}. Pick another name to keep both versions.`);
-    const cardPath = path.join(process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge'), 'skills', proj.repo + '.md');
     let card;
-    try { card = fs.readFileSync(cardPath, 'utf8').trim().slice(0, 8000); }
+    try { card = knowledge.skillCard(proj.repo)?.trim().slice(0, 8000); }
     catch (e) { if (e.code !== 'ENOENT') return reply('Jarvis could not read the project skill card.'); }
     if (!card) return reply(`Run \`learn\` to write a skill card for ${proj.repo}, then draft the agent again.`);
     await reply(`Drafting ${name} from the ${proj.repo} skill card with local Ollama.`);
@@ -1108,7 +1107,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'training' && rest.length) {
     if (!ctx.ownerProfile) return reply('Only the owner can mark a reference answer.');
     const task = state.tasks[String(rest[1] || '').toUpperCase()];
-    if (rest.length !== 2 || !['accept','withdraw'].includes(rest[0]) || task?.status !== 'answered' || !task.plan)
+    if (rest.length !== 2 || !['accept','withdraw'].includes(rest[0]) || task?.status !== 'answered' ||
+        task.kind!=='look' || task.channel!==ctx.channel || task.profile!=='owner' || !task.plan)
       return reply('Use training accept T<n> or training withdraw T<n> for a completed look answer.');
     task.acceptedLook = rest[0] === 'accept' ? require('node:crypto').createHash('sha256').update(task.plan).digest('hex') : null;
     save();
