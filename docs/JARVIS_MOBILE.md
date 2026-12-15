@@ -1,5 +1,20 @@
 # Jarvis on a phone
 
+## Optional Mac console
+
+For a live view on the Mac mini, run the following in an interactive Terminal on that Mac after installing the update.
+
+```sh
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/local-console.js
+```
+
+1. Open the printed 127.0.0.1 address in a browser **on that Mac**. Paste the private session code into the page. Keep it out of screenshots, chat and logs. The code works until the process closes.
+2. Choose a project or ask “What needs my attention?”, “What changed for Hub?” or “Checks for Retro”. Follow-up questions use the selected project. Only the displayed status questions are supported. The page never forwards commands to an agent.
+3. **Record question** takes up to 15 seconds of audio. Stop, review the local Whisper transcript and tap **Ask**. Use text for X3 and Bridges. **Read aloud** uses a local English browser voice if available. Voice requires the existing voice tools and browser microphone permission. Neither is needed for typing.
+4. **Lock** clears the view and the in-memory browser code. End the session with Ctrl+C in Terminal to invalidate the code. The foreground process stops after 30 minutes. No service starts at install or boot.
+
+This page refreshes saved HQ records every 15 seconds while visible. The time shown is the read time, not a heartbeat from Discord or the agents. The first configured owner and explicit JARVIS_CHANNEL_ID determine scope. An account change requires a new session. The page has no approval, deployment or training endpoint. If the Mac is headless, use Discord on your phone. The local address cannot be opened directly on the phone. No port forwarding or public endpoint is needed.
+
 ## Using HQ from Discord
 
 Type “Show my X3 dashboard” or “Open dashboard for Retro” in HQ to start on one project. Tap **What changed?** for a separate private timeline without stopping a watch. The overview combines all HQ projects. Project views narrow the list to one. Each shows at most 12 dated milestones in the last seven days, newest first. These are timestamps from current plan records, so retries can replace earlier times and deleted or dismissed plans are absent. A recorded merge alone cannot confirm deployment.

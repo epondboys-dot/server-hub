@@ -78,7 +78,7 @@ const eligible=(job,t)=>canEdit(job.name,job.goal) && t?.repo===job.repo && t.ch
   /\nREADY FOR LOCAL CHECKS\s*$/.test(t.plan) && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan) &&
   matchesSuite(job,t.workflow);
 
-function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=()=>[]}) {
+function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=()=>[],savedOnly=false}) {
   const pending=new Map();
   let active=null;
   let limit=12;
@@ -586,7 +586,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     for(const j of jobs()){
       if(!names.includes(j.name) || projects[j.name]!==j.repo || j.user!==user || j.channel!==channel)continue;
       const s=status(j);
-      const phase=s==='owner verified completion'?'Owner verified':s==='agent reports goal complete'?'Completion reported':
+      const phase=savedOnly && j.inFlight && !j.paused?'Activity unconfirmed':
+        s==='owner verified completion'?'Owner verified':s==='agent reports goal complete'?'Completion reported':
         j.paused?'Paused':s==='expired'?'Expired':s==='running'?'Running':
         s==='ready'?(available()?'Ready for idle time':'Waiting for budget'):
         s.startsWith('review retry')?'Review retry pending':s.includes('retry when idle')?'Retry pending':

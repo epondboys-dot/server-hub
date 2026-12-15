@@ -96,6 +96,7 @@ function snapshot(tasks,channel,user,now=Date.now(),history=false){
       'Waiting on other work':'Waiting for another task or prerequisite.',
       'Ready for idle time':'Ready for the next available work slot.',
       'Running':'Work is in progress.',
+      'Activity unconfirmed':'Saved activity only. Check Discord for current progress.',
       'Retry pending':'Waiting to retry when idle.'
     }[phase];
     const brief=lead?.advice || goalAdvice || information || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
