@@ -17,7 +17,7 @@ Only publish files intended for all paired HQ tabs. No client, athlete, staff, c
 
 ## Private brain on your devices
 
-After updating, connect your devices and the Mac mini to your private Tailscale network. Restrict access to TCP 8443 on Jarvis to your devices. Use signed-in user devices so [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can supply an identity. When the bot is idle run once on the Mac mini
+After updating, connect your devices and the Mac mini to your private Tailscale network. Your Tailscale access policy must let your devices reach TCP 8443 on Jarvis and nothing else should: `jarvis-ollama/tailscale-policy.hujson` has the grant (owner devices to `tag:hub` on `tcp:8443`). If the page times out on your phone while SSH to Jarvis works, that grant is missing. Use signed-in user devices so [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can supply an identity. When the bot is idle run once on the Mac mini
 
 ```sh
 sudo bash /opt/jarvis-bot/setup-brain.sh
@@ -25,7 +25,7 @@ sudo bash /opt/jarvis-bot/setup-brain.sh
 
 This configures persistent private HTTPS on port 8443 to forward to 127.0.0.1:47831, writes BRAIN_HOST and restarts the bot. Follow Tailscale's HTTPS prompt if required. Never enable Funnel. Keep the Mac limited to trusted users and reserve this loopback port for Jarvis. The proxy persists when the dashboard is closed. Treat a setup failure after Serve starts as a partial install.
 
-1. As the first OWNER_DISCORD_ID in HQ, type or say **Open my brain**. Open the returned link in Safari or a desktop browser. Keep that tab open.
+1. From any configured owner account in HQ, type or say **Open my brain**. Open the returned link in Safari or a desktop browser. Keep that tab open.
 2. Tap **Get pairing code**. Copy the displayed command to the same HQ from the same owner account within two minutes. Only approve codes you see on your own screen. Return to that tab. Repeat for each device.
 3. Tap a project for HQ milestones, outstanding decisions and tests. The agent panel compares two 14-day periods. Ask **How are my agents improving?** in HQ for details. The browser has no command or approval route. Text and voice status questions work as described below.
 4. **Lock** clears this tab and requests revocation. **Close brain** in HQ disconnects all devices. Each session lasts at most 30 minutes. The bot closes the listener one hour after opening or on restart. Ask again to reopen it. A disconnected or sleeping screen can retain previously displayed information until refreshed.
