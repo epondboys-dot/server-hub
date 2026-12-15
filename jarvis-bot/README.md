@@ -56,6 +56,8 @@ Newly confirmed goals share one repair attempt across test failures and reviewer
 
 When a runner reports test counts before a repair, Jarvis compares the retest against those counts. Fewer discovered tests, more skips or TODOs, more expected failures, or a missing retest count require review. X3 expected failures do not count as passes. The comparison stores counts only. It cannot detect a weakened assertion or a replacement test with the same totals.
 
+The installed updater requires a nonempty Hub TAP report with matching totals and no failures or cancellations. Both staged and live X3 checks require a single unittest summary with OK and at least one real pass after skips and expected failures. A new updater script takes effect on the next invocation after installation.
+
 ## Working by conversation
 
 In owner chat, try “What happened with Retro?” or “Keep working on X3.” Jarvis uses the current project and channel for short follow-ups. “Keep going” can request a new plan or bring back pending work. It never grants approval. Taught phrases still take precedence over these shortcuts.

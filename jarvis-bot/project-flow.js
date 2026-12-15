@@ -87,13 +87,19 @@ function testEvidence(key,raw) {
   const skipped=count(/^\s*(?:#|ℹ)?\s*skipped\s+(\d+)\s*$/gim) ||
     count(/^\s*(\d+) skipped\b/gim) || count(/\bskipped=(\d+)/g);
   const failed=count(/^\s*(?:#|ℹ)?\s*(?:fail|cancelled)\s+([1-9]\d*)\s*$/gim) ||
-    count(/^\s*(\d+) (?:failed|flaky|interrupted|did not run)\b/gim) || /^\s*FAILED\b/m.test(text);
+    count(/^\s*([1-9]\d*) (?:failed|flaky|interrupted|did not run)\b/gim) || /^\s*FAILED\b/m.test(text);
   if(failed)return {status:'failed',reason:'runner reported failures'};
-  const summary=key==='x3'?counts(key,text):{};
+  const summary=counts(key,text);
+  if(key==='x3' && ((text.match(/^Ran \d+ tests? in /gm)||[]).length!==1 ||
+      !/^Ran \d+ tests? in [^\n]+\n+OK(?: \((?:skipped=\d+(?:, expected failures=\d+)?|expected failures=\d+)\))?$/m.test(text)))
+    return {status:'unverified',reason:'inconsistent test summary'};
+  if(key!=='x3' && /^[ \t]*(?:#|ℹ) tests \d+/m.test(text) &&
+    (!summary.total || summary.total!==passed+summary.skipped))
+    return {status:'unverified',reason:'inconsistent test summary'};
   const actual=ran-summary.skipped-summary.expectedFailures;
   const verified=key==='x3'?summary.total===ran && actual>0 && /^OK(?:\s*\(.*\))?\s*$/m.test(text):passed>0;
   if(!verified)return {status:'unverified',reason:'no passing tests reported'};
-  return {status:'passed',passed:key==='x3'?actual:passed,skipped:summary.skipped??skipped};
+  return {status:'passed',passed:key==='x3'?actual:passed,skipped:key==='x3'?summary.skipped:skipped};
 }
 
 async function verify(task, execute, save, {allowed=()=>true,retry=false,wait=()=>new Promise(resolve=>setTimeout(resolve,3000))}={}) {

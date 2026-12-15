@@ -25,13 +25,44 @@ interrupted() {
   exit 143
 }
 
+# Only accept the top-level TAP summary. Ignore indented subtests and diagnostics.
+hub_test_passes() {
+  awk '
+    {sub(/\r$/, "")}
+    /^# (tests|pass|fail|cancelled|skipped|todo) / {
+      if (NF!=3 || $3 !~ /^[0-9]+$/ || seen[$2]++) bad=1
+      n[$2]=$3+0
+    }
+    /^not ok / {bad=1}
+    END {
+      if (bad || !seen["tests"] || !seen["pass"] || !seen["fail"] || !seen["cancelled"] ||
+        !seen["skipped"] || !seen["todo"] || n["pass"]<=0 || n["fail"] || n["cancelled"] ||
+        n["tests"]!=n["pass"]+n["skipped"]+n["todo"]) exit 1
+      print n["pass"]
+    }'
+}
+
 run_x3_tests() {
-  local dir=$1 python=$2 home=$3 counts ran skipped
+  local dir=$1 python=$2 home=$3 counts ran skipped expected passed
   counts=$(as_j "cd '$dir' && env -i HOME='$home' PATH='/usr/bin:/bin:/opt/homebrew/bin' '$python' -B -m unittest discover -s tests -q" 2>&1 |
-    awk '/^Ran [0-9]+ tests? in / {n=$2} /^OK .*skipped=/ {split($0,a,"skipped="); s=a[2]+0} END {print n+0,s+0}') || return 1
-  read -r ran skipped <<< "$counts"
-  [ "$ran" -gt "$skipped" ] || return 1
-  note "X3 tests passed ($ran tests, $skipped skipped)."
+    awk '
+      {sub(/\r$/, "")}
+      /^Ran [0-9]+ tests? in / {runs++; n=$2; waiting=1; next}
+      /^FAILED/ {bad=1}
+      waiting && NF {
+        waiting=0
+        if ($0 !~ /^OK( \((skipped=[0-9]+(, expected failures=[0-9]+)?|expected failures=[0-9]+)\))?$/) next
+        ok++
+        if (split($0,a,"skipped=")>1) s=a[2]+0
+        if (split($0,a,"expected failures=")>1) e=a[2]+0
+      }
+      END {
+        if (bad || runs!=1 || ok!=1 || n<=s+e || n>2147483647) exit 1
+        printf "%d %d %d\n",n,s,e
+      }') || return 1
+  read -r ran skipped expected <<< "$counts"
+  passed=$((ran-skipped-expected))
+  note "X3 tests passed ($passed passed of $ran, $skipped skipped, $expected expected failures)."
 }
 
 test_x3_candidate() {
@@ -206,7 +237,9 @@ update_hub() {
     bash -n "$ST/sh/jarvis-bot/install.sh" && bash -n "$ST/sh/jarvis-update/hub-update.sh" || { bad "installer syntax error at ${NEW:0:7}; nothing installed"; rm -rf "$ST"; return; }
     # Owner, Dec 3: run Jarvis's tests on the new code before installing it, as jarvis with a throwaway home, 10 min max.
     # A failing test stops the update (nothing installed). Not marked bad, so a flaky test can simply be retried.
-    if [ -d "$ST/sh/jarvis-bot/test" ]; then
+    if [ ! -d "$ST/sh/jarvis-bot/test" ]; then
+      bad "missing Jarvis test directory at ${NEW:0:7}; nothing installed"; rm -rf "$ST"; return
+    else
       stage tests
       local TH; TH=$(mktemp -d /tmp/hubtest-home.XXXXXX) || { bad "cannot create test home"; rm -rf "$ST"; return; }
       # Tests own their copy. Keep the verified installer tree private to root.
@@ -219,7 +252,11 @@ update_hub() {
         local failed; failed=$(printf '%s\n' "$tout" | grep -E '^not ok' | sed -E 's/^not ok [0-9]+ - //' | head -5 | tr '\n' ';' | cut -c1-300)
         bad "tests fail at ${NEW:0:7} (${failed:-exit $trc}); nothing installed, Jarvis stays on ${OLD:0:7}"; rm -rf "$ST"; return
       fi
-      note "Tests passed on ${NEW:0:7} ($(printf '%s\n' "$tout" | awk '/^# pass/{print $3}') tests)."
+      local passed
+      if ! passed=$(printf '%s\n' "$tout" | hub_test_passes); then
+        bad "empty or inconsistent Jarvis test report at ${NEW:0:7}; nothing installed"; rm -rf "$ST"; return
+      fi
+      note "Tests passed on ${NEW:0:7} ($passed tests)."
       stage hub
     fi
     if [ -d "$APP" ]; then

@@ -240,6 +240,8 @@ The router screen now covers 96 synthetic requests across eight projects. It che
 
 Owner phrase memory accepts single reusable routes. Both turns must qualify before an inferred correction is saved. Explicit teaching takes precedence and stale actions return to classification.
 
+Hub installation requires a complete, consistent TAP summary. X3 preflight and activation exclude expected failures and skips from actual passes. Inconsistent summaries need review before autonomous work continues.
+
 ## Project check evidence
 
 Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.

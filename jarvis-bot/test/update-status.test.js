@@ -18,6 +18,13 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
   const run=spawnSync(bash,['-c',`
     set -uo pipefail
     source "$1"
+    tap() { printf '# tests %s\n# pass %s\n# fail %s\n# cancelled %s\n# skipped %s\n# todo %s\n' "$@"; }
+    [ "$(tap 6 3 0 0 2 1 | hub_test_passes)" = 3 ] || exit 7
+    for counts in "0 0 0 0 0 0" "2 0 0 0 1 1" "4 3 0 0 0 0" "4 3 1 0 0 0" "4 3 0 1 0 0"; do
+      if tap $counts | hub_test_passes; then exit 8; fi
+    done
+    if echo '# pass 1' | hub_test_passes; then exit 9; fi
+    if { tap 2 2 0 0 0 0; tap 2 2 0 0 0 0; } | hub_test_passes; then exit 10; fi
     JH=. OUTD=. J=fixture
     chown() { return 0; }
     mktemp() { mkdir candidate && echo candidate; }
@@ -51,11 +58,20 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
           if [ "$mode" = empty ]; then echo "Ran 0 tests in 0s"; return; fi
           echo "Ran 2 tests in 1s"
           if [ "$mode" = skipped ]; then echo "OK (skipped=2)"; return; fi
+          if [ "$mode" = expected ]; then echo "OK (expected failures=2)"; return; fi
+          if [ "$mode" = mixed ]; then echo "OK (skipped=1, expected failures=1)"; return; fi
+          if [ "$mode" = missing ]; then return 0; fi
+          if [ "$mode" = ambiguous ]; then echo "OK"; echo "Ran 3 tests in 1s"; fi
+          if [ "$mode" = invalid ]; then echo "OK (errors=1)"; return; fi
+          echo "OK (expected failures=1)"
           [ "$mode" != failed ] ;;
         *diff*) [ "$mode" != changed ] ;;
         *) return 1 ;;
       esac
     }
+    for mode in expected mixed missing ambiguous invalid; do
+      if run_x3_tests . python .; then exit 6; fi
+    done
     for mode in sync packages failed empty skipped changed backup; do
       if update_x3 || [ -e restarted ] || [ -e x3-version ] || [ -e activation ] || [ -e candidate ]; then exit 2; fi
     done
@@ -71,6 +87,7 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
   `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:fixtureTimeout(15000)});
   if(run.error)throw run.error;
   assert.equal(run.status,0,run.stderr+run.stdout);
+  assert.match(run.stdout,/1 passed of 2, 0 skipped, 1 expected failures/);
   assert.doesNotMatch(run.stdout,/private/);
 });
 

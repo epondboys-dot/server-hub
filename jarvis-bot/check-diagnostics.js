@@ -58,6 +58,7 @@ const guidance={
   'browser unavailable':'Verify the Playwright browser installation in the shared checkout.',
   'missing prerequisite':'Check the test runner and installed project dependencies.',
   'no passing tests reported':'Check test discovery and skipped tests.',
+  'inconsistent test summary':'Check the runner summary for missing results or conflicting totals. Rerun before accepting this change.',
   'syntax or compiler error':'Check compilation of the changed files first.',
   'runtime error':'Reproduce the exception against the changed code.',
   'assertion failed':'Compare the failing assertion with behavior before the change.'
