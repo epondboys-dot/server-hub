@@ -156,6 +156,11 @@ test('only the original owner can release an ordered dependency on a planner cla
   assert.match(f.p.decisions('hq'),/owner verified completion/);
   assert.match(f.p.summary(),/owner verified completion/);
   assert.equal(f.p.dashboard('hq','1').goals.x3.phase,'Ready for idle time');
+  f.state.tasks.T1.dismissed=true;
+  assert.match(f.p.summary(),/prerequisite completion changed/);
+  await f.tick();
+  assert.equal(f.actions.length,0);
+  delete f.state.tasks.T1.dismissed;
   await f.tick();
   assert.match(f.actions[0],/^plan x3/);
 });
@@ -813,6 +818,38 @@ test('one preview covers selected projects and never expands plan-only permissio
     assert.match(f.say('confirm autopilot'),/No current/);
   }
 });
+test('new editable handoffs require the original suite and independent review on the merged revision',async()=>{
+  for(const patch of [{review:null},{checkResults:[]},{goalReview:false},{cancelRequested:true},
+    {request:'changed'},{workflow:{checks:[]}},{mergedHead:undefined},{mergedHead:'c'.repeat(40)}]){
+    const f=fixture();
+    f.enable('x3 then hub');
+    await f.tick();
+    const t=f.state.tasks.T1;
+    Object.assign(t,{merged:true,mergedHead:t.checkedHead},patch);
+    f.advance();
+    assert.match(f.say('project queue'),/waiting for verified x3 merge/);
+    assert.match(f.say('project queue'),/details T1/);
+    assert.equal(f.p.dashboard('hq','1').goals.hub.phase,'Verify prerequisite');
+    await f.tick();
+    assert.ok(!f.actions.some(cmd=>cmd.startsWith('plan hub')));
+  }
+  const old=fixture();
+  old.enable('x3 then hub');
+  delete old.state.autopilot.jobs.hub.after.verifyMerge;
+  await old.tick();old.advance();old.state.tasks.T1.merged=true;
+  await old.tick();
+  assert.ok(old.actions.some(cmd=>cmd.startsWith('plan hub')));
+});
+test('planning-only dependencies keep manual merges and reject cancelled work',async()=>{
+  const f=fixture();
+  f.enable('bridges then x3');
+  await f.tick();f.advance();
+  Object.assign(f.state.tasks.T1,{status:'done',merged:true,cancelRequested:true});
+  assert.match(f.say('project queue'),/goal or task changed/);
+  delete f.state.tasks.T1.cancelRequested;
+  await f.tick();
+  assert.ok(f.actions.some(cmd=>cmd.startsWith('plan x3')));
+});
 test('ordered projects wait for their own exact predecessor and survive unrelated merges',async()=>{
   const f=fixture();
   assert.match(f.say('start autopilot for retro then x3 then bridges'),/retro → x3 → bridges/);
@@ -823,6 +860,7 @@ test('ordered projects wait for their own exact predecessor and survive unrelate
   await f.tick();
   assert.equal(f.actions.length,2);
   f.state.tasks.T1.merged=true;
+  f.state.tasks.T1.mergedHead=f.state.tasks.T1.checkedHead;
   await f.tick(); f.advance();
   assert.match(f.actions[2],/^plan x3/);
   f.enable('x3');

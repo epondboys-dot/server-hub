@@ -109,19 +109,38 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     save(); // Reserve before launch so failed attempts and restarts count.
   }
   const jobs=()=>Object.values(state.autopilot?.jobs || {});
+  function completion(j,t){
+    return j.paused==='agent reports goal complete' && t && t.id===j.task && t.status==='answered' &&
+      t.plan?.trim()==='GOAL COMPLETE' && t.profile==='owner' && t.kind==='plan' &&
+      t.channel===j.channel && t.autopilot===j.key && t.request===j.goal && t.repo===j.repo &&
+      !t.dismissed && !t.cancelRequested;
+  }
   function dependency(j) {
     if(!j.after) return '';
     const {name,key,repo}=j.after;
     const previous=state.autopilot.jobs[name];
     if(previous?.key!==key || previous.repo!==repo || projects[name]!==repo ||
       previous.channel!==j.channel || previous.user!==j.user) return 'prerequisite changed, replan '+j.name;
+    const claim=state.tasks[previous.task];
     if(previous.paused==='agent reports goal complete' && (!j.after.requireEvidence ||
-        previous.completionAccepted && previous.completionAccepted===previous.task)) return '';
-    const merged=Object.values(state.tasks).some(t=>t.autopilot===key && t.repo===repo &&
+        previous.completionAccepted && previous.completionAccepted===previous.task &&
+        (!j.after.verifyMerge || completion(previous,claim)))) return '';
+    const merged=Object.values(state.tasks).filter(t=>t.autopilot===key && t.repo===repo &&
       t.channel===j.channel && t.profile==='owner' && t.kind==='plan' && t.merged && !t.dismissed);
-    if(merged)return '';
+    if(merged.some(t=>!j.after.verifyMerge || (!t.cancelRequested && t.request===previous.goal &&
+      (!canEdit(name,previous.goal) || (t.goalReview && matchesSuite(previous,t.workflow) && evidence.verified(t))))))return '';
+    if(j.after.verifyMerge && previous.paused==='agent reports goal complete' && !completion(previous,claim))
+      return 'prerequisite completion changed, replan '+j.name;
     if(j.after.requireEvidence && previous.paused==='agent reports goal complete')
       return 'waiting for owner to verify '+name+' · review '+previous.task+' then say “accept completion '+previous.task+'”';
+    if(merged.length){
+      const t=merged.at(-1);
+      const reason=t.cancelRequested || t.request!==previous.goal?'goal or task changed':
+        !matchesSuite(previous,t.workflow) || evidence.missingChecks(t).length?'missing or changed check suite':
+        !t.checkedHead || t.checkedHead!==t.mergedHead?'merged revision unverified':
+        !t.goalReview || evidence.reviewGap(t)?'independent review incomplete':'checks need attention';
+      return 'waiting for verified '+name+' merge · '+reason+(/^T\d+$/.test(t.id)?' · details '+t.id:'');
+    }
     return 'waiting for '+name+' merge or goal completion';
   }
   const live=j=>!j.paused && j.until>now() && state.autopilot?.jobs[j.name]===j && !dependency(j);
@@ -188,7 +207,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       'No recent outstanding tasks recorded here'+(only?' for '+only:'')+'.';
   }
   function status(j) {
-    if(j.paused==='agent reports goal complete' && j.task && j.completionAccepted===j.task)return 'owner verified completion';
+    if(j.task && j.completionAccepted===j.task && completion(j,state.tasks[j.task]))return 'owner verified completion';
     if(j.paused) return j.paused;
     if(j.until<=now()) return 'expired';
     const wait=dependency(j);
@@ -316,10 +335,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     if(accept){
       const t=state.tasks[accept[1].toUpperCase()];
       const j=jobs().find(g=>g.task===t?.id && g.user===user && g.channel===channel && g.repo===projects[g.name]);
-      if(!t || !j || j.paused!=='agent reports goal complete' || j.until<=now() || j.inFlight ||
-         t.status!=='answered' || t.plan?.trim()!=='GOAL COMPLETE' || t.profile!=='owner' || t.kind!=='plan' ||
-         t.channel!==channel || t.autopilot!==j.key || t.request!==j.goal || t.repo!==j.repo ||
-         t.dismissed || t.cancelRequested || !jobs().some(g=>g.after?.requireEvidence && g.after.key===j.key && g.name!==j.name && g.user===user && g.channel===channel))
+      if(!j || !completion(j,t) || j.until<=now() || j.inFlight ||
+         !jobs().some(g=>g.after?.requireEvidence && g.after.key===j.key && g.name!==j.name && g.user===user && g.channel===channel))
         return 'No matching completion awaiting your verification here.';
       j.completionAccepted=t.id;
       save();
@@ -418,7 +435,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
           goalReview:true,independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,saveForSetup:true,engines:name==='retro'?p.engines:[],
           layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
-        if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key,requireEvidence:true};
+        if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key,requireEvidence:true,verifyMerge:true};
       }
       save();
       return 'Autopilot enabled for seven days. I’ll start when idle and report outcomes here.\n'+summary();
@@ -443,7 +460,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       request:goals.retro,layoutCheck:true})?.checks.includes('layout')===true;
     pending.set(key,{list,goals,ordered,engines,layoutCheck,expires:now()+300000});
     return [start.goals?list.map(n=>n+' — '+goals[n]).join('\n'):'Standing goal — '+goal,
-      ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first recorded merge or your acceptance of a planner completion report.',
+      ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first qualifying merge or your acceptance of a planner completion report. For editable goals, checks and independent review must cover the merged revision.',
       list.length>1 && (start.goals?'Each project gets its own goal.':'Each selected project receives this same goal.')+' Confirmation replaces their standing goals.',
       'One delayed planning retry for a temporary Git outage or agent limit, within existing caps.',
       budget()+' including retries and reviews.',
@@ -591,7 +608,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         j.paused?'Paused':s==='expired'?'Expired':s==='running'?'Running':
         s==='ready'?(available()?'Ready for idle time':'Waiting for budget'):
         s.startsWith('review retry')?'Review retry pending':s.includes('retry when idle')?'Retry pending':
-        s.startsWith('waiting for owner')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
+        s.startsWith('waiting for owner') || s.startsWith('waiting for verified')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
         s.startsWith('waiting for')?'Waiting on other work':s.startsWith('plan saved')?'Plan saved':
         s==='cycle limit reached'?'Cycle limit reached':'Needs attention';
       const task=state.tasks[j.task];
