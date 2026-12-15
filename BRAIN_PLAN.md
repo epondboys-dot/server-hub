@@ -246,6 +246,8 @@ One owner request runs synthetic routing, retrieval, coding and visual readout c
 
 ## Operational checks
 
+The HQ dashboard now builds its seven-day timeline on demand from existing plan timestamps. It includes only task IDs, project labels, times and fixed milestone descriptions. Watch refreshes skip timeline calculations. The offline copy supports local filtering and read-aloud without a new service.
+
 Mobile follow-up uses a five-minute in-memory watch on one private HQ card per owner. No agent budget is spent. Project priorities distinguish saved plans and pending review retries from running work. Verified completions appear consistently in HQ and the dashboard. Repair summaries require the existing verification rules before reporting a successful retest.
 
 New editable goals require an independent review tied to a changed line and the requested milestone. One delayed read-only review retry can recover from unavailable paid capacity. Newly ordered goals require an owner-confirmed completion when no merge is recorded. Project cards, playbook and searchable passages now publish in one transaction.

@@ -42,6 +42,19 @@ details p,footer{font-size:14px;color:#9eb6c5}
 details p{margin:0 0 15px 22px}
 footer{margin:24px 0}
 #phase{color:#8cebd9}
+#activity{margin:22px 0 0;padding:18px;border:1px solid #233744;border-radius:20px;background:#0d1821}
+#activity h2{margin:0}
+#activity input{width:100%;min-width:0;background:#080f16;border:1px solid #365263;border-radius:12px;color:inherit;padding:11px;font:inherit;margin:14px 0 6px}
+#activity input:focus{outline:2px solid #8cebd9}
+#events{list-style:none;padding:0;margin:0}
+#events li{position:relative;padding:12px 0 8px 20px;display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:14px}
+#events li:before{content:'';position:absolute;top:18px;left:0;width:8px;height:8px;border-radius:50%;background:#8cebd9}
+#events li[data-issue]:before{background:#f6b473}
+#events li:not(:last-child):after{content:'';position:absolute;left:3px;top:29px;bottom:-15px;border-left:1px solid #365263}
+#events time{font-size:12px;color:#a3bbc9;text-align:right;align-self:center}
+#events span{grid-column:1/-1;color:#bdd0db}
+#activity p{font-size:13px;margin:10px 0 0}
+#more{width:100%;margin-top:12px}
 </style>
 <main>
 <header>JARVIS <small id="stamp">Preview · sample data</small></header>
@@ -54,6 +67,14 @@ footer{margin:24px 0}
 <div role="status" id="status"></div>
 <audio hidden controls></audio>
 </section>
+<div id="activity">
+<div class="row"><h2>What changed?</h2><small>Last 7 days</small></div>
+<input type="search" id="filter" placeholder="Find a task, project or event" aria-label="Filter recent milestones" autocomplete="off" spellcheck="false">
+<ol id="events"></ol>
+<button id="more" hidden>Show more</button>
+<p id="count" role="status"></p>
+<button id="readEvents" hidden>Read updates</button>
+</div>
 <h2>Project details</h2>
 <div id="items"></div>
 <footer>This preview uses invented examples. No server connection or commands. Mic tests stay on this device for up to 15 seconds of recording. Switch projects or leave to clear the clip.</footer>
@@ -64,6 +85,12 @@ const $=s=>document.querySelector(s);
 /* BEGIN DATA */
 const snapshot=null;
 const names=['X3','Bridges','Hub'];
+const sampleTime=Date.now();
+const timelines=[
+  [[sampleTime-600000,'X3','T52','Work finished · checks verified'],[sampleTime-1200000,'X3','T52','Work authorized'],[sampleTime-3600000,'X3','T52','Task created']],
+  [[sampleTime-7200000,'Bridges','T51','Work finished']],
+  [[sampleTime-86400000,'Hub','T50','Task created']]
+];
 const examples=[
   ['Owner review','One decision on X3','The booking fix passed its checks. Review the change before merging. The live schedule is unchanged.',
     ['Booking overlap','Checked','Two requests for the last spot produced one booking in a sample test.'],
@@ -131,13 +158,40 @@ function stopInput(){
 function reset(){
   generation++;
   if(spoken)window.speechSynthesis.cancel();
-  spoken=null;listen.textContent='Read aloud';stopInput();
+  spoken=null;listen.textContent='Read aloud';$('#readEvents').textContent='Read updates';stopInput();
   audio.pause();audio.removeAttribute('src');audio.load();audio.hidden=true;
   if(url)URL.revokeObjectURL(url);url=null;
   mode.textContent=idleLabel;statusLine.textContent='';
 }
+let current=0,expanded=false;
+function activity(){
+  const entries=timelines[current];
+  const query=$('#filter').value.toLowerCase().trim();
+  const matches=entries.filter(([,project,id,event])=>
+    [project,id,event].join(' ').toLowerCase().includes(query));
+  const shown=expanded?matches:matches.slice(0,4);
+  $('#events').replaceChildren(...shown.map(([at,project,id,event])=>{
+    const li=document.createElement('li'),title=document.createElement('strong'),
+      time=document.createElement('time'),label=document.createElement('span');
+    title.textContent=project+' · '+id;
+    time.dateTime=new Date(at).toISOString();
+    time.textContent=new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    label.textContent=event;
+    if(/issue|failed|interrupted/.test(event))li.dataset.issue='';
+    li.append(title,time,label);return li;
+  }));
+  $('#more').hidden=matches.length<=4;
+  $('#readEvents').hidden=!shown.length;
+  $('#more').textContent=expanded?'Show fewer':'Show all '+matches.length;
+  $('#count').textContent=!entries.length?'No dated HQ plan activity in this period.':
+    !matches.length?'No match in these '+entries.length+' recent milestones.':
+    shown.length+' of '+matches.length+' shown · Latest 12 milestones only. Merges do not verify deployment.';
+}
+$('#filter').oninput=()=>{if(spoken)reset();expanded=false;activity();};
+$('#more').onclick=()=>{if(spoken)reset();expanded=!expanded;activity();};
 function select(index){
   reset();
+  current=index;expanded=false;$('#filter').value='';activity();
   document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
   const [phase,title,brief,...items]=examples[index];
   $('#phase').textContent=phase;$('h1').textContent=title;$('#brief').textContent=brief;
@@ -146,20 +200,27 @@ function select(index){
     s.textContent=title;v.textContent=state;s.append(v);p.textContent=body;d.append(s,p);return d;
   }));
 }
-listen.onclick=()=>{
+function speak(button,text){
   if(spoken){reset();return;}
   reset();
+  const feedback=message=>{
+    statusLine.textContent=message;
+    if(button!==listen)statusLine.scrollIntoView({block:'nearest'});
+  };
   const synth=window.speechSynthesis;
   const voice=synth?.getVoices().find(v=>v.localService && /^en[-_]/i.test(v.lang));
-  if(!voice){statusLine.textContent='No local English voice available. Check your device voices or try again.';return;}
+  if(!voice){feedback('No local English voice available. Check your device voices or try again.');return;}
   const key=generation;
   const stale=snapshot && (Date.now()-snapshot>=900000 || Date.now()<snapshot);
-  spoken=new SpeechSynthesisUtterance((stale?'Saved report. Refresh in Discord for current results. ':'')+$('h1').textContent+'. '+$('#brief').textContent);
+  spoken=new SpeechSynthesisUtterance((stale?'Saved report. Refresh in Discord for current results. ':'')+text);
   spoken.voice=voice;spoken.lang=voice.lang;
   spoken.onend=()=>{if(key===generation)reset();};
-  spoken.onerror=()=>{if(key===generation){reset();statusLine.textContent='Could not play the local voice.';}};
-  listen.textContent='Stop voice';mode.textContent='Speaking';draw(1);synth.speak(spoken);
-};
+  spoken.onerror=()=>{if(key===generation){reset();feedback('Could not play the local voice.');}};
+  button.textContent='Stop voice';mode.textContent='Speaking';draw(1);synth.speak(spoken);
+}
+listen.onclick=()=>speak(listen,$('h1').textContent+'. '+$('#brief').textContent);
+$('#readEvents').onclick=()=>speak($('#readEvents'),'Latest first. '+Array.from(document.querySelectorAll('#events li'),
+  li=>Array.from(li.children,el=>el.textContent).join('. ')).join('. '));
 talk.onclick=async()=>{
   if(recorder){stopInput();return;}
   reset();const key=generation;

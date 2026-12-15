@@ -2,6 +2,10 @@
 
 ## Using HQ from Discord
 
+Type “Show my X3 dashboard” or “Open dashboard for Retro” in HQ to start on one project. Tap **What changed?** for a separate private timeline without stopping a watch. The overview combines all HQ projects. Project views narrow the list to one. Each shows at most 12 dated milestones in the last seven days, newest first. These are timestamps from current plan records, so retries can replace earlier times and deleted or dismissed plans are absent. A recorded merge alone cannot confirm deployment.
+
+In the offline HTML copy you can filter each timeline by task number, project or event. **Read updates** speaks only visible events using a local English voice if available. The filter runs on the device. **Save copy** includes the timelines for every HQ project even when you start on one project. Keep the file private.
+
 In HQ you can also send a voice note saying “Jarvis, show my mobile dashboard”. A matching local transcript offers the same button without storing a training example. Other voice requests still need transcript review. Project voice restrictions still apply.
 
 Tap **Watch for 5 min** on the overview or a project to check saved records every 15 seconds. Changes edit the same private message. The timestamp marks the latest displayed snapshot. Closing Discord may leave the watch running until its deadline. **Stop watching**, **Refresh** or switching projects ends it early. Only one watch runs per owner. After a bot restart or failed edit, refresh manually. The offline copy never follows a watch.

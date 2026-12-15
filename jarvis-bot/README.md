@@ -363,6 +363,8 @@ If a required runtime, helper or test path is missing before planning, a newly a
 
 ## Brain operations
 
+Type “Show my X3 dashboard” in HQ to start on a specific project. **What changed?** shows the latest 12 recorded HQ plan milestones over seven days, without interrupting a watch. The offline copy includes searchable timelines for all HQ projects and device read-aloud for visible results. Use text for X3 and Bridges.
+
 For a hands-free request send a voice note in HQ saying “Show my mobile dashboard”, then tap **Open dashboard**. **Watch for 5 min** checks saved status every 15 seconds and updates the private card on changes. Each owner can watch one view. Tap **Stop watching**, refresh or select another project to end it. A restart clears watches.
 
 In owner HQ, tap **Open dashboard** on the startup message or ask “Show my dashboard”. Only the launcher is public to the channel. Each tap checks owner access in the configured HQ channel. The private view covers owner plans recorded there and your HQ goals. It excludes activity from other channels, including founders and restricted X3 work. Each refresh reads saved state without starting agents, testing a deployment or changing approvals.

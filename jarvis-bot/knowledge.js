@@ -439,7 +439,7 @@ async function writePlaybook(d, taskDocs, feedback, talk, usage, now, log, progr
     .map(f => fs.readFileSync(path.join(reportsDir, f),'utf8').slice(-2000)).join('\n') : '';
   const material = [recent, reports, usage.map(u => u.text).join('\n'), talk.map(t => t.text).join('\n'), reviews && `Owner reviews:\n${reviews}`].filter(Boolean).join('\n\n');
   if (!material.trim()) return;
-  const fp = sha('playbook-v4\n'+material);
+  const fp = sha('playbook-v5\n'+material);
   if(reuseCard(d,stagedCards,PLAYBOOK,fp) || !cards)return;
   log('writing the agents playbook'); progress('Writing the agents playbook with Ollama');
   const card = await generate(`You are Jarvis, the owner's home AI hub, learning from the coding agents you dispatch (Claude Code and Codex) and from how the owner talks to you. From the material below, write your playbook. Markdown, under 600 words, these headings:
@@ -449,7 +449,7 @@ New editable autopilot goals allow one local retry per cycle for a busy port or 
 New editable Retro goals check desktop and phone layout in offline WebKit after a successful build. The preview lists this check. It measures overflow, control access and catalog navigation. It cannot verify a physical phone or visual quality.
 Repair credit requires a file change, passing checks and clear review of the tested commit. A merged fix must match that revision before the same goal can reuse it as a reference. Confirm task merges in the same account and channel as the preview.
 Missing prerequisites before planning can receive two automatic rechecks on new editable goals. Check the reported time before restarting. Jarvis does not install missing packages or change permissions.
-In owner HQ type or say “Show my mobile dashboard”, then tap Open dashboard. Watch for 5 min checks the selected view every 15 seconds and updates the private card on change. Refresh or switching projects stops watching. Hear briefing speaks the status. Save copy includes all HQ project summaries. The dashboard cannot approve or start work.
+In owner HQ type “Show my X3 dashboard” for X3 or say “Show my mobile dashboard” for the overview. X3 and Bridges voice exclusions still apply. Tap Open dashboard. What changed? lists up to 12 recorded HQ plan milestones from the last seven days. Watch for 5 min checks the selected view every 15 seconds and updates the private card on change. Refresh or switching projects stops watching. Hear briefing speaks the status. Save copy includes all HQ project summaries and recent milestones. The dashboard cannot approve or start work.
 In owner HQ “What will you work on next?” shows your current autopilot queue. Due review retries come first, then saved plans, then ready projects with fewer cycles used. At equal cycle counts new work precedes retries and X3 leads ties. Agent capacity and project readiness can change the order.
 Owner HQ autopilot needs a confirmed seven-day goal. Only X3, Hub and Retro can proceed to branch edits, local checks and one repair. Other projects stop at planning. Wait for owner review and merge. Use autopilot status or pause autopilot in owner HQ.
 In owner HQ “Show me the X3 roadmap” or “show me the project roadmap” shows recent merged milestones and proposed steps. “Renew autopilot for all” previews eligible goals for another seven days. Only the original owner can confirm here. Pauses and unfinished work require review.
