@@ -461,6 +461,7 @@ In HQ “Test my local models” checks code repair choices, retrieval, numeric 
 “Should we switch models?” checks installed model digests and the last owner bake-off. A changed model or a result over 30 days old needs retesting. Synthetic scores alone cannot select a replacement.
 The 96 synthetic router cases cover all eight projects, spelling, follow-ups, switches, read-only boundaries, ordered requests, refusals and second-step task IDs without execution. Ask “How are my models doing?” for scores. Runtime errors are separate from routing misses. Never treat these as owner holdout results.
 Model watch checks public Ollama listings daily. Support proposals are unconfirmed. Disk size does not establish runtime fit. Never install or change a model based on a listing.
+Teach one reusable report or project route at a time. A correction cannot overwrite explicit teaching. Teach the phrase again to replace it. Chained requests and task references are unsuitable as shortcuts.
 Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal has one repair per cycle shared between tests and review. A corrected commit gets fresh checks and can receive a second paid review.
 Proposed next steps need fresh planning. A saved plan waiting for idle time resumes automatically when eligible. Interrupted agent runs require review.
 In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. These are historical observations. Use the recorded suite and age when explaining them.

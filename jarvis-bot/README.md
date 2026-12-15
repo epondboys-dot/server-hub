@@ -269,6 +269,8 @@ If a future video or other Messages feature warrants activation, first choose a 
 ### Communication feedback
 Teach a phrase with "when I say morning numbers, I mean desk report". Check `phrases` and remove mistakes with `forget phrase <n>`. Current phrases replace stale route examples at collection. Exact repeats bypass inference and similar messages use up to 40 examples. Chat selects up to three relevant lines of command help locally. This changes context only.
 
+Teach one available report or one project route at a time. Task references, revisions and chained requests depend on conversation context and cannot become shortcuts. Both messages in a correction must qualify for learning. An inferred correction leaves explicit, voice and verified phrases intact. Teach the phrase again to replace it. If an action disappears, Jarvis routes the message again.
+
 Use `training accept T<n>` after verifying an answer, or `training withdraw T<n>`. Check `training` for held-out routes. Compare the installed helper using `bakeoff fast qwen3.5:4b` when idle. Require at least 20 held-out examples and 90% accuracy before considering a switch. No automatic fine-tuning or promotion.
 
 ### Owner feedback and storage review

@@ -2038,8 +2038,7 @@ function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
 }
 
 // ---- learned phrasing (owner, Nov 25: "this is an evolving communication pattern ... we need to grow it") ----
-// Every correction ("no, I wanted a report") and every "when I say X, I mean Y" is kept in ~/hub/phrases.json and shown
-// to the router as examples; an exact repeat of a learned phrase skips the model entirely.
+// Only reusable, single-step routes can bypass classification.
 const PHRASES_FILE = path.join(HOME, 'hub', 'phrases.json');
 function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, 'utf8')).filter(training.mayLearn); } catch { return []; } }
 // Owner, Dec 7: phrases, projects and commands will all be mixed, and the list keeps growing. The router used to see
@@ -2063,11 +2062,30 @@ function phrasesFor(text, list, max = 40, newest = 10) {
 function phraseId(p) {
   return require('node:crypto').createHash('sha256').update(JSON.stringify([p.text,p.route.intent,p.route.action,p.route.project])).digest('hex').slice(0,12);
 }
-function savePhrases(list) { fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true }); fs.writeFileSync(PHRASES_FILE, JSON.stringify(list, null, 1), { mode: 0o600 }); }
+function savePhrases(list) {
+  fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true });
+  const tmp=PHRASES_FILE+'.'+process.pid+'.tmp';
+  try {
+    fs.writeFileSync(tmp,JSON.stringify(list,null,1),{mode:0o600});
+    fs.renameSync(tmp,PHRASES_FILE);
+  } finally { fs.rmSync(tmp,{force:true}); }
+}
 const norm = t => String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function reusable(route, actions) {
+  if (!route || route.contextual || route.then?.length || route.task || route.sameAs || route.revise || route.clarify) return false;
+  if (route.intent === 'action') return Object.hasOwn(actions,route.action) && typeof actions[route.action]?.run === 'function';
+  return ['look','work'].includes(route.intent) && Object.hasOwn(PROJECTS,route.project) && !route.action;
+}
+function eligibleMessage(ctx,text,repo,route) {
+  return ctx.ownerProfile && !ctx.noClarify && !route.contextual && !route.then?.length &&
+    !/\bT\d+\b/i.test(text) &&
+    training.mayLearn({training:ctx.training,text,repo,route,request:route.request});
+}
 function learnPhrase(text, route, meta = {}) {
   if (!norm(text) || text.length > 200 || !training.mayLearn({ ...meta, text, route })) return false;
-  const list = loadPhrases().filter(p => norm(p.text) !== norm(text));
+  const all=loadPhrases();
+  if(meta.source==='correction' && all.some(p=>norm(p.text)===norm(text) && p.source!=='correction'))return false;
+  const list = all.filter(p => norm(p.text) !== norm(text));
   list.push({ ...meta, text: String(text).slice(0, 200), route: { intent: route.intent, action: route.action || null, project: route.project || null }, at: new Date().toISOString() });
   savePhrases(list);
   return true;
@@ -2088,7 +2106,7 @@ function recentTasksText(limit = 8, channel) {
 async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null, channel) {
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = require('./router-prompt').systemPrompt(actions);
-  const learned = phrasesFor(text, loadPhrases()).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
+  const learned = phrasesFor(text, loadPhrases().filter(p=>reusable(p.route,actions))).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
     `Current focus project: ${focus ? NAME_OF[focus] : 'none'}`,
@@ -2106,7 +2124,11 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
       project: PROJECTS[o.project] ? o.project : null, task: tid(o.task), sameAs: tid(o.same_as), urgent: o.urgent === true, request: String(o.request || fallback || '').trim() || fallback };
   };
   const main = step(j, text);
+  // Execution drops unknown task IDs and chat follow-ups. Their presence still
+  // makes the original message unsuitable as a permanent single-step alias.
+  const contextual=Boolean(j.then?.length || [j.task,j.same_as].some(id=>id && id!=='none'));
   return { ...main, revise: j.revise === true, corrects: j.corrects_previous === true,
+    contextual,
     then: (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')).filter(x => x.intent !== 'chat'),
     orderMatters: j.order_matters === true,
     clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '',
@@ -2254,14 +2276,22 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // "When I say X, (I mean|show me|give me|do) Y": learn it, then do it.
   const teach = /^(?:when|if|whenever) i (?:say|ask(?: for)?|type)\s+["“']?(.+?)["”']?\s*,?\s*(?:i mean|that means|it means|show me|give me|do|run|send me|i want)\s+(.+)$/i.exec(t0);
   if (teach) {
+    if (!eligibleMessage(ctx,t0,state.focus[channel],{})) {
+      await reply('Phrase not saved. Teaching requires an eligible owner message outside Bridges and X3.');
+      return true;
+    }
     let r; try { r = await classify(teach[2], cfg, [], state.focus[channel], null, actions,null,channel); } catch (e) { return false; }
     if (r.intent === 'chat') { await reply(`I couldn't tie "${teach[2]}" to something I can do. Try naming a command, like \`desk report\` or \`status\`.`); return true; }
-    if (!learnPhrase(teach[1], r)) { await reply('Phrase not saved. Use a short, non-sensitive owner phrase outside Bridges and X3.'); return true; }
+    if (!reusable(r,actions) || !eligibleMessage(ctx,t0,PROJECTS[r.project],r) ||
+        !learnPhrase(teach[1], r,{profile:'owner'})) {
+      await reply('Phrase not saved. Teach one report or one project request at a time, without a task reference.');
+      return true;
+    }
     await reply(`Learned: "${teach[1]}" → ${describeRoute(r, actions)}. (\`phrases\` lists what I've learned.)`);
     return true;
   }
   // Exact repeat of a learned phrase: no model needed.
-  const known = loadPhrases().find(p => norm(p.text) === norm(t0));
+  const known = loadPhrases().find(p => norm(p.text) === norm(t0) && reusable(p.route,actions));
 
   // Cheap pre-check: is a project word in the message? Then it can set the focus even for chat.
   // Addressing him by name ("Jarvis, what's next on the goalie clear?") is not a project word (Dec 3 sweep).
@@ -2304,7 +2334,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   // Dec 8: show how a misspelled message was read, and keep the pair so the local model learns the owner's typing.
   if (!known && c.corrected) {
     const fixed = require('./spelling').check(t0, c.corrected);
-    if (fixed) { await reply(require('./spelling').line(fixed)); if (ctx.ownerProfile && training.mayLearn({repo:PROJECTS[c.project] || focus,training:ctx.training})) require('./spelling').record(t0, fixed); }
+    if (fixed) { await reply(require('./spelling').line(fixed)); if (eligibleMessage(ctx,t0,PROJECTS[c.project] || focus,c)) require('./spelling').record(t0, fixed); }
   }
   // After the owner answered one question, only give up if the answer still left nothing to do; a clear route goes ahead
   // even when the model would like to ask again.
@@ -2323,8 +2353,8 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.
   if (!ctx.noClarify && c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
-    if (ctx.ownerProfile && !c.then?.length && ['action','look','work'].includes(c.intent) &&
-        training.mayLearn({text:t0}) && learnPhrase(prev.text, c, {source:'correction',profile:'owner'})) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
+    if (prev.learnable && reusable(c,actions) && eligibleMessage(ctx,t0,repo || focus,c) &&
+        learnPhrase(prev.text, c, {source:'correction',profile:'owner'})) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
   }
   // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
   // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
@@ -2356,6 +2386,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     }
   }
   const origin = { speaker: clarifyKey, at: Date.now(), text: t0, request: c.request, pickFrom: c.pickFrom || t0, repo, tasks: [], route: { intent: c.intent, action: c.action || null, project: c.project || null } };
+  origin.learnable=Boolean(eligibleMessage(ctx,t0,repo || focus,c) && (c.intent==='chat' || reusable(c,actions)));
   lastRoute.set(channel, origin);
   if (c.intent === 'chat' && !(c.then || []).length) return false;
   let steps = [...(c.intent !== 'chat' ? [{ ...c, repo, first: true }] : []), ...(c.then || []).map(st => ({ ...st, repo: PROJECTS[st.project] || null }))];

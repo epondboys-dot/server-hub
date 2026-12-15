@@ -334,3 +334,50 @@ test('correction is attributed to the same owner and cannot teach from another s
   await say('no check sixes','a');
   assert.ok(tasks.loadPhrases().some(p=>p.text==='check sudden death rules' && p.source==='correction'));
 });
+
+test('teaching rejects contextual aliases and respects both sides of a correction',async()=>{
+  const {channel,replies}=setup();
+  const say=(text,extra={})=>tasks.converse(text,'owner',{},async m=>replies.push(m),
+    {channel,userId:'a',ownerProfile:true,history:[],...extra});
+  const before=tasks.loadPhrases();
+  const look={intent:'look',project:'retro'};
+  for(const patch of [{then:[{intent:'chat'}]},{then:[look]},{task:'T99999'},{same_as:'T99999'},
+    {clarify:'which?'},{revise:true},{project:null},{intent:'merge'}]){
+    route={...look,...patch};
+    await say('when I say arcade stats, I mean examine the scores');
+    assert.match(replies.at(-1),/not saved/);
+  }
+  route=look;
+  for(const extra of [{ownerProfile:false},{training:'never'},{training:false},{training:'off'}])
+    await say('when I say arcade stats, I mean examine the scores',extra);
+  for(const [i,first,second] of [[1,'off','on'],[2,'on','off'],[3,'never','on'],[4,'on',false]]){
+    route={intent:'chat'};
+    await say('arcade totals '+i,{training:first});
+    route={...look,corrects_previous:true};
+    await say('no use retro',{training:second});
+  }
+  assert.deepEqual(tasks.loadPhrases(),before);
+});
+
+test('explicit aliases outrank inferred corrections and stale actions go back to the router',async()=>{
+  const {channel,calls}=setup();
+  let runs=0;
+  const actions={usage:{label:'usage',run:async()=>{runs++;}}};
+  const say=(text,available=actions)=>tasks.converse(text,'owner',{},async()=>{},
+    {channel,userId:'a',ownerProfile:true,history:[],actions:available});
+  route={intent:'action',action:'usage'};
+  await say('when I say meter reading, I mean show usage');
+  route={intent:'chat'};
+  await say('meter reading');
+  assert.equal(runs,1);
+  route={intent:'look',project:'hub',corrects_previous:true};
+  await say('no check hub');
+  assert.ok(calls.length);
+  assert.equal(tasks.loadPhrases().find(p=>p.text==='meter reading').route.action,'usage');
+  route={intent:'chat'};
+  const count=requests.length;
+  await say('meter reading',{});
+  assert.equal(requests.length,count+1);
+  assert.doesNotMatch(requests.at(-1).messages[1].content,/meter reading" ->/);
+  assert.equal(runs,1);
+});
