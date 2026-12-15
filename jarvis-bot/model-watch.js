@@ -53,7 +53,10 @@ let pending;
 async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
   if(cfg.MODEL_WATCH==='off') return null;
   const last=read(dir,'watch.json');
-  if(last.checked && now-last.checked<86400000) return last;
+  const configured=[...new Set((cfg.MODEL_WATCH_FAMILIES||'qwen4,gemma4,qwen3-embedding')
+    .split(',').map(s=>s.trim()).filter(s=>family.test(s)))].slice(0,6);
+  if(last.checked && now>=last.checked && now-last.checked<86400000 &&
+    JSON.stringify(last.configured)===JSON.stringify(configured)) return last;
   if(pending) return pending;
   pending=(async()=>{
     const errors=[];
@@ -65,8 +68,8 @@ async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
       source(newest,families,last.listed,'library'),
       source(proposed,s=>proposals(JSON.parse(s)),last.ideas,'proposals')
     ]);
-    const watched=[...new Set([...(cfg.MODEL_WATCH_FAMILIES||'qwen4,gemma4,qwen3-embedding').split(',').map(s=>s.trim()).filter(s=>family.test(s)).slice(0,6),...listed.slice(0,3)])];
-    const catalog=(await Promise.all(watched.map(name=>source('https://ollama.com/library/'+name+'/tags',s=>tags(s,name),
+    const watched=[...new Set([...configured,...listed.slice(0,3)])];
+    const catalog=(await Promise.all(watched.map(name=>source('https://ollama.com/library/'+name+'/tags',s=>tags(s,name).map(r=>({...r,observedAt:now})),
       last.catalog?.filter(r=>r.model.startsWith(name+':')),name)))).flat();
     const seen=new Set(last.seen||[]);
     const changes=[];
@@ -75,7 +78,7 @@ async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
       if(last.checked && !seen.has(id))changes.push(row.model);
       seen.add(id);
     }
-    const data={version:1,checked:now,listed,ideas,catalog,changes,errors,seen:[...seen].slice(-2500)};
+    const data={version:1,checked:now,configured,listed,ideas,catalog,changes,errors,seen:[...seen].slice(-2500)};
     save(dir,'watch.json',data);
     return data;
   })();
@@ -89,7 +92,8 @@ function report(data,brief=false) {
     data.errors.length && 'Incomplete scan, cached results possible · '+data.errors.join(', '),
     data.changes.length && data.changes.slice(0,6).join(', '),
     'Recent library listings · '+data.listed.slice(0,5).join(', '),
-    ...(!brief?picks.map(r=>r.model+' · '+r.gb+' GB · possible '+r.roles.join('/')+' · '+r.hash):[]),
+    ...(!brief?picks.map(r=>r.model+' · '+r.gb+' GB · possible '+r.roles.join('/')+' · '+r.hash+
+      (r.observedAt===data.checked?'':' · cached')):[]),
     data.ideas.length && 'Open support proposals (unconfirmed, no ETA) · '+data.ideas.slice(0,brief?2:5).map(p=>p.label+' #'+p.number).join(', '),
     !brief && 'Sources · <'+newest+'> and <https://github.com/ollama/ollama/pulls>. Sample of tags up to 38 GB on disk. Runtime fit and quality unverified. No automatic downloads or switches.'
   ].filter(Boolean).join('\n');
