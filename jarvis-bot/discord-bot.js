@@ -322,7 +322,7 @@ const brain=require('./brain-access').create({channel:channelId,owner:owners[0],
       .find(([,r])=>r.profile==='owner')?.[0];
     if(live.OWNER_DISCORD_ID?.split(',')[0].trim()!==owners[0]||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
       throw Error('Private brain scope changed');
-    return {...require('./pocket').snapshot(tasks,channelId,owners[0],Date.now(),true),
+    return {...tasks.brainView(require('./pocket').snapshot(tasks,channelId,owners[0],Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID),
       agents:require('./specialists').analyze(tasks.allTasks(),channelId)};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
@@ -633,7 +633,7 @@ async function onText(msg, text) {
     catch {return send(msg.channel,'Attachment delivery failed. Retry files '+id+'.');}
   }
   if (/^local (?:ask\b|agent\b|research\b|results$)/i.test(text.trim())) {
-    return tasks.localQuestion(text, cfg, message => send(msg.channel, message));
+    return tasks.localQuestion(text, cfg, message => send(msg.channel, message),msg.channelId);
   }
   // Several lines that each name a project ("small plan for crease" / "plan small task for daytradingbot") are separate requests.
   const lines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
