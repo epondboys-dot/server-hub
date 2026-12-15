@@ -125,6 +125,13 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   const nextReport=await bench.run(cfg,'thinking',['fresh'],async()=>true,{dir,file:diagnosticFile});
   assert.match(nextReport,/fresh .* 1 owner examples/);
   assert.match(nextReport,/plan T\d+ pass/);
+  candidateAnswer='Check the BTB inbox';
+  let judged=0;
+  const protectedReport=await bench.run(cfg,'agent',[names[1]],async()=>{judged++;return true;},{dir,file:diagnosticFile});
+  assert.equal(judged,2); // Only the two baseline replies reach the stand-in judge.
+  assert.doesNotMatch(protectedReport,/BTB inbox/);
+  assert.match(protectedReport,/generation\/scoring error/);
+  candidateAnswer='{"project":"hub","action":"none","intent":"look","request":"case","then":[]}';
   prompts.splice(offset);
   assert.match(await bench.inventory(cfg),/baseline:1 .*fast, agent/);
   const examples=rows.map(e=>({text:e.messages[1].content,route:JSON.parse(e.messages[2].content)}));

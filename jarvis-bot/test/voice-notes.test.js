@@ -8,6 +8,22 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-voice-test-'));
 process.env.HOME = process.env.USERPROFILE = home;
 const voice = require('../voice-notes');
 const tasks = require('../tasks');
+test('main learning, voice, spelling, practice and comparisons agree on protected project aliases',()=>{
+  const training=require('../training'),bench=require('../model-bakeoff'),feedback=require('../feedback');
+  const aliases=Object.entries(tasks._test.PROJECTS).filter(([,repo])=>/^(bridges|x3)/.test(repo)).map(([name])=>name);
+  for(const text of [...aliases,'X three','ex-three','X‑3','X\u200b3','ＢＴＢ','B T B','gym_status','BridgeMetric review']){
+    assert.throws(()=>voice.safeTranscript(text),/ineligible/,text);
+    assert.equal(training.mayLearn({text}),false,text);
+    assert.equal(require('../spelling').record('check now',text),false,text);
+    assert.equal(feedback.candidates([{text,route:{intent:'look',project:'hub'}}],'local',()=>false).size,0,text);
+    assert.equal(bench.eligible({meta:{key:'T1'},messages:[{role:'system',content:'test'},
+      {role:'user',content:'check now'},{role:'assistant',content:text}]}),false,text);
+  }
+  for(const text of ['SixES game','matrix3d','gymnastics','exercise three','check Retro']){
+    assert.equal(training.mayLearn({text}),true,text);
+    assert.equal(voice.safeTranscript(text),text);
+  }
+});
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
 
 test('spoken project exclusions and replacement at the preview deadline',t=>{

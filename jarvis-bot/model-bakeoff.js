@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { mask, DIR } = require('./training');
+const { mask, DIR, mayLearn, withoutProjectHint } = require('./training');
 const research = require('./research-check');
 const router = require('./router-prompt');
 const routerScreen = require('./model-screen');
@@ -76,8 +76,7 @@ function eligible(e) {
   const meta = e?.meta;
   if (!meta?.key || !Array.isArray(e.messages) || e.messages.length !== 3 ||
       !['system','user','assistant'].every((role,i) => e.messages[i]?.role === role && typeof e.messages[i].content === 'string')) return false;
-  if (meta.training === 'never' || meta.training === 'off' || meta.training === false || (meta.profile && meta.profile !== 'owner')) return false;
-  return !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask(JSON.stringify(e)));
+  return mayLearn({...meta,text:JSON.stringify(e)}) && e.messages.every(m=>mayLearn({text:m.content}));
 }
 
 // Hash the task family or normalized phrase, independent of verdict, answer and collection date.
@@ -93,7 +92,7 @@ function examples(file = path.join(DIR, 'examples.jsonl')) {
   // Drop only this template instruction before checking for excluded project content.
   for (const e of rows) {
     if (e?.meta?.kind === 'plan' && typeof e.messages?.[1]?.content === 'string')
-      e.messages[1].content = e.messages[1].content.replace(/^If what the owner asks for clearly lives in a different project than this one \([^\n]*\), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else\.$/gm,'');
+      e.messages[1].content = withoutProjectHint(e.messages[1].content);
   }
   return rows.filter(eligible);
 }
@@ -480,6 +479,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           row.first.push(gen.first); row.tokens += gen.tokens; row.ns += gen.ns;
           await sample();
           const reference = e.messages[2].content;
+          if(e.meta.kind!=='route' && !mayLearn({text:gen.answer}))throw Error('Excluded candidate');
           let pass;
           if (e.meta.kind === 'route') {
             let actual;
@@ -657,7 +657,7 @@ async function practice(cfg,tasks,judge,dir=hub()) {
       const context = {...cfg,benchmarkSignal:controller.signal};
       const gen = await generate(context,await localTag(context,tag(model)),e);
       controller.signal.throwIfAborted();
-      if (mask(gen.answer) !== gen.answer || /\[masked\]|bridges|\bx3\b/i.test(gen.answer)) throw Error();
+      if (!mayLearn({text:gen.answer})) throw Error();
       answer = gen.answer;
       passed = await judge(e,answer);
     } catch {} finally { controller=undefined; }

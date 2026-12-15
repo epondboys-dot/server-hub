@@ -9,7 +9,7 @@ const os = require('node:os');
 const { distance } = require('./typos');
 
 const FILE = path.join(os.homedir(), 'hub', 'training', 'spelling.jsonl');
-let mask = s => s; try { mask = require('./training').mask; } catch {}
+const {mayLearn}=require('./training');
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 // The corrected text worth showing, or null: unchanged, too different (a rewording, not a fix), or empty.
@@ -24,8 +24,7 @@ function check(typed, corrected) {
 
 function eligible(typed,corrected) {
   return typeof typed==='string' && typeof corrected==='string' &&
-    !/bridges|\b(?:btb|brilliance)\b|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(typed+' '+corrected) &&
-    mask(typed)===typed && mask(corrected)===corrected;
+    mayLearn({text:typed,request:corrected});
 }
 function record(typed, corrected, source = 'router', file = FILE) {
   if (!eligible(typed,corrected)) return false;

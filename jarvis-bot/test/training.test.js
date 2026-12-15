@@ -53,5 +53,18 @@ test('training examples record agent work with the owner verdict, mask secrets a
     assert.equal(tr.mayLearn({repo:'x3-discord-admin-ai'}),false);
     assert.equal(tr.mayLearn({route:{action:'bridges_status'}}),false);
     assert.equal(s.byVerdict.rejected, 2); // T61 kept, T60's build now dismissed
+    tr.savePrompt('T70','plan','If what the owner asks for clearly lives in a different project than this one (hub, bridges, x3), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else.\nReview the queue.');
+    tr.savePrompt('T71','plan','BTB project data');
+    fs.appendFileSync(file,JSON.stringify({meta:{key:'T900:look',kind:'look'},messages:[{content:'BTB project data'}]})+'\n');
+    const hub={repo:'server-hub',status:'done',agent:'claude',plan:'Queue checks'};
+    put({T70:{...hub,id:'T70'},T71:{...hub,id:'T71'},T72:{...hub,id:'T72',plan:'Ex three schedule'},
+      T73:{...hub,id:'T73',originalMessage:'Gym schedule'}});
+    tr.collect();
+    const filtered=fs.readFileSync(file,'utf8');
+    assert.match(filtered,/Review the queue/);
+    assert.doesNotMatch(filtered,/T7[123]|T900|WRONG PROJECT|BTB project data|Ex three schedule/);
+    put({T70:{...hub,id:'T70',plan:'BTB project data'}});
+    tr.collect();
+    assert.doesNotMatch(fs.readFileSync(file,'utf8'),/T70/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); delete process.env.TRAINING_DIR; }
 });

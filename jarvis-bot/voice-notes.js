@@ -2,13 +2,13 @@
 const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
-const { mask } = require('./training');
+const { mayLearn } = require('./training');
 
 const maxBytes = 12 * 1024 * 1024;
 const pending = new Map();
 function safeTranscript(raw) {
   const text = String(raw || '').trim();
-  if (!text || text.length > 1800 || mask(text) !== text || /\[masked\]|bridges|(?:^|[^a-z0-9])(?:x|ex)[\s-]*(?:3|three)(?:[^a-z0-9]|$)/i.test(text))
+  if (!text || text.length > 1800 || !mayLearn({text}))
     throw Error('Voice note ineligible');
   return text;
 }
