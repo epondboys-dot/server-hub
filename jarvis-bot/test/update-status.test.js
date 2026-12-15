@@ -6,6 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { resultPoller, updateStatus } = require('../discord-work');
+// Git Bash starts multiple Windows processes per scenario. Keep the live updater
+// and native shell limits independent of this test harness.
+const fixtureTimeout = ms => process.platform === 'win32' ? 4 * ms : ms;
 
 test('X3 restarts only after sync, packages, nonempty passing tests and revision check',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'x3-update-'));
@@ -65,7 +68,8 @@ test('X3 restarts only after sync, packages, nonempty passing tests and revision
     done
     mode=ok
     update_x3 && test -f restarted && test -s x3-version
-  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:15000});
+  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:fixtureTimeout(15000)});
+  if(run.error)throw run.error;
   assert.equal(run.status,0,run.stderr+run.stdout);
   assert.doesNotMatch(run.stdout,/private/);
 });
@@ -105,7 +109,8 @@ test('X3 rollback restores real Git and environment files and refuses concurrent
     test "$(cat app)" = old
     test "$(cat .venv/version)" = old
     test "$(git rev-parse HEAD)" = "$old"
-  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:15000});
+  `,'fixture',script],{cwd:dir,encoding:'utf8',timeout:fixtureTimeout(15000)});
+  if(run.error)throw run.error;
   assert.equal(run.status,0,run.stderr+run.stdout);
 });
 
@@ -119,7 +124,7 @@ test('Discord can read active, interrupted and completed shell updater results',
     const child = spawnSync(bash, ['-c', [
       'set -eu', 'source "$1"', 'PROGRESS=update-progress.txt', 'RESULT=result',
       'started=1000', 'run_id=1000000001', 'report=("Hub already current.")', 'ok=1', code,
-    ].join('\n'), 'fixture', script], { cwd: dir, encoding: 'utf8', timeout: 5000 });
+    ].join('\n'), 'fixture', script], { cwd: dir, encoding: 'utf8', timeout: fixtureTimeout(5000) });
     if (child.error) throw child.error;
     assert.equal(child.status, status, child.stderr);
   };
