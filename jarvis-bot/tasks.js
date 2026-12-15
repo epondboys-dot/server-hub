@@ -398,8 +398,8 @@ function projectScan(cfg,channel,version,only) {
       return gh({JARVIS_PUSH_TOKEN:token},method,url);
     }});
 }
-function prChecks(cfg,slug,sha) {
-  return require('./github-checks').inspect((method,url)=>gh(cfg,method,url),slug,sha);
+function prChecks(cfg,slug,sha,number) {
+  return require('./github-checks').inspect((method,url)=>gh(cfg,method,url),slug,sha,number);
 }
 function hubBatch(cfg) {
   return require('./hub-batch').create({
@@ -1841,7 +1841,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
       const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
       const names = (files || []).map(f => `${f.filename} (+${f.additions}/-${f.deletions})`);
-      const ci=await prChecks(cfg,slug,pr.head?.sha);
+      const ci=await prChecks(cfg,slug,pr.head?.sha,num);
       const canSuggest=pr.state==='open'&&!pr.merged&&!pr.draft&&pr.base?.ref==='main'&&repo!=='bridges-app'&&
         pr.head?.repo?.full_name?.toLowerCase()===slug.toLowerCase()&&pr.mergeable===true&&pr.mergeable_state==='clean'&&ci.ok;
       const status = pr.merged ? '✅ Already merged.' : pr.state !== 'open' ? `It's ${pr.state} (not merged).`
@@ -1877,7 +1877,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         return reply('This PR is a draft. Mark it ready on GitHub before previewing the merge.');
       }
       if (!confirming) {
-        const ci=await prChecks(cfg,slug,sha);
+        const ci=await prChecks(cfg,slug,sha,num);
         pendingMerge.delete(key);
         const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
         const names = (files || []).map(f => f.filename);
@@ -1894,7 +1894,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` first so you can see what it changes.`);
       pendingMerge.delete(key);
       if (sha !== p.sha) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
-      if(pr.mergeable!==true||pr.mergeable_state!=='clean'||(repo==='server-hub'&&!(await prChecks(cfg,slug,sha)).ok))
+      if(pr.mergeable!==true||pr.mergeable_state!=='clean'||(repo==='server-hub'&&!(await prChecks(cfg,slug,sha,num)).ok))
         return reply('GitHub checks or approvals are not clear. Preview again when ready.');
       let m;
       try {
@@ -1976,7 +1976,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
             pr.head.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(changed);
         if(pr.draft) return reply('This PR is a draft. Mark it ready on GitHub first.');
         if(t.repo==='server-hub') {
-          const ci=await prChecks(cfg,slug,p.sha);
+          const ci=await prChecks(cfg,slug,p.sha,pr.number);
           if(!ci.ok) return reply('PR #'+pr.number+' · '+ci.label+'. Retry merge '+t.id+' once Hub checks pass.');
         }
         m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { sha: p.sha, merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });

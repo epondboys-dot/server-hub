@@ -135,7 +135,7 @@ function create({request,slug,now=Date.now,wait=ms=>new Promise(resolve=>setTime
           latest=check(pr,item,earlier);
           if(latest.merged) break;
           if(latest.base==='main' && pr.mergeable===true && pr.mergeable_state==='clean') {
-            const ci=await require('./github-checks').inspect(request,slug,item.sha);
+            const ci=await require('./github-checks').inspect(request,slug,item.sha,item.n);
             proceed();
             if(ci.ok) { ready=true; break; }
             if(!ci.pending || retry===36) { stage=ci.label; throw Error('CI'); }
