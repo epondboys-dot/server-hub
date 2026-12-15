@@ -74,7 +74,7 @@ test('startup index contention has finite idle retries and cancels immediately d
     db.exec('BEGIN IMMEDIATE');
     const delays=[];
     assert.deepEqual(await kb.reindex({startup:true,wait:async ms=>delays.push(ms)}),{busy:true});
-    assert.deepEqual(delays,[60000,300000,900000]);
+    assert.deepEqual(delays,[120000,60000,300000,900000]);
     assert.match(kb.recoveryStatus(),/deferred/);
     await assert.rejects(kb.reindex({startup:true,wait:async()=>kb.stopReindex()}),/abort/i);
     assert.equal(kb.recoveryStatus(),'');

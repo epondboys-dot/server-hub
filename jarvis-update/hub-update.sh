@@ -165,6 +165,22 @@ update_x3() {
   note "X3 bot updated to ${revision:0:7} and restarted."
 }
 
+# How the new bot's run ended: launchd's exit code or signal, plus the bot's own "Jarvis exiting:" line if it wrote one.
+# Args: label, bot log, log size in bytes before the install. Only the first exit after the new bot came online counts
+# (the old bot logs its own stop during the install). Call before restarting the service, which resets launchd's record.
+bot_last_exit() {
+  local how said
+  how=$(launchctl print "system/$1" 2>/dev/null | awk -F' = ' '
+    {sub(/^[ \t]+/, "", $1)}
+    $1=="last exit code" && c=="" {c=$2}
+    $1=="last terminating signal" && s=="" {s=$2}
+    END {o=""; if (c!="") o="exit code " c; if (s!="") o=o (o?", ":"") "signal " s; print o}')
+  said=$(tail -c +$(( ${3:-0} + 1 )) "$2" 2>/dev/null |
+    awk '/ Jarvis online as / {up=1; next} up && /Jarvis exiting: / {sub(/.*Jarvis exiting: /, ""); print; exit}' |
+    tr -cd 'A-Za-z0-9 ()._:-' | cut -c1-120)
+  echo "Last bot exit: launchd reports ${how:-no exit}; the bot logged ${said:-no reason (a system kill such as low memory leaves none)}."
+}
+
 # Sourcing exposes helpers for isolated shell regression tests.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 set -uo pipefail
@@ -269,6 +285,7 @@ update_hub() {
       fi
       rmdir "$BACKUP"
     fi
+    local BOTLOG=$JH/Library/Logs/jarvis-bot.log LOGSIZE; LOGSIZE=$(wc -c < "$BOTLOG" 2>/dev/null | tr -d ' ') || LOGSIZE=0
     if HUB_UPDATER=1 HUB_VERSION="$NEW" bash "$ST/sh/jarvis-bot/install.sh"; then
       sleep 20; local p1; p1=$(bot_running); sleep 25; local p2; p2=$(bot_running)
       if [ -n "$p1" ] && [ "$p1" = "$p2" ]; then
@@ -276,6 +293,7 @@ update_hub() {
         rm -f "$OUTD/bad-hub-version"
       else
         bad "the bot did not stay up on ${NEW:0:7}; restoring the previous version"
+        note "$(bot_last_exit "$LABEL" "$BOTLOG" "$LOGSIZE")"
         if [ -d "$APP.prev" ]; then rm -rf "$APP"; mv "$APP.prev" "$APP"; fi
         echo "$NEW" > "$OUTD/bad-hub-version"
         restart_bot
