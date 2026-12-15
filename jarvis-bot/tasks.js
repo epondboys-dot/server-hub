@@ -2219,14 +2219,18 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
     return { intent: intent === 'action' && !actions[o.action] ? 'chat' : intent, action: actions[o.action] ? o.action : null,
       project: PROJECTS[o.project] ? o.project : null, task: tid(o.task), sameAs: tid(o.same_as), urgent: o.urgent === true, request: String(o.request || fallback || '').trim() || fallback };
   };
-  const main = step(j, text);
+  // Dec 15: Qwen 4 pads "then" (repeats the main step, splits one request, or lists every step) and leaves
+  // order_matters unset. router-normalize shapes it as the owner meant before anything runs.
+  const shaped = require('./router-normalize').shape(step(j, text),
+    (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')), text, j.order_matters === true);
+  const main = shaped.main;
   // Execution drops unknown task IDs and chat follow-ups. Their presence still
   // makes the original message unsuitable as a permanent single-step alias.
   const contextual=Boolean(j.then?.length || [j.task,j.same_as].some(id=>id && id!=='none'));
   return { ...main, revise: j.revise === true, corrects: j.corrects_previous === true,
     contextual,
-    then: (Array.isArray(j.then) ? j.then : []).slice(0, 4).map(o => step(o, '')).filter(x => x.intent !== 'chat'),
-    orderMatters: j.order_matters === true,
+    then: shaped.then,
+    orderMatters: shaped.orderMatters,
     clarify: typeof j.clarify === 'string' ? j.clarify.trim().slice(0, 200) : '',
     corrected: typeof j.corrected === 'string' ? j.corrected.trim().slice(0, 400) : '' };
 }

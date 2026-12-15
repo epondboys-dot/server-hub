@@ -12,7 +12,8 @@ test('96 synthetic routes exercise all projects and reject extra actions, wrong 
     assert.equal(score(c,answer(c)),true,c.text);
     assert.equal(score(c,JSON.stringify({...c.expected,then:[{intent:'merge'}]})),false);
     if(c.task)assert.equal(score(c,JSON.stringify({...c.expected,task:'T888'})),false);
-    if(c.next)assert.equal(score(c,JSON.stringify({...JSON.parse(answer(c)),order_matters:false})),false);
+    // Suite 4: the owner's own "then" sets the order, as in live routing.
+    if(c.next)assert.equal(score(c,JSON.stringify({...JSON.parse(answer(c)),order_matters:false})),true);
     if(c.next)for(const bad of [{task:'T999'},{same_as:'T10'},{then:[]},{revise:true},{task:8}]){
       const result=JSON.parse(answer(c));
       Object.assign(result.then[0],bad);
@@ -157,5 +158,5 @@ test('miss examples show the route and its next steps compactly',async()=>{
   const signal=new AbortController().signal,infer=async(name,c)=>extra(c);
   await screen({OLLAMA_FAST_MODEL:'test:3'},{dir:data,manual:true,explicit:[],inventory,infer,signal});
   const report=await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:3'},{dir:data,inventory,infer,signal});
-  assert.match(report,/added 2 next steps\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Add docs” · order false`/);
+  assert.match(report,/2 steps \(want 1\)\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Add docs” · order false`/);
 });
