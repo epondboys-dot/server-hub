@@ -5,6 +5,21 @@ const flow=require('../project-flow');
 const diagnostics=require('../check-diagnostics');
 const evidence=require('../repair-evidence');
 
+test('conflicting summaries cannot earn a pass or trigger a speculative code repair',()=>{
+  for(const [key,output] of [
+    ['hub','# tests 3\n# pass 4'],['unit','ℹ tests 4\nℹ pass 3'],
+    ['x3','Ran 2 tests in 1s\nOK (errors=2)'],['x3','Ran 2 tests in 1s\nOK\nRan 3 tests in 1s\nOK'],
+    ['x3','Ran 2 tests in 1s\nOK (skipped=0, skipped=2)'],['x3','Ran 2 tests in 1s']
+  ]){
+    const result=flow.testEvidence(key,output);
+    assert.equal(result.status,'unverified',output);
+    assert.equal(diagnostics.canRepair([result]),false);
+    assert.match(diagnostics.advice([result]),/summary/);
+  }
+  assert.equal(flow.testEvidence('browser','2 failed\n0 failed\n3 passed').status,'failed');
+  assert.equal(flow.testEvidence('hub','# tests 4\n# pass 2\n# skipped 1\n# todo 1').passed,2);
+});
+
 test('expected failures are never X3 passes',()=>{
   assert.equal(flow.testEvidence('x3','Ran 1 test in 0.01s\n\nOK (expected failures=1)').status,'unverified');
   assert.deepEqual(flow.testEvidence('x3','Ran 4 tests in 0.01s\r\n\r\nOK (skipped=1, expected failures=2)'),
