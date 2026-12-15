@@ -1,0 +1,36 @@
+name: Jarvis CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: jarvis-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  hub:
+    name: Hub checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check bot and updater syntax
+        shell: bash
+        run: |
+          git ls-files -z 'jarvis-bot/*.js' | xargs -0 -n1 node --check
+          git ls-files -z 'jarvis-bot/*.sh' 'jarvis-update/*.sh' | xargs -0 -n1 bash -n
+      - name: Run offline tests and verify the updater accepts the result
+        working-directory: jarvis-bot
+        shell: bash
+        run: |
+          source ../jarvis-update/hub-update.sh
+          npm test -- --test-concurrency=2 --test-reporter=tap | tee "$RUNNER_TEMP/jarvis.tap"
+          hub_test_passes < "$RUNNER_TEMP/jarvis.tap"
