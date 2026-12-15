@@ -1,161 +1,199 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis · Brain</title>
-<meta name="theme-color" content="#070f17">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jarvis</title>
+<meta name="theme-color" content="#02060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#091116;color:#f1f5f4;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
-main{max-width:1060px;margin:auto;padding:28px 22px 60px}
-header,.line,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-header,.line{justify-content:space-between}
-header{padding-bottom:20px;border-bottom:1px solid #26353d;margin-bottom:24px}
-strong{letter-spacing:4px}
-small,.tag,time{color:#a8bfcb;font-size:13px}
-.tag{font:600 12px/1.5 monospace;letter-spacing:1.3px;text-transform:uppercase;color:#8be4cd}
-h1{font-size:clamp(26px,4vw,40px);line-height:1.16;letter-spacing:-1px;margin:14px 0}
-h2{font-size:19px;margin:0 0 15px}
-p{color:#bfd1d8;margin:10px 0 20px}
-button,input{background:#172832;border:1px solid #30454f;border-radius:11px;color:inherit;min-height:46px;padding:10px 15px;font:inherit}
-button{cursor:pointer;font-size:14px;font-weight:600}
-button:hover,:focus-visible{outline:2px solid #95f4d9;outline-offset:2px}
-button:disabled{opacity:.6;cursor:wait}
-input{min-width:0;flex:1;background:#081319}
-.primary{background:#94efcf;color:#09251e;border-color:#94efcf}
-article,section,#login{border:1px solid #293b44;border-radius:20px;background:#101d25;padding:22px;min-width:0}
-#login{max-width:530px;margin:10vh auto}
-#login input{width:100%;margin:8px 0 16px}
-#login button{width:100%}
-nav{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin-bottom:20px}
-nav button{padding:9px 4px;overflow-wrap:anywhere}
-[aria-pressed=true]{color:#a0f6d9;background:#173732;border-color:#508a7e}
-article{background:radial-gradient(ellipse at top right,#18423d,transparent 66%),#102029;padding:clamp(20px,4vw,36px)}
-#answer{max-width:65ch;white-space:pre-line;overflow-wrap:anywhere}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
-.row{border-top:1px solid #2a3b44;padding:13px 0}
-.row p{font-size:14px;margin:5px 0 0}
-.row b{font-size:15px}
-.row button{padding:0;min-height:36px;border:none;background:none;color:#94efcf;text-align:left;font-size:15px}
-.row button::after{content:'  ›'}
-#mic[aria-pressed=true]{background:#4b2929;color:#ffc7b8;border-color:#b96752}
-#ask input{font-size:16px}
-#countdown{font-variant-numeric:tabular-nums}
-time{font-variant-numeric:tabular-nums}
-#history .row{border-left:2px solid #437f73;padding-left:14px}
-#history .issue{border-left-color:#edb368}
-#notice,#error{color:#ffcc8d;margin:12px 0}
-#ask{margin:18px 0 6px}
-#ask input{flex:1 1 220px}
-#fresh{font-size:13px;color:#a9d7cd}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#02060f;color:#e3f0ff;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;color-scheme:dark;overscroll-behavior:none}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#veil{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 45%,#02060fcc 100%)}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;pointer-events:auto;display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--tint) 55%,transparent);background:#040b1bd9;color:#f3f8ff;font:600 12.5px/1.2 inherit;white-space:nowrap;
+  box-shadow:0 0 18px color-mix(in srgb,var(--tint) 30%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  transition:opacity .25s;cursor:pointer;will-change:transform,opacity;min-height:30px}
+.lab i{width:8px;height:8px;border-radius:50%;background:var(--tint);box-shadow:0 0 10px var(--tint);flex:none}
+.lab small{color:var(--tint);font:600 10.5px/1 ui-monospace,monospace;letter-spacing:.6px;text-transform:uppercase}
+.lab.node{font-size:11.5px;padding:3px 9px 3px 7px;min-height:24px;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+.lab.node i{width:6px;height:6px}
+.lab.on{border-color:var(--tint);box-shadow:0 0 0 3px #ffffff22,0 0 26px var(--tint)}
+.lab[hidden]{display:none}
+header{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;pointer-events:none;
+  background:linear-gradient(#02060fe6,transparent)}
+header>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.brand b{letter-spacing:5px;font-size:14px;color:#bfe6ff}
+.brand b:before{content:'◈';color:#7ee8ff;margin-right:8px;text-shadow:0 0 12px #49c9ff}
+#crumbs{display:flex;gap:4px;min-width:0;overflow:hidden;white-space:nowrap}
+#crumbs button{background:none;border:0;color:#9fc3e6;padding:4px 2px;font:500 13px/1 inherit;cursor:pointer;min-height:30px}
+#crumbs button:not(:last-child):after{content:' ›';color:#56708c}
+#crumbs button:last-child{color:#fff}
+.right{display:flex;align-items:center;gap:8px}
+#fresh{font-size:12px;color:#8fd9c4}
 #fresh.stale{color:#ffcc8d}
+#countdown{font-size:12px;color:#9fb6cf;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}
+.btn,#lock,#back{background:#0b1730cc;border:1px solid #27406a;border-radius:12px;min-height:36px;padding:6px 12px;cursor:pointer;font-weight:600;font-size:13px}
+#back{width:38px;padding:0;font-size:20px;line-height:1}
+:focus-visible{outline:2px solid #8be8ff;outline-offset:2px}
+.tag{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase;color:#7fe4ff}
+#login{position:fixed;inset:0;display:grid;place-items:center;padding:20px;pointer-events:none}
+#login>div{pointer-events:auto;width:min(460px,100%);background:#050d1fe6;border:1px solid #23406b;border-radius:22px;padding:24px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 20px 80px #000a,0 0 60px #1b6dff22}
+#login h1{font-size:26px;margin:8px 0}
+#login p{color:#b7cbe4;margin:6px 0 14px}
+#login input[type=password]{width:100%;margin:6px 0 14px;background:#030a18;border:1px solid #29466f;border-radius:12px;min-height:46px;padding:10px 14px}
+.primary{width:100%;background:linear-gradient(90deg,#6fe7ff,#a48bff);color:#041022;border:0;border-radius:12px;min-height:46px;font-weight:700;cursor:pointer}
+.primary:disabled{opacity:.6}
+#pairCode{display:block;font:700 clamp(17px,4.6vw,24px) ui-monospace,monospace;color:#8ff3ff;user-select:all;margin:12px 0;min-height:1em}
+.check{display:flex;gap:9px;align-items:flex-start;margin:12px 0 0;color:#b7cbe4;font-size:13px}
+.check input{margin-top:2px;width:18px;height:18px;accent-color:#6fe7ff}
+#error,#pairStatus{color:#ffcc8d;font-size:13px;margin:10px 0 0}
+#sheet{position:fixed;right:16px;top:calc(env(safe-area-inset-top) + 64px);bottom:120px;width:min(390px,38vw);overflow:auto;overscroll-behavior:contain;
+  background:#040c1dcc;border:1px solid #1f3a63;border-radius:20px;padding:18px 18px 22px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  box-shadow:0 10px 60px #0008;scrollbar-width:thin}
+#grip{display:none}
+#sheet h1{font-size:22px;line-height:1.2;margin:8px 0;letter-spacing:-.3px}
+#sheet h2{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase;color:#7fe4ff;margin:18px 0 6px}
+#answer{color:#c9daf0;white-space:pre-line;overflow-wrap:anywhere;margin:6px 0 4px}
+.row{border-top:1px solid #1b3152;padding:9px 0}
+.row .line{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.row b{font-size:14px}.row small{color:#9fb6cf;font-size:12px;text-align:right}
+.row p{font-size:13px;color:#b5c9e2;margin:3px 0 0;overflow-wrap:anywhere}
+.row.issue small{color:#ff8fa5}
+.row.go{cursor:pointer}.row.go b:after{content:'  ›';color:#6fe7ff}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font:600 10.5px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.5px;color:var(--tint);border:1px solid color-mix(in srgb,var(--tint) 50%,transparent)}
+.files button,.files a{display:block;width:100%;text-align:left;background:#0b1b36;border:1px solid #23406b;border-radius:11px;color:#9ff1ff;padding:9px 12px;margin:6px 0 0;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
+#viewer video,#viewer img{width:100%;max-height:46vh;object-fit:contain;border-radius:12px;margin-top:8px}
+#viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;font-size:12px;background:#020814;padding:10px;border-radius:10px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:8px 0}
+.metrics b{display:block;font-size:24px;color:#9ff1ff}.metrics small{font-size:11px;color:#9fb6cf}
+.turn{margin:8px 0;padding:9px 12px;border-radius:14px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+.turn.you{background:#10264a;margin-left:18%}
+.turn.jarvis{background:#071a2c;border:1px solid #1d4260}
+#budget{display:block;color:#7f97b4;margin-top:16px;font-size:12px}
+#dock{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(640px,calc(100vw - 32px - min(390px,38vw) - 16px))}
+#bubble{margin:0 0 10px;padding:12px 15px;border-radius:16px;background:#051226e8;border:1px solid #21486e;color:#dff3ff;font-size:14.5px;white-space:pre-line;
+  max-height:30vh;overflow:auto;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 0 40px #1fb0ff1f}
+#bubble:empty{display:none}
+#bubble.thinking{color:#9fd8ff}
+#bubble.thinking:after{content:'';display:inline-block;width:1.4em;text-align:left;animation:dots 1.2s steps(4) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+#ask{display:flex;gap:8px;align-items:center;background:#040c1de6;border:1px solid #23446f;border-radius:18px;padding:6px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#ask input{flex:1;min-width:0;background:transparent;border:0;outline:none;font-size:16px;padding:8px 6px}
+.round{width:42px;height:42px;border-radius:14px;border:1px solid #27406a;background:#0b1730;display:grid;place-items:center;cursor:pointer;flex:none;padding:0}
+.round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#send{background:linear-gradient(135deg,#6fe7ff,#a48bff);color:#041022;border:0}
+#mic[aria-pressed=true]{background:#4b1f2a;color:#ffc2cc;border-color:#b65a6d}
+#voice[aria-pressed=true]{color:#8ff3ff;border-color:#4fb6d8;box-shadow:0 0 14px #36c6ff55}
+#notice{font-size:12px;color:#ffcc8d;margin:6px 4px 0;min-height:0}
+#notice:empty{display:none}
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 92px);font-size:12px;color:#7f9cc0;pointer-events:none;text-align:center;transition:opacity .6s}
 [hidden]{display:none!important}
-@media(max-width:840px){nav{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}main{padding:16px 12px}section{padding:17px}}
-body{background:radial-gradient(ellipse at top,#112637,transparent 740px),#070f17}
-header strong:before{content:'◈';font-size:24px;color:#80f6d4;vertical-align:middle;margin-right:9px}
-#network{padding:0;overflow:hidden;background:radial-gradient(circle at 50% 47%,#15403e,transparent 43%),#091924;position:relative}
-#insights{display:grid;gap:16px;margin-bottom:18px}
-#metrics{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:8px;margin:20px 0}
-#metrics b{font-size:clamp(22px,3vw,32px);display:block;color:#a4f6df}
-#metrics small{font-size:12px}
-#agents .row{font-size:13px}
-#agents{background:#0e1e2b}
-#pairCode{display:block;font:600 clamp(16px,4vw,24px) monospace;color:#95f4d9;user-select:all;margin:16px 0}
-@media(max-width:840px){#insights{grid-template-columns:1fr}#metrics{margin:12px 0}header{margin-bottom:15px}#agents{padding:14px 18px}#agents h2{margin-bottom:8px}nav{display:flex;overflow:auto;scrollbar-width:thin;padding:4px}nav button{padding:6px 12px;white-space:nowrap;min-height:40px}.legend{font-size:11px}}
-main{max-width:1440px}
-#insights{grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr);align-items:start}
-#network{background:radial-gradient(ellipse,#0c2446,#050c1a 72%);border-color:#243b55}
-#stage{width:100%;aspect-ratio:800/670;overflow:hidden;touch-action:none;position:relative}
-#cortex,#stage canvas{position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}
-#cortex{transition:transform .55s cubic-bezier(.2,.8,.2,1)}
-#stage.zoomed #cortex button[aria-pressed=false]{visibility:hidden}
-#satellites{position:absolute;inset:0;pointer-events:none}
-#satellites button{pointer-events:auto;position:absolute;left:50%;transform:translate(-50%,-50%);border-color:#518bac;background:#092334ed;font-size:13px;max-width:80%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;box-shadow:0 0 24px #07223f}
-#satellites button:first-child{top:19%}
-#satellites button:nth-child(2){top:81%}
-#stage:active #cortex{transition:none}
-#cortex button{position:absolute;transform:translate(-50%,-50%) scale(var(--inverse,1));transition:transform .55s;background:#051129e8;border-color:var(--tint);box-shadow:0 4px 20px #0009,0 0 16px #4cf3ff29;border-radius:18px;line-height:1.15;padding:9px 16px;white-space:nowrap;color:white}
-#cortex button[aria-pressed=true]{box-shadow:0 0 0 4px #ffffff44,0 0 28px var(--tint)}
-#cortex span{display:block;color:var(--tint);letter-spacing:1px;text-transform:uppercase;font:600 11px monospace;margin-top:4px}
-#cortex span:before{content:'● ';color:var(--tint)}
-#toolbar{display:flex;align-items:center;gap:6px;padding:14px 16px 0}
-#toolbar .tag{margin-right:auto}
-#toolbar button{min-width:38px;min-height:38px;padding:5px 10px}
-#network footer{padding:4px 14px 16px;text-align:center;color:#aac4db;font-size:13px}
-#rail{display:grid;gap:12px;min-width:0}
-#rail section{background:linear-gradient(125deg,#102335,#0a1724);padding:18px}
-#activity,#assets{max-height:245px;overflow:auto;overflow-wrap:anywhere;font-size:14px;color:#b5c8da}
-#activity b{color:white}
-#activity .issue small{color:#ff8ba2}
-#assets button,#assets a,#viewer a{display:block;width:100%;background:#112d40;border:1px solid #265061;text-align:left;padding:11px 14px;color:#99f6ed;border-radius:10px;margin-top:6px;font-weight:600;text-decoration:none}
-#viewer video,#viewer img{width:100%;max-height:50vh;object-fit:contain}
-#viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto}
-#viewer button{margin:10px 0}
-@media(max-width:840px){#insights{grid-template-columns:minmax(0,1fr)}#network footer{font-size:12px}#toolbar{padding:10px 10px 0}#toolbar .tag{letter-spacing:.6px}#cortex button{font-size:13px;padding:6px 10px;min-height:42px}#cortex span{font-size:10px;letter-spacing:0}}
-@media(prefers-reduced-motion:reduce){#cortex,#cortex button{transition:none}}
+@media (max-width:820px){
+  #sheet{left:0;right:0;width:auto;top:auto;bottom:0;max-height:52vh;max-height:52dvh;border-radius:22px 22px 0 0;padding:6px 16px calc(env(safe-area-inset-bottom) + 92px);transition:max-height .35s}
+  #sheet.min{max-height:calc(env(safe-area-inset-bottom) + 196px);overflow:hidden}
+  #sheet.away{max-height:0;padding:0;border:0;overflow:hidden}
+  #fresh{display:none}
+  #grip{display:block;margin:0 auto 6px;width:56px;height:22px;background:none;border:0;cursor:pointer;position:relative}
+  #grip:before{content:'';position:absolute;left:12px;right:12px;top:9px;height:4px;border-radius:4px;background:#3b5b86}
+  #sheet h1{font-size:18px;margin:4px 0}
+  #dock{left:10px;right:10px;width:auto;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:3}
+  #bubble{max-height:24vh}
+  .brand b{letter-spacing:3px;font-size:13px}
+  #countdown{display:none}
+  #hint{display:none}
+  #login{place-items:end center;padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}
+}
+@media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}}
 </style>
-<main>
-<header><strong>JARVIS</strong><small id="countdown">Owner HQ &nbsp; / &nbsp; Local console</small><button id="lock" hidden>Lock</button></header>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="veil"></div>
+<div id="labels" aria-label="Brain regions"></div>
+<header>
+  <button id="back" hidden aria-label="Zoom out">‹</button>
+  <div class="brand"><b>JARVIS</b><nav id="crumbs" aria-label="Location"></nav></div>
+  <div class="right"><span id="fresh"></span><small id="countdown">Owner HQ</small><button id="lock" hidden>Lock</button></div>
+</header>
 <form id="login" autocomplete="off">
-<div id="terminal">
-<div class="tag">Mac only · Read only</div>
-<h1>Open your workspace</h1>
-<p>Use the temporary code from the Jarvis terminal on this Mac.</p>
-<label for="key">Session code</label>
-<input id="key" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
-<button class="primary">Open dashboard</button>
+<div>
+  <div id="terminal">
+    <div class="tag">Mac only · Read only</div>
+    <h1>Open your workspace</h1>
+    <p>Use the temporary code from the Jarvis terminal on this Mac.</p>
+    <label for="key">Session code</label>
+    <input id="key" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
+    <button class="primary">Open the brain</button>
+  </div>
+  <div id="pair" hidden>
+    <div class="tag">Owner HQ · Private connection</div>
+    <h1>Connect to Jarvis</h1>
+    <p>Pair this device with your Mac mini. Send the line below in Jarvis HQ from any of your owner accounts.</p>
+    <code id="pairCode"></code>
+    <button type="button" id="connect" class="primary">Get pairing code</button>
+    <label class="check"><input type="checkbox" id="remember" checked><span>Remember this device so it opens without pairing. Lock forgets it; “close brain” in HQ forgets every device.</span></label>
+    <p id="pairStatus" role="status"></p>
+  </div>
+  <div id="error" role="alert"></div>
 </div>
-<div id="pair" hidden>
-<div class="tag">Owner HQ · Private connection</div>
-<h1>Connect to Jarvis</h1>
-<p>Pair this tab with your Mac mini. In Jarvis HQ, send the line below from the primary owner account.</p>
-<code id="pairCode"></code>
-<button type="button" id="connect" class="primary">Get pairing code</button>
-<p id="pairStatus" role="status"></p>
-</div>
-<div id="error" role="alert"></div>
 </form>
-<div id="desk" hidden>
-<nav aria-label="Projects"></nav>
-<div id="insights">
-<section id="network" aria-label="Interactive project map">
-<div id="toolbar"><span class="tag">Neural map</span><button id="reset">Overview</button><button id="less" aria-label="Zoom out">−</button><button id="more" aria-label="Zoom in">+</button></div>
-<div id="stage"><div id="cortex"><canvas width="1600" height="1340" id="tissue"></canvas><canvas width="800" height="670" id="signals"></canvas></div><div id="satellites"></div></div>
-<footer>Tap a region · Pinch to zoom · Drag to pan<br>Signals show sampled worker activity</footer>
-</section>
-<div id="rail">
-<section><div class="tag" id="region"></div><h2>Artifacts</h2><div id="assets"></div><div id="viewer"></div></section>
-<section><h2>Workers &amp; issues</h2><div id="activity"></div></section>
-<section id="agents"><div class="tag">Agent outcomes · 14 days</div><div id="metrics"></div><div id="roles"></div></section></div>
+<aside id="sheet" hidden>
+  <button id="grip" aria-label="Expand details"></button>
+  <span id="phase" class="tag"></span>
+  <h1 id="title"></h1>
+  <p id="answer"></p>
+  <div id="sections"></div>
+  <div id="viewer"></div>
+  <small id="budget"></small>
+</aside>
+<div id="dock" hidden>
+  <div id="bubble" aria-live="polite"></div>
+  <form id="ask" autocomplete="off">
+    <button type="button" class="round" id="mic" aria-pressed="false" aria-label="Ask by voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <input id="question" maxlength="240" placeholder="Ask Jarvis…" aria-label="Ask Jarvis" enterkeyhint="send">
+    <button class="round" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    <button type="button" class="round" id="voice" aria-pressed="false" aria-label="Spoken answers"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+  </form>
+  <div id="notice" role="status"></div>
 </div>
-<article>
-<div class="line"><span id="phase" class="tag"></span><span id="fresh"></span></div>
-<div aria-live="polite"><h1 id="title"></h1><p id="answer"></p></div>
-<div class="controls"><button id="refresh">Refresh</button><button id="changes">What changed?</button><button id="listen">Read aloud</button></div>
-<form class="controls" id="ask" autocomplete="off">
-<input id="question" aria-label="Ask about saved HQ status" maxlength="240" placeholder="What needs review?">
-<button class="primary">Ask</button><button type="button" id="mic" aria-pressed="false">Record question</button>
-</form>
-<small>Try “What failed?”, “How is Retro doing?” or “What happened to T42?”. Voice uses local Whisper. Review the text before asking. Use text for X3 and Bridges.</small>
-<div id="notice" role="status"></div>
-</article>
-<div class="grid">
-<section><h2>Project details</h2><div id="details"></div></section>
-<section><h2>Last 7 days</h2><div id="history"></div></section>
-</div>
-<small id="budget"></small>
-<p><small>HQ records and sampled workers. Refreshes every 15 seconds while visible. A recorded merge cannot confirm deployment. Use Discord to approve work.</small></p>
-</div>
-</main>
+<div id="hint">Drag to turn · Scroll or pinch to zoom · Tap a region</div>
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
 const remote=location.protocol==='https:';
 $('#terminal').hidden=remote;$('#key').disabled=remote;$('#pair').hidden=!remote;
-let pairTimer,pairUntil=0;
+const store={
+  get(k){try{return localStorage.getItem(k)||'';}catch{return '';}},
+  set(k,v){try{localStorage.setItem(k,v);}catch{}},
+  del(k){try{localStorage.removeItem(k);}catch{}}
+};
+let token='',data=null,selected='all',mode='status',generation=0,loading=false,deadline=0;
+let device=remote?store.get('jarvis.device'):'',pairTimer,pairUntil=0,paired=false;
+let recorder=null,micTimer,voiceRequest,voiceVersion=0;
+const element=(tag,text,cls='')=>{
+  const node=document.createElement(tag);
+  node.className=cls;node.textContent=text;return node;
+};
+function row(a,b,c,issue=false){
+  const el=element('div','','row'+(issue?' issue':''));
+  const line=element('div','','line');
+  line.append(element('b',a),element('small',b));
+  el.append(line,element('p',c));return el;
+}
+function headers(extra={}){return {Authorization:'Bearer '+token,...extra};}
 function release(){
   clearTimeout(pairTimer);
-  if(remote&&token)fetch('/lock',{method:'POST',headers:{Authorization:'Bearer '+token},keepalive:true}).catch(()=>{});
+  if(remote&&token)fetch('/lock',{method:'POST',headers:headers(),keepalive:true}).catch(()=>{});
   pairUntil=0;$('#pairCode').textContent=$('#pairStatus').textContent='';
   $('#connect').disabled=false;$('#connect').textContent='Get pairing code';
 }
@@ -165,6 +203,7 @@ $('#connect').onclick=async()=>{
     catch{$('#pairStatus').textContent='Select the code above and copy it into HQ.';}
     return;
   }
+  if(device&&await resume()){$('#error').textContent='';refresh();return;}
   const current=++generation;
   $('#connect').disabled=true;$('#error').textContent='';
   try{
@@ -172,45 +211,52 @@ $('#connect').onclick=async()=>{
     if(!r.ok)throw Error();
     const entry=await r.json();
     if(current!==generation)return;
-    token=entry.key;pairUntil=Date.now()+120000;
+    token=entry.key;pairUntil=Date.now()+120000;paired=true;
     $('#pairCode').textContent='pair brain '+entry.code;
     $('#connect').disabled=false;$('#connect').textContent='Copy pairing command';
     $('#pairStatus').textContent='Waiting for HQ confirmation · expires in two minutes';
     refresh();
   }catch{if(current===generation)lock('Pairing unavailable. Ask Jarvis to open the brain again.');}
 };
-let token='',data=null,selected='all',mode='status',generation=0,loading=false;
-let recorder=null,micTimer,voiceRequest,voiceVersion=0,deadline=0;
-const element=(tag,text,cls='')=>{
-  const node=document.createElement(tag);
-  node.className=cls;node.textContent=text;return node;
-};
+// A remembered device asks for a fresh 30-minute session without a code. Returns true when it got one.
+async function resume(){
+  if(!remote||!device)return false;
+  try{
+    const r=await fetch('/resume',{method:'POST',headers:{'X-Brain-Pair':'1','X-Brain-Device':device},signal:AbortSignal.timeout(6000)});
+    if(r.status===401){store.del('jarvis.device');device='';return false;}
+    if(!r.ok)return false;
+    token=(await r.json()).key;paired=false;return true;
+  }catch{return false;}
+}
+async function rememberDevice(){
+  if(!remote||device||!$('#remember').checked)return;
+  try{
+    const r=await fetch('/remember',{method:'POST',headers:headers({'X-Brain-Pair':'1'})});
+    if(!r.ok)return;
+    device=(await r.json()).device;store.set('jarvis.device',device);
+    notice('This device is remembered for a week. Add to Home Screen to open Jarvis like an app.');
+  }catch{}
+}
 function stopVoice(){
   ++voiceVersion;
   clearTimeout(micTimer);
   if(recorder?.state==='recording')recorder.stop();
   recorder?.stream.getTracks().forEach(t=>t.stop());
   recorder=null;voiceRequest?.abort();voiceRequest=null;
-  $('#mic').textContent='Record question';
   $('#mic').setAttribute('aria-pressed','false');
-  window.speechSynthesis?.cancel();$('#listen').textContent='Read aloud';
+  stopAudio();
 }
 function lock(reason=''){
-  release();clearAsset();lastMap='';paths=[];animate();$('#cortex').style.transform='';$('#satellites').replaceChildren();
-  $('#tissue').getContext('2d').clearRect(0,0,800,670);$('#cortex').querySelectorAll('button').forEach(b=>b.remove());
-  generation++;stopVoice();token='';data=null;selected='all';mode='status';loading=false;
-  $('#desk').hidden=$('#lock').hidden=true;$('#login').hidden=false;
+  release();clearAsset();stopVoice();
+  generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
+  focus={kind:'all'};labelsFor=null;nodes=[];childDirty=true;flyHome();
+  $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=true;$('#login').hidden=false;
   $('#error').textContent=reason;
-  deadline=0;$('#countdown').textContent='Owner HQ · Local console';
+  deadline=0;$('#countdown').textContent='Owner HQ';$('#fresh').textContent='';
   $('#question').value=$('#key').value='';
-  for(const sel of ['nav','#title','#phase','#answer','#fresh','#details','#history','#budget','#notice','#metrics','#roles','#assets','#activity','#region'])$(sel).replaceChildren();
+  for(const sel of ['#title','#phase','#answer','#sections','#budget','#notice','#bubble','#crumbs','#labels'])$(sel).replaceChildren();
 }
-function row(a,b,c,issue=false){
-  const el=element('div','','row'+(issue?' issue':''));
-  const line=element('div','','line');
-  line.append(element('b',a),element('small',b));
-  el.append(line,element('p',c));return el;
-}
+function notice(text){$('#notice').textContent=text||'';}
 function questionView(text,projects,current){
   let q=text.toLowerCase().trim().replace(/[.?!]+$/,'').replace(/\s+/g,' ')
     .replace(/^(?:hey )?jarvis[, ]+/,'').replace(/^(?:(?:can|could) you |please )+/,'')
@@ -266,11 +312,19 @@ function answerView(data,selected,mode){
   return [{checks:'Check evidence',failed:'Stopped or unverified',passed:'Passing checks'}[mode],
     lines.slice(0,8).join('\n')+(lines.length>8?' More results in individual project views.':'')||'No matching evidence in the visible records.'];
 }
-// The two lobes share a coordinate system. Paint the tissue once per
-// status change, then animate only the signals on a transparent overlay.
-const regions={x3:[266,116],hub:[180,260],retro:[180,413],trading:[272,553],
-  bridges:[534,116],'bridges-test':[620,260],sixes:[620,413],crease:[528,553]};
+// ───────────────────────── 3D brain ─────────────────────────
+// Eight project regions on the cortex (left: X3, Hub, Retro, Trading; right: Bridges, Bridges test, Sixes, Crease),
+// the visual cortex holds published files, the cerebellum holds agents and the core is where you talk to Jarvis.
+const regions=[
+  {key:'x3',side:-1,dir:[-.42,.5,.76]},{key:'hub',side:-1,dir:[-.48,.86,.05]},
+  {key:'retro',side:-1,dir:[-.58,.52,-.62]},{key:'trading',side:-1,dir:[-.95,-.32,.18]},
+  {key:'bridges',side:1,dir:[.42,.5,.76]},{key:'bridges-test',side:1,dir:[.48,.86,.05]},
+  {key:'sixes',side:1,dir:[.58,.52,-.62]},{key:'crease',side:1,dir:[.95,-.32,.18]},
+  {key:'library',name:'Library',side:0},{key:'agents',name:'Agents',side:0},{key:'core',name:'Jarvis',side:0}
+];
+const LIB=8,AGENTS=9,CORE=10,BASE_L=11,BASE_R=12,NREG=13;
 const colors={Failed:'#ff718a',Unverified:'#e6a9ff',Review:'#ffc87c',Running:'#62ffe1',Waiting:'#aebdfa',Idle:'#86b5da'};
+const hemi={'-1':[.29,.66,1],'1':[.62,.55,1]};
 function stateOf(p){
   if(p.faults?.some(f=>f[1]==='Failed'))return 'Failed';
   if(p.faults?.length)return 'Unverified';
@@ -278,149 +332,624 @@ function stateOf(p){
   if(p.work?.length)return 'Waiting';
   return p.priority<5?'Review':p.priority===5?'Waiting':'Idle';
 }
-let lastMap='',frame=0,paths=[],lastTime=0;
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const lite=Math.min(innerWidth,innerHeight)<700||navigator.hardwareConcurrency<=4;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
-function pulse(time){
-  frame=0;
-  if(!data||document.hidden||motion.matches||!paths.length)return;
-  frame=requestAnimationFrame(pulse);
-  if(time-lastTime<40)return;
-  lastTime=time;
-  const c=$('#signals').getContext('2d');
-  c.clearRect(0,0,800,670);
-  c.globalCompositeOperation='lighter';
-  for(const {a,b,color,i} of paths){
-    const t=(time/920+i*.618)%1;
-    const x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;
-    c.fillStyle='#fff';c.shadowColor=color;c.shadowBlur=15;
-    c.globalAlpha=Math.sin(t*Math.PI);
-    c.beginPath();c.arc(x,y,3.8,0,7);c.fill();
-    c.strokeStyle=color;c.lineWidth=1.4;c.beginPath();c.moveTo(x,y);
-    c.lineTo(x+(a.x-b.x)*.32,y+(a.y-b.y)*.32);c.stroke();
-  }
+let seed=1337;
+const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+const gauss=()=>{let u=0,v=0;while(!u)u=rand();v=rand();return Math.sqrt(-2*Math.log(u))*Math.cos(6.283185*v);};
+const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);};
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// Seeded Perlin noise for the folds (gyri) of the cortex.
+const perm=(()=>{const p=[...Array(256).keys()];for(let i=255;i>0;i--){const j=Math.floor(rand()*(i+1));[p[i],p[j]]=[p[j],p[i]];}return new Uint8Array([...p,...p]);})();
+function noise(x,y,z){
+  const X=Math.floor(x)&255,Y=Math.floor(y)&255,Z=Math.floor(z)&255;
+  x-=Math.floor(x);y-=Math.floor(y);z-=Math.floor(z);
+  const f=t=>t*t*t*(t*(t*6-15)+10),u=f(x),v=f(y),w=f(z);
+  const g=(h,x,y,z)=>{h&=15;const a=h<8?x:y,b=h<4?y:h===12||h===14?x:z;return ((h&1)?-a:a)+((h&2)?-b:b);};
+  const A=perm[X]+Y,AA=perm[A]+Z,AB=perm[A+1]+Z,B=perm[X+1]+Y,BA=perm[B]+Z,BB=perm[B+1]+Z;
+  const l=(a,b,t)=>a+t*(b-a);
+  return l(l(l(g(perm[AA],x,y,z),g(perm[BA],x-1,y,z),u),l(g(perm[AB],x,y-1,z),g(perm[BB],x-1,y-1,z),u),v),
+    l(l(g(perm[AA+1],x,y,z-1),g(perm[BA+1],x-1,y,z-1),u),l(g(perm[AB+1],x,y-1,z-1),g(perm[BB+1],x-1,y-1,z-1),u),v),w);
 }
-function animate(){
-  cancelAnimationFrame(frame);frame=0;
-  $('#signals').getContext('2d').clearRect(0,0,800,670);
-  if(data&&!document.hidden&&!motion.matches)frame=requestAnimationFrame(pulse);
-}
-motion.addEventListener('change',animate);
-document.addEventListener('visibilitychange',animate);
-function tissue(pages){
-  const signature=pages.map(p=>p.key+stateOf(p)+JSON.stringify(p.work)).join('|');
-  if(signature===lastMap)return;
-  lastMap=signature;paths=[];
-  let seed=42;
-  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const c=$('#tissue').getContext('2d');
-  c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,800,670);
-  const lobe=new Path2D('M394 109 C397 28 363 16 320 22 Q277 14 251 47 Q191 42 163 97 Q105 118 105 168 Q52 195 68 252 Q31 296 56 349 Q34 395 69 426 Q65 475 111 501 Q116 562 178 570 Q203 623 259 616 Q312 666 365 633 Q398 615 393 556 Q386 488 394 436 Q381 371 395 326 Q386 262 394 218 Q384 157 394 109Z');
-  const folds=['M390 100 Q335 50 307 112 T238 131 Q197 115 204 81','M106 167 Q151 150 174 204 T249 226 Q282 227 286 183 T349 142 Q385 146 393 212','M64 250 Q108 213 137 254 T230 287 Q266 253 306 272 T356 226','M56 349 Q100 289 147 329 T211 355 Q251 363 264 328 T326 337 Q340 380 389 374','M70 425 Q134 438 118 397 T173 380 Q222 434 245 405 T322 423 Q351 452 391 416','M112 500 Q138 451 190 480 T274 466 Q328 445 332 512 T390 541','M178 571 Q181 515 233 532 T305 576 Q348 606 362 562','M241 47 Q288 58 266 95','M75 299 Q103 269 140 304','M265 616 Q239 575 218 575'];
-  const pts=[];
-  for(const side of [-1,1]){
-    c.save();if(side===1){c.translate(800,0);c.scale(-1,1);}
-    c.shadowBlur=28;c.shadowColor='#459eff';c.strokeStyle='#77c5ff99';c.lineWidth=1.5;c.stroke(lobe);
-    c.fillStyle='#092340';c.fill(lobe);c.clip(lobe);
-    for(const s of folds){
-      const path=new Path2D(s);
-      c.shadowBlur=18;c.strokeStyle='#518eff66';c.lineWidth=12;c.stroke(path);
-      c.shadowBlur=0;c.strokeStyle='#020e21';c.lineWidth=9;c.stroke(path);
-      c.strokeStyle='#7bceff77';c.lineWidth=.8;c.stroke(path);
-    }
-    const half=pages.filter(p=>Math.sign(regions[p.key][0]-400)===side);
-    const closest=(x,y)=>half.reduce((a,p)=>{
-      const d=q=>(x-regions[q.key][0])**2+(y-regions[q.key][1])**2;
-      return d(a)<d(p)?a:p;
-    });
-    for(let i=0;i<3400;i++){
-      const u=36+rand()*360,y=20+rand()*635,x=side===1?800-u:u;
-      if(!c.isPointInPath(lobe,x*2,y*2))continue;
-      const p=closest(x,y),status=stateOf(p),color=status==='Idle'?(side===1?'#ac99ff':'#58bfff'):colors[status];
-      const point={x,y,color,p};
-      pts.push(point);
-      c.globalAlpha=.14+rand()*.74;c.fillStyle=color;
-      c.beginPath();c.arc(u,y,rand()**4*1.9+.5,0,7);c.fill();
-    }
-    c.restore();
+const ridge=p=>{const a=1-Math.abs(noise(p[0]*3.3,p[1]*3.3,p[2]*3.3)),b=1-Math.abs(noise(p[0]*6.9+11,p[1]*6.9,p[2]*6.9));return Math.min(1,a*a*.78+b*b*.32);};
+// Cerebral hemisphere surface for a unit direction: an ellipsoid with a flat medial face, a flatter base,
+// temporal lobes that hang lower at the side, and a tapered occipital pole.
+const hemiCenter=s=>[s*.3,.12,0];
+function cortexPoint(d,s){
+  let x=d[0]*.47,y=d[1]*.6,z=d[2]*.93;
+  if(x*s<0)x*=.6;
+  if(y<0){
+    y*=.66;
+    const lateral=Math.max(0,x*s)/.47;
+    const temporal=Math.exp(-((z-.16)**2)/.09)*lateral;
+    y-=.2*temporal*Math.min(1,-d[1]*2.2);x+=s*.035*temporal;
   }
-  c.save();c.globalCompositeOperation='lighter';
-  const cells=new Map();
-  for(const a of pts){
-    const u=Math.floor(a.x/30),v=Math.floor(a.y/30);
-    const cell=u+v*50;
-    let links=0;
-    for(const offset of [0,-1,1,-50,50,49,-49,51,-51]){
-      if(links>=5)break;
-      for(const b of cells.get(cell+offset)||[]){
-        const d=Math.hypot(a.x-b.x,a.y-b.y);
-        if(d>30||d<3||links>=5)continue;
-        links++;
-        c.strokeStyle=a.color;c.globalAlpha=(1-d/38)*.34;c.lineWidth=.8;
-        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
-        const live=a.p.work?.some(w=>!['Queued','Activity unconfirmed'].includes(w[1]));
-        if(a.p===b.p&&d>18&&live&&rand()<.055)paths.push({a,b,color:a.color,i:paths.length});
+  if(z<-.45){const k=(z+.45)/.48;x*=1-.2*k*k;y*=1-.1*k*k;}
+  if(z>.55){const k=(z-.55)/.38;y*=1-.12*k*k;}
+  return add(hemiCenter(s),[x,y,z]);
+}
+const regionSet=regions.map((r,i)=>{
+  if(r.side){const anchor=cortexPoint(norm(r.dir),r.side);return {...r,i,anchor,normal:norm(sub(anchor,hemiCenter(r.side)))};}
+  if(r.key==='library'){const anchor=[0,.2,-.98];return {...r,i,anchor,normal:norm([0,.25,-1])};}
+  if(r.key==='agents'){const anchor=[0,-.4,-.84];return {...r,i,anchor,normal:norm([0,-.35,-1])};}
+  return {...r,i,anchor:[0,.06,.06],normal:[0,.15,1]};
+});
+function regionAt(p,s){
+  if(p[2]<-.66&&p[1]>-.28)return LIB;
+  let best=s<0?BASE_L:BASE_R,dist=.36;
+  for(const r of regionSet)if(r.side===s){const d=Math.hypot(...sub(p,r.anchor));if(d<dist){dist=d;best=r.i;}}
+  return best;
+}
+function buildBrain(){
+  const pos=[],info=[],tint=[],cells=new Map(),neurons=[];
+  const push=(p,region,bright,size,phase=rand())=>{pos.push(...p);info.push(region,bright,phase,size);tint.push(0,0,0,0);};
+  const scale=lite?.62:1;
+  // Cortex: keep points with a probability that follows the folds, so gyri read as bright ridges.
+  for(let n=0,target=30000*scale;n<target;){
+    const s=rand()<.5?-1:1;
+    const d=norm([gauss(),gauss(),gauss()]);
+    let p=cortexPoint(d,s);
+    const r=ridge(p);
+    if(rand()>.12+.88*r**2.2)continue;
+    p=add(p,norm(sub(p,hemiCenter(s))),.045*(r-.55));
+    const region=regionAt(p,s);
+    push(p,region,.2+.8*r**1.3,1.4+r*1.6);
+    if(r>.62&&rand()<.06)neurons.push({p,region});
+    n++;
+  }
+  // Inner cloud: faint neurons inside each hemisphere, denser toward the middle.
+  for(let n=0;n<5200*scale;n++){
+    const s=rand()<.5?-1:1;
+    const d=norm([gauss(),gauss(),gauss()]),k=Math.cbrt(rand())*.86;
+    const p=add(hemiCenter(s),sub(cortexPoint(d,s),hemiCenter(s)),k);
+    const region=regionAt(cortexPoint(d,s),s);
+    push(p,region,.1+rand()*.18,1.3);
+    if(rand()<.035)neurons.push({p,region});
+  }
+  // Core (thalamus): where Jarvis listens and answers.
+  for(let n=0;n<1600*scale;n++)push(add([0,.06,.06],[gauss()*.08,gauss()*.06,gauss()*.08]),CORE,.35+rand()*.5,1.6);
+  for(let n=0;n<60;n++)neurons.push({p:add([0,.06,.06],[gauss()*.09,gauss()*.07,gauss()*.09]),region:CORE});
+  // Cerebellum: two lobes with fine horizontal folds.
+  for(let n=0,target=6500*scale;n<target;){
+    const s=rand()<.5?-1:1,d=norm([gauss(),gauss(),gauss()]);
+    let p=[s*.21+d[0]*.3,-.38+d[1]*.2,-.6+d[2]*.29];
+    if(d[0]*s<-.2)continue;
+    const fold=.5+.5*Math.sin(p[1]*95+Math.sin(p[0]*9)*2);
+    if(rand()>.25+.75*fold)continue;
+    p=add(p,d,.012*fold);
+    push(p,AGENTS,.25+.55*fold,1.4);
+    if(rand()<.03)neurons.push({p,region:AGENTS});
+    n++;
+  }
+  // Brainstem.
+  for(let n=0;n<1400*scale;n++){
+    const t=rand(),a=rand()*6.283,r=.11-.03*t;
+    push([Math.cos(a)*r,-.24-.68*t,-.2-.12*t+Math.sin(a)*r*.8],CORE,.12+rand()*.15,1.3);
+  }
+  // Dendrites: link each neuron to up to three neighbours in the same region.
+  const lines=[];
+  const key=p=>p.map(v=>Math.floor(v/.12)).join(',');
+  for(const nrn of neurons){const k=key(nrn.p);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(nrn);}
+  for(const a of neurons){
+    let links=0;const [cx,cy,cz]=a.p.map(v=>Math.floor(v/.12));
+    for(let dx=-1;dx<=1&&links<3;dx++)for(let dy=-1;dy<=1&&links<3;dy++)for(let dz=-1;dz<=1&&links<3;dz++){
+      for(const b of cells.get([cx+dx,cy+dy,cz+dz].join(','))||[]){
+        if(b===a||links>=3)continue;
+        const d=Math.hypot(...sub(a.p,b.p));
+        if(d<.035||d>.13||b.region!==a.region)continue;
+        lines.push({a:a.p,b:b.p,region:a.region,kind:0});links++;
       }
     }
-    if(!cells.has(cell))cells.set(cell,[]);
-    cells.get(cell).push(a);
-    if(links>3&&rand()<.23){
-      c.globalAlpha=.82;c.shadowColor=a.color;c.shadowBlur=14;c.fillStyle=a.color;
-      c.beginPath();c.arc(a.x,a.y,rand()*2.3+1.2,0,7);c.fill();c.shadowBlur=0;
-      c.shadowColor='transparent';
+    push(a.p,a.region,1.1,3.6);
+  }
+  // Fibre tracts: bundles from every region to the core, and across the middle between paired regions.
+  const curve=(a,b,c,region,kind,steps=22)=>{
+    let prev=a;
+    for(let i=1;i<=steps;i++){
+      const t=i/steps,u=1-t;
+      const p=[u*u*a[0]+2*u*t*c[0]+t*t*b[0],u*u*a[1]+2*u*t*c[1]+t*t*b[1],u*u*a[2]+2*u*t*c[2]+t*t*b[2]];
+      lines.push({a:prev,b:p,region,kind,t0:(i-1)/steps,t1:t,phase:curve.phase});prev=p;
+    }
+  };
+  for(const r of regionSet){
+    if(r.key==='core')continue;
+    for(let k=0;k<(lite?3:5);k++){
+      curve.phase=rand();
+      const start=add(r.anchor,r.normal,-.05);
+      const c=add(add([0,.25,0],r.anchor,.35),[gauss()*.06,gauss()*.06,gauss()*.06]);
+      curve(start,add([0,.06,.06],[gauss()*.03,gauss()*.03,gauss()*.03]),c,r.i,1);
     }
   }
-  c.restore();animate();
-}
-let zoom=1,anchor=[400,335],objectUrl,transfer;
-function position(){
-  $('#stage').classList.toggle('zoomed',zoom>1&&selected!=='all');
-  $('#satellites').hidden=zoom<=1||selected==='all'||anchor!==regions[selected];
-  $('#cortex').style.transform='translate('+(50-zoom*anchor[0]/8)+'%,'+(50-zoom*anchor[1]/6.7)+'%) scale('+zoom+')';
-  $('#network').style.setProperty('--inverse',1/zoom);
-  $('#less').disabled=zoom<=1;$('#more').disabled=zoom>=3;
-}
-function focusProject(key){
-  zoom=key==='all'?1:2.15;anchor=regions[key]||[400,335];position();
-}
-function scaleBy(n){
-  zoom=Math.min(3,Math.max(1,zoom+n));
-  if(zoom===1)anchor=[400,335];
-  position();
-}
-$('#less').onclick=()=>scaleBy(-.5);
-$('#more').onclick=()=>scaleBy(.5);
-$('#reset').onclick=()=>choose('all','status');
-$('#signals').onclick=e=>{
-  if(moved||!data)return;
-  const r=e.target.getBoundingClientRect();
-  const x=(e.clientX-r.left)*800/r.width,y=(e.clientY-r.top)*670/r.height;
-  const distance=k=>Math.hypot(x-regions[k][0],y-regions[k][1]);
-  const key=Object.keys(regions).sort((a,b)=>distance(a)-distance(b))[0];
-  if(distance(key)<165)choose(key,'status');
-};
-const touches=new Map();
-let moved=false;
-$('#stage').onpointerdown=e=>{
-  if(zoom<=1&&e.pointerType==='mouse')return;
-  moved=false;touches.set(e.pointerId,[e.clientX,e.clientY]);
-};
-$('#stage').onpointermove=e=>{
-  const last=touches.get(e.pointerId);
-  if(!last)return;
-  const dx=e.clientX-last[0],dy=e.clientY-last[1];
-  if(!moved&&Math.hypot(dx,dy)<5)return;
-  moved=true;
-  $('#stage').setPointerCapture(e.pointerId);
-  if(touches.size===2){
-    const [x,y]=[...touches.entries()].find(([k])=>k!==e.pointerId)[1];
-    scaleBy((Math.hypot(e.clientX-x,e.clientY-y)-Math.hypot(last[0]-x,last[1]-y))/160);
-  }else if(zoom>1){
-    const r=$('#stage').getBoundingClientRect();
-    anchor=[Math.max(0,Math.min(800,anchor[0]-dx*800/r.width/zoom)),Math.max(0,Math.min(670,anchor[1]-dy*670/r.height/zoom))];position();
+  for(let i=0;i<4;i++){
+    const a=regionSet[i],b=regionSet[i+4];
+    for(let k=0;k<3;k++){curve.phase=rand();curve(add(a.anchor,a.normal,-.04),add(b.anchor,b.normal,-.04),[0,.62+k*.04,a.anchor[2]*.6],a.i,1,26);}
   }
-  touches.set(e.pointerId,[e.clientX,e.clientY]);
+  return {pos:new Float32Array(pos),info:new Float32Array(info),tint:new Float32Array(tint),lines};
+}
+function lineArrays(lines){
+  const pos=new Float32Array(lines.length*6),line=new Float32Array(lines.length*8),kind=new Float32Array(lines.length*2);
+  lines.forEach((l,i)=>{
+    pos.set(l.a,i*6);pos.set(l.b,i*6+3);
+    const phase=l.phase??rand(),speed=l.kind===1?.32+rand()*.22:l.kind===2?.55:.9+rand()*.8;
+    line.set([l.t0??0,phase,speed,l.region,l.t1??1,phase,speed,l.region],i*8);
+    kind[i*2]=kind[i*2+1]=l.kind;
+  });
+  return {pos,line,kind,count:lines.length*2};
+}
+// ── WebGL ──
+const canvas=$('#gl');
+const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'})||canvas.getContext('webgl',{antialias:false,alpha:false});
+const POINT_VS=`attribute vec3 aPos;attribute vec4 aInfo;attribute vec4 aTint;
+uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uTime,uDpr,uFocus,uHover,uDim,uDist;
+uniform vec3 uColor[${NREG}];uniform float uAct[${NREG}];
+varying vec3 vColor;
+void main(){
+  gl_Position=uMVP*vec4(aPos,1.0);gl_Position.xy+=uOff*gl_Position.w;
+  int r=int(aInfo.x+0.5);
+  float act=uAct[r];
+  float rate=0.6+fract(aInfo.z*7.31)*2.4;
+  float spike=pow(max(0.0,sin(uTime*rate*(0.5+act)+aInfo.z*61.0)),48.0)*act;
+  float depth=distance(aPos,uEye);
+  float near=clamp(1.0-(depth-uDist+0.9)/2.2,0.22,1.0);
+  float inFocus=(uFocus<-0.5||abs(uFocus-aInfo.x)<0.5||aTint.w>0.5)?1.0:uDim;
+  float hover=abs(uHover-aInfo.x)<0.5?1.35:1.0;
+  vec3 base=mix(uColor[r],aTint.rgb,aTint.w);
+  vColor=base*(aInfo.y*hover+spike*2.6)*near*inFocus;
+  gl_PointSize=clamp(aInfo.w*uDpr*(2.4/max(depth,0.05))*(1.0+spike*1.2),1.0,30.0*uDpr);
+}`;
+const POINT_FS=`precision mediump float;varying vec3 vColor;
+void main(){vec2 d=gl_PointCoord-0.5;float r=dot(d,d)*4.0;if(r>1.0)discard;float a=1.0-r;gl_FragColor=vec4(vColor*a*a,1.0);}`;
+const LINE_VS=`attribute vec3 aPos;attribute vec4 aLine;attribute float aKind;
+uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uFocus,uDim,uDist;
+uniform vec3 uColor[${NREG}];uniform float uAct[${NREG}];
+uniform float uTime;
+varying vec3 vColor;varying float vT,vX,vAct,vBase;
+void main(){
+  gl_Position=uMVP*vec4(aPos,1.0);gl_Position.xy+=uOff*gl_Position.w;
+  int r=int(aLine.w+0.5);
+  float depth=distance(aPos,uEye);
+  float near=clamp(1.0-(depth-uDist+0.9)/2.2,0.2,1.0);
+  float inFocus=(uFocus<-0.5||abs(uFocus-aLine.w)<0.5||aKind>1.5)?1.0:uDim;
+  vColor=uColor[r]*near*inFocus;vAct=uAct[r];vT=aLine.x;vX=fract(uTime*aLine.z*(0.35+vAct)+aLine.y);
+  vBase=aKind<0.5?0.16:aKind<1.5?0.07:0.3;
+}`;
+const LINE_FS=`precision mediump float;varying vec3 vColor;varying float vT,vX,vAct,vBase;
+void main(){float d=vT-vX;float pulse=exp(-d*d*420.0)*vAct;gl_FragColor=vec4(vColor*(vBase+pulse*2.4),1.0);}`;
+function program(vs,fs){
+  const p=gl.createProgram();
+  for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p,s);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={},a={};
+  for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name.replace('[0]','');u[n]=gl.getUniformLocation(p,n);}
+  for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_ATTRIBUTES);i++){const n=gl.getActiveAttrib(p,i).name;a[n]=gl.getAttribLocation(p,n);}
+  return {p,u,a};
+}
+function buffer(arr){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);return b;}
+let points,lines,brain,brainBufs,lineBufs,childBufs=null,childLineBufs=null,glOk=false;
+try{
+  if(!gl)throw Error('No WebGL');
+  points=program(POINT_VS,POINT_FS);lines=program(LINE_VS,LINE_FS);
+  brain=buildBrain();
+  brainBufs={pos:buffer(brain.pos),info:buffer(brain.info),tint:buffer(brain.tint),count:brain.pos.length/3};
+  const L=lineArrays(brain.lines);
+  lineBufs={pos:buffer(L.pos),line:buffer(L.line),kind:buffer(L.kind),count:L.count};
+  glOk=true;
+}catch{canvas.hidden=true;}
+// ── camera ──
+const mat={
+  persp(fov,asp,n,f){const t=1/Math.tan(fov/2),nf=1/(n-f);return [t/asp,0,0,0,0,t,0,0,0,0,(f+n)*nf,-1,0,0,2*f*n*nf,0];},
+  look(e,c,up){const z=norm(sub(e,c)),x=norm(cross(up,z)),y=cross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1];},
+  mul(a,b){const o=new Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s;}return o;}
 };
-$('#stage').onpointerup=$('#stage').onpointercancel=e=>{touches.delete(e.pointerId);setTimeout(()=>moved=false,0);};
+const cam={target:[0,-.06,0],yaw:-1.0,pitch:.36,dist:3.4},goal={...cam,target:[...cam.target]};
+let mvp=new Float32Array(16),eye=[0,0,3],off=[0,0],lastInput=-1e9,dims=[1,1];
+function fitDist(){const asp=dims[0]/dims[1],t=Math.tan(Math.PI/8);return Math.max(1.3/t,(asp<.8?1.16:1.05)/(t*asp));}
+function flyHome(){goal.target=[0,-.06,0];goal.dist=fitDist();goal.pitch=.3;}
+function flyTo(target,normal,dist){
+  goal.target=[...target];goal.dist=dist;
+  if(normal){goal.yaw=Math.atan2(normal[0],normal[2]);goal.pitch=Math.max(-1.1,Math.min(1.15,Math.asin(Math.max(-1,Math.min(1,normal[1])))));}
+}
+function updateCamera(dt){
+  const k=1-Math.exp(-dt*(motion.matches?12:3.4));
+  if(focus.kind==='all'&&performance.now()-lastInput>5000&&!motion.matches)goal.yaw+=dt*.07;
+  let dy=goal.yaw-cam.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
+  cam.yaw+=dy*k;cam.pitch+=(goal.pitch-cam.pitch)*k;cam.dist+=(goal.dist-cam.dist)*k;
+  for(let i=0;i<3;i++)cam.target[i]+=(goal.target[i]-cam.target[i])*k;
+  const cp=Math.cos(cam.pitch);
+  eye=add(cam.target,[cp*Math.sin(cam.yaw),Math.sin(cam.pitch),cp*Math.cos(cam.yaw)],cam.dist);
+  const up=Math.abs(cam.pitch)>1.45?[0,0,-1]:[0,1,0];
+  const asp=dims[0]/dims[1];
+  mvp.set(mat.mul(mat.persp(Math.PI/4,asp,.02,40),mat.look(eye,cam.target,up)));
+  const phone=innerWidth<=820,sheet=!$('#sheet').hidden;
+  const want=!$('#login').hidden?[0,phone?.42:0]:phone?[0,sheet&&!$('#sheet').classList.contains('away')?($('#sheet').classList.contains('min')?.15:.36):0]:[sheet?-Math.min(390,innerWidth*.38)/innerWidth:0,sheet?.06:0];
+  off=off.map((v,i)=>v+(want[i]-v)*k);
+}
+function project(p){
+  const m=mvp,x=m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],y=m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];
+  if(w<=.01)return null;
+  return [((x/w+off[0])*.5+.5)*innerWidth,(.5-(y/w+off[1])*.5)*innerHeight,w];
+}
+function resize(){
+  const dpr=Math.min(devicePixelRatio||1,lite?2:2);
+  dims=[innerWidth,innerHeight];
+  canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);
+  if(glOk)gl.viewport(0,0,canvas.width,canvas.height);
+  if(focus.kind==='all')goal.dist=fitDist();
+}
+addEventListener('resize',resize);
+// ── live state: colours and firing per region ──
+const regionColor=new Float32Array(NREG*3),activity=new Float32Array(NREG),burst=new Float32Array(NREG);
+let thinking=0,lastSig={},hover=-1;
+function setRegion(i,rgb,act){regionColor.set(rgb,i*3);activity[i]=act;}
+function liveState(dt){
+  for(let i=0;i<NREG;i++)burst[i]*=Math.exp(-dt/3);
+  thinking=Math.max(0,thinking-dt*.15);
+  const pages=data?.projects?.slice(1)||[];
+  let running=0;
+  regionSet.slice(0,8).forEach((r,i)=>{
+    const p=pages.find(q=>q.key===r.key);
+    const st=p?stateOf(p):'Idle';
+    if(st==='Running')running++;
+    const base=st==='Idle'?hemi[r.side]:hex(colors[st]);
+    const level={Running:1,Failed:.55,Unverified:.4,Review:.42,Waiting:.3,Idle:.1}[st];
+    setRegion(i,base,Math.min(2.2,level+burst[i]));
+  });
+  setRegion(LIB,[1,.82,.48],.12+burst[LIB]);
+  setRegion(AGENTS,[.49,1,.84],.18+running*.3+burst[AGENTS]);
+  setRegion(CORE,[.78,.93,1],.22+running*.2+thinking*1.6+burst[CORE]);
+  setRegion(BASE_L,hemi['-1'],.08);setRegion(BASE_R,hemi['1'],.08);
+}
+function noteChanges(){
+  for(const p of data.projects.slice(1)){
+    const sig=JSON.stringify([p.events?.[0],p.work,p.faults,p.status]);
+    const i=regionSet.findIndex(r=>r.key===p.key);
+    if(i>=0&&lastSig[p.key]&&lastSig[p.key]!==sig){burst[i]=1.6;burst[CORE]=.8;}
+    lastSig[p.key]=sig;
+  }
+}
+// ── focus: overview → region → node; chat dives into the core ──
+let focus={kind:'all'},nodes=[],childDirty=true,labelsFor=null;
+const itemColor={worker:'#62ffe1',queued:'#aebdfa',Failed:'#ff718a',Unverified:'#e6a9ff',task:'#9ed2ff',review:'#ffc87c',file:'#ffd27a',helper:'#7dffa1',memory:'#6f93b8',agent:'#7dffd4',role:'#b9ffe9'};
+function regionOf(key){return regionSet.find(r=>r.key===key);}
+function itemsFor(f){
+  if(!data)return [];
+  const pages=data.projects.slice(1);
+  if(f.kind==='library')return pages.flatMap(p=>(p.library||[]).map(item=>({type:'file',id:item.id,name:item.name,project:p,item}))).slice(0,30);
+  if(f.kind==='agents')return (data.agents||[]).flatMap(a=>[{type:'agent',id:'agent-'+a.key,name:a.key.toUpperCase()+' · '+a.current.passed+'/'+a.current.total,agent:a},
+    ...a.roles.slice(0,4).map(r=>({type:'role',id:'role-'+a.key+r.name,name:r.name,agent:a,role:r}))]).slice(0,30);
+  if(f.kind!=='project')return [];
+  const p=pages.find(q=>q.key===f.key);if(!p)return [];
+  const out=[],seen=new Set();
+  const addItem=x=>{if(!seen.has(x.id)){seen.add(x.id);out.push(x);}};
+  for(const [id,worker,stage] of p.work||[])addItem({type:['Queued','Activity unconfirmed'].includes(worker)?'queued':'worker',id,name:id+' · '+stage,detail:worker,project:p});
+  for(const [id,status] of p.faults||[])addItem({type:status,id,name:id+' · '+status,project:p});
+  for(const row of p.view.slice(3))if(Array.isArray(row)&&/^T\d+$/.test(row[0]))addItem({type:/review|decide|confirm|approve/i.test(row[1]+row[2])?'review':'task',id:row[0],name:row[0]+' · '+row[1],detail:row[2],project:p});
+  for(const item of p.library||[])addItem({type:'file',id:item.id,name:item.name,project:p,item});
+  for(const name of p.helpers||[])addItem({type:'helper',id:'helper-'+name,name,project:p});
+  for(const [at,,id,label] of (p.events||[]).slice(0,6))addItem({type:'memory',id:'event-'+at+id,name:id+' · '+label,at,project:p});
+  return out.slice(0,24);
+}
+function buildChildren(){
+  childDirty=false;nodes=[];
+  if(!glOk)return;
+  const r=focus.kind==='project'?regionOf(focus.key):focus.kind==='library'?regionOf('library'):focus.kind==='agents'?regionOf('agents'):focus.kind==='node'?regionOf(focus.parent.kind==='project'?focus.parent.key:focus.parent.kind):null;
+  const parentFocus=focus.kind==='node'?focus.parent:focus;
+  const items=r?itemsFor(parentFocus):[];
+  if(!r||!items.length){childBufs=childLineBufs=null;return;}
+  const n=r.normal,t1=norm(cross(Math.abs(n[1])>.9?[1,0,0]:[0,1,0],n)),t2=cross(n,t1);
+  const hub=add(r.anchor,n,.1);
+  const pos=[],info=[],tint=[],links=[];
+  const pushPoint=(p,c,size,bright=1)=>{pos.push(...p);info.push(r.i,bright,rand(),size);tint.push(...c,1);};
+  pushPoint(hub,[.9,.97,1],7,1.4);
+  items.forEach((it,k)=>{
+    const a=k*2.39996,rad=.075+.17*Math.sqrt((k+.5)/items.length);
+    const p=add(add(add(hub,t1,Math.cos(a)*rad),t2,Math.sin(a)*rad),n,.025*Math.sin(k*1.7)+.03);
+    it.pos=p;it.normal=n;
+    const c=hex(itemColor[it.type]||'#9ed2ff');
+    pushPoint(p,c,it.type==='memory'?4.2:6.4,it.type==='memory'?.8:1.4);
+    for(let j=0;j<7;j++)pushPoint(add(p,[gauss()*.012,gauss()*.012,gauss()*.012]),c,1.4,.5);
+    const mid=add(add(hub,p,1).map(v=>v/2),n,.035);
+    let prev=hub;
+    for(let s=1;s<=10;s++){const tt=s/10,u=1-tt;const q=[0,1,2].map(i=>u*u*hub[i]+2*u*tt*mid[i]+tt*tt*p[i]);links.push({a:prev,b:q,region:r.i,kind:2,t0:(s-1)/10,t1:tt,phase:k*.37});prev=q;}
+    if(k>0){const q=items[Math.max(0,k-3+Math.floor(rand()*2))].pos;if(q)links.push({a:p,b:q,region:r.i,kind:2});}
+  });
+  nodes=items;
+  if(focus.kind==='node'){const same=items.find(it=>it.id===focus.node.id);if(same)focus.node=same;}
+  childBufs={pos:buffer(new Float32Array(pos)),info:buffer(new Float32Array(info)),tint:buffer(new Float32Array(tint)),count:pos.length/3};
+  const L=lineArrays(links);
+  childLineBufs={pos:buffer(L.pos),line:buffer(L.line),kind:buffer(L.kind),count:L.count};
+}
+function focusIndex(){
+  if(focus.kind==='project')return regionOf(focus.key)?.i??-1;
+  if(focus.kind==='library')return LIB;if(focus.kind==='agents')return AGENTS;if(focus.kind==='chat')return CORE;
+  if(focus.kind==='node')return focus.parent.kind==='project'?regionOf(focus.parent.key)?.i??-1:focus.parent.kind==='library'?LIB:AGENTS;
+  return -1;
+}
+function go(next,{fly=true,keepMode=false}={}){
+  clearAsset();
+  if(!keepMode&&next.kind!=='node')mode='status';
+  focus=next;childDirty=true;labelsFor=null;
+  if(next.kind==='project'){selected=next.key;}else if(next.kind==='all'){selected='all';}
+  if(fly){
+    if(next.kind==='all')flyHome();
+    else if(next.kind==='chat')flyTo([0,.06,.06],null,.78);
+    else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
+    else{const r=regionOf(next.kind==='project'?next.key:next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
+  }
+  $('#back').hidden=next.kind==='all';
+  if(innerWidth<=820){$('#sheet').classList.toggle('min',next.kind==='all');$('#sheet').classList.toggle('away',next.kind==='chat');}
+  $('#mic').disabled=['x3','bridges','bridges-test'].includes(selected);
+  renderPanel();renderCrumbs();
+}
+function back(){
+  if(focus.kind==='node')go(focus.parent);
+  else if(focus.kind!=='all'){mode='status';go({kind:'all'});}
+}
+$('#back').onclick=back;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement!==$('#question'))back();});
+function nameOf(f){
+  if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
+  return {all:'Brain',library:'Library',agents:'Agents',chat:'Talk to Jarvis'}[f.kind]||'';
+}
+function renderCrumbs(){
+  const trail=[{kind:'all'}];
+  if(focus.kind==='node'){if(focus.parent.kind!=='all')trail.push(focus.parent);trail.push(focus);}
+  else if(focus.kind!=='all')trail.push(focus);
+  $('#crumbs').replaceChildren(...trail.map(f=>{
+    const b=element('button',f.kind==='node'?f.node.name.split(' · ')[0]:nameOf(f));
+    b.onclick=()=>{if(f!==focus)go(f);};return b;
+  }));
+}
+// ── labels: project the anchors to the screen every frame ──
+function labelList(){
+  if(!data)return [];
+  const pages=data.projects.slice(1),out=[];
+  for(const r of regionSet){
+    if(r.key==='core')continue;
+    const p=pages.find(q=>q.key===r.key);
+    if(r.side&&!p)continue;
+    const st=p?stateOf(p):null;
+    const tint=r.key==='library'?'#ffd27a':r.key==='agents'?'#7dffd4':st==='Idle'?(r.side<0?'#58bfff':'#ac99ff'):colors[st];
+    const count=r.key==='library'?pages.reduce((n,q)=>n+(q.library?.length||0),0):r.key==='agents'?(data.agents||[]).length:0;
+    out.push({id:'r'+r.i,pos:add(r.anchor,r.normal,.07),normal:r.normal,text:p?.name||r.name,small:p?st:count?String(count):'',tint,
+      on:focusIndex()===r.i,region:r.i,act:()=>go(r.side?{kind:'project',key:r.key}:{kind:r.key})});
+  }
+  if(focus.kind!=='all'&&focus.kind!=='chat'){
+    const max=innerWidth<=820?10:18;
+    nodes.slice(0,max).forEach((nd,k)=>out.push({id:'n'+k,node:true,pos:add(nd.pos,nd.normal,.012),normal:null,text:nd.name,tint:itemColor[nd.type]||'#9ed2ff',
+      on:focus.kind==='node'&&focus.node===nd,act:()=>openNode(nd)}));
+  }
+  return out;
+}
+let labelEls=new Map(),labelData=[];
+function syncLabels(){
+  labelData=labelList();
+  const keep=new Set();
+  for(const l of labelData){
+    keep.add(l.id);
+    let el=labelEls.get(l.id);
+    if(!el){el=element('button','','lab'+(l.node?' node':''));labelEls.set(l.id,el);$('#labels').append(el);
+      el.onpointerenter=()=>{hover=l.region??-1;};el.onpointerleave=()=>{hover=-1;};}
+    el.onclick=e=>{e.stopPropagation();l.act();};
+    el.style.setProperty('--tint',l.tint);el.classList.toggle('on',!!l.on);
+    el.replaceChildren(element('i',''),element('span',l.text),...(l.small?[element('small',l.small)]:[]));
+    el.setAttribute('aria-pressed',String(!!l.on));
+  }
+  for(const [id,el] of labelEls)if(!keep.has(id)){el.remove();labelEls.delete(id);}
+  labelsFor=focus;
+}
+function placeLabels(){
+  if(labelsFor!==focus)syncLabels();
+  const zoomed=focus.kind!=='all';
+  for(const l of labelData){
+    const el=labelEls.get(l.id);if(!el)continue;
+    const s=project(l.pos);
+    let vis=!!s&&$('#login').hidden;
+    let alpha=1;
+    if(vis&&l.normal){
+      const facing=dot(l.normal,norm(sub(eye,l.pos)));
+      alpha=Math.max(0,Math.min(1,(facing+.15)*3));
+      if(zoomed&&!l.on)alpha*=focus.kind==='chat'?.85:.35;
+    }
+    if(vis&&focus.kind==='node'&&l.node&&!l.on)alpha*=.6;
+    vis=vis&&alpha>.04&&s[0]>-80&&s[0]<innerWidth+80&&s[1]>-40&&s[1]<innerHeight+40;
+    el.hidden=!vis;
+    if(vis){el.style.opacity=alpha.toFixed(2);el.style.transform='translate('+(s[0]|0)+'px,'+(s[1]|0)+'px) translate(-50%,-50%)';el.style.pointerEvents=alpha>.3?'auto':'none';}
+  }
+}
+// ── gestures ──
+const pointers=new Map();let dragged=false,downAt=0,downXY=[0,0],lastTap=0,pinch=0;
+canvas.addEventListener('pointerdown',e=>{
+  canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===1){dragged=false;downAt=performance.now();downXY=[e.clientX,e.clientY];}
+  if(pointers.size===2){const [a,b]=[...pointers.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}
+  lastInput=performance.now();
+});
+canvas.addEventListener('pointermove',e=>{
+  const last=pointers.get(e.pointerId);
+  if(!last){if(e.pointerType==='mouse')hoverAt(e.clientX,e.clientY);return;}
+  const dx=e.clientX-last[0],dy=e.clientY-last[1];
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){
+    const [a,b]=[...pointers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+    if(pinch)zoomBy(pinch/d);pinch=d;dragged=true;
+  }else{
+    dragged=dragged||Math.hypot(e.clientX-downXY[0],e.clientY-downXY[1])>8;
+    goal.yaw-=dx*.0065;goal.pitch=Math.max(-1.25,Math.min(1.3,goal.pitch+dy*.005));
+  }
+  lastInput=performance.now();
+});
+const up=e=>{
+  pointers.delete(e.pointerId);
+  if(pointers.size<2)pinch=0;
+  if(!dragged&&pointers.size===0&&performance.now()-downAt<400){
+    const now=performance.now();
+    if(now-lastTap<320){lastTap=0;back();return;}
+    lastTap=now;tapAt(e.clientX,e.clientY);
+  }
+};
+canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);pinch=0;});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*.0012));lastInput=performance.now();},{passive:false});
+function zoomBy(f){
+  const min=focus.kind==='all'?1.6:focus.kind==='node'?.22:.4,max=focus.kind==='all'?fitDist()*1.6:4;
+  goal.dist=Math.max(min,Math.min(max,goal.dist*f));
+}
+function nearestRegion(x,y){
+  let best=null,bd=innerWidth<=820?95:80;
+  for(const r of regionSet){
+    if(r.key==='core')continue;
+    if(r.side&&!data?.projects.some(p=>p.key===r.key))continue;
+    const s=project(r.anchor);if(!s)continue;
+    if(dot(r.normal,norm(sub(eye,r.anchor)))<-.1)continue;
+    const d=Math.hypot(s[0]-x,s[1]-y);if(d<bd){bd=d;best=r;}
+  }
+  return best;
+}
+function tapAt(x,y){
+  if(!data)return;
+  if(focus.kind!=='all'&&focus.kind!=='chat'){
+    let best=null,bd=40;
+    for(const nd of nodes){const s=project(nd.pos);if(!s)continue;const d=Math.hypot(s[0]-x,s[1]-y);if(d<bd){bd=d;best=nd;}}
+    if(best)return openNode(best);
+  }
+  const r=nearestRegion(x,y);
+  if(r)go(r.side?{kind:'project',key:r.key}:{kind:r.key});
+}
+function hoverAt(x,y){const r=nearestRegion(x,y);hover=r?r.i:-1;canvas.style.cursor=r?'pointer':'grab';}
+function openNode(nd){
+  const parent=focus.kind==='node'?focus.parent:focus;
+  go({kind:'node',parent,node:nd});
+  if(nd.type==='file')openAsset(nd.project,nd.item);
+}
+// ── render loop ──
+let lastFrame=performance.now(),frame=0;
+function draw(now){
+  frame=0;
+  const dt=Math.min(.1,(now-lastFrame)/1000);lastFrame=now;
+  updateCamera(dt);liveState(dt);
+  if(childDirty)buildChildren();
+  placeLabels();
+  if(glOk){
+    gl.clearColor(.008,.024,.06,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+    const t=motion.matches?0:(now/1000)%20000,dpr=canvas.width/innerWidth;
+    const fi=focusIndex(),dim=focus.kind==='chat'?.5:focus.kind==='node'?.22:.3;
+    const common=(P)=>{
+      gl.useProgram(P.p);
+      gl.uniformMatrix4fv(P.u.uMVP,false,mvp);gl.uniform3fv(P.u.uEye,eye);
+      for(const [n,v] of [['uTime',t],['uDpr',dpr],['uFocus',fi],['uHover',hover],['uDim',dim],['uDist',cam.dist]])if(P.u[n])gl.uniform1f(P.u[n],v);
+      gl.uniform2fv(P.u.uOff,off);
+      gl.uniform3fv(P.u.uColor,regionColor);gl.uniform1fv(P.u.uAct,activity);
+    };
+    const attrib=(P,name,buf,size)=>{const loc=P.a[name];if(loc===undefined||loc<0)return;gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0);};
+    common(lines);
+    for(const B of [lineBufs,childLineBufs])if(B){attrib(lines,'aPos',B.pos,3);attrib(lines,'aLine',B.line,4);attrib(lines,'aKind',B.kind,1);gl.drawArrays(gl.LINES,0,B.count);}
+    common(points);
+    for(const B of [brainBufs,childBufs])if(B){attrib(points,'aPos',B.pos,3);attrib(points,'aInfo',B.info,4);attrib(points,'aTint',B.tint,4);gl.drawArrays(gl.POINTS,0,B.count);}
+  }
+  schedule();
+}
+function schedule(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);}
+document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();schedule();});
+// ── panel ──
+function section(title,...children){const wrap=element('div','');wrap.append(element('h2',title),...children);return wrap;}
+function goRow(a,b,c,tint,act,issue=false){
+  const el=row(a,'',c,issue);el.classList.add('go');
+  const chip=element('span',b,'chip');chip.style.setProperty('--tint',tint||'#9ed2ff');
+  el.querySelector('small').replaceWith(chip);el.onclick=act;return el;
+}
+function fileButtons(p){
+  const box=element('div','','files');
+  for(const item of p.library||[]){const b=element('button',(selected==='all'?p.name+'  /  ':'')+item.name);b.onclick=()=>{const nd=nodes.find(n=>n.item===item);if(nd)openNode(nd);else openAsset(p,item);};box.append(b);}
+  if(p.key==='bridges-test'&&p.preview){const link=element('a','Open Bridges TEST in Base44 ↗');link.href=p.preview;link.target='_blank';link.rel='noopener noreferrer';box.append(link);}
+  return box;
+}
+function agentView(list){
+  const sum=(field,period='current')=>list.reduce((n,a)=>n+a[period][field],0);
+  const m=element('div','','metrics');
+  for(const [label,key] of [['Builds','total'],['Verified','passed'],['First try','first']]){const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));m.append(el);}
+  const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
+  return [m,element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
+    ...roles.length?roles:[element('p',list.length?'No recurring specialist assignments.':'No eligible HQ builds here. Only Hub, X3 and Retro are measured.')]];
+}
+function timeline(events){
+  return events.length?events.map(([at,name,id,label])=>row(name+' · '+id,new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label)))
+    :[element('p','No recent dated milestones.')];
+}
+function renderPanel(){
+  if(!data)return;
+  const out=[],f=focus;
+  const page=data.projects.find(p=>p.key===(f.kind==='project'?f.key:f.kind==='node'&&f.parent.kind==='project'?f.parent.key:'all'))||data.projects[0];
+  const [phase,title,brief,...items]=page.view;
+  $('#budget').textContent=data.budget||'';
+  if(f.kind==='all'||f.kind==='project'){
+    $('#phase').textContent=page.name+' · '+phase;
+    const answer=answerView(data,selected,mode);
+    $('#title').textContent=answer?answer[0]:mode==='changes'?'Recent activity':title;
+    $('#answer').textContent=answer?answer[1]:mode==='changes'?page.events.slice(0,3).map(([,n,id,label])=>n+' '+id+'. '+label+'.').join(' ')||'No recent dated milestones.':brief;
+    if(f.kind==='all'){
+      const pages=data.projects.slice(1);
+      out.push(section('Projects',...pages.map(p=>{const st=stateOf(p);return goRow(p.name,st,p.view[1].replace(p.name+' · ','')+'. '+p.view[2],colors[st],()=>go({kind:'project',key:p.key}));})));
+      const files=pages.reduce((n,p)=>n+(p.library?.length||0),0);
+      out.push(section('Explore',goRow('Library',String(files),'Published videos, guides and test files.','#ffd27a',()=>go({kind:'library'})),
+        goRow('Agents',String((data.agents||[]).length),'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
+        goRow('Talk to Jarvis','Core','Ask about your projects below. Read only.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
+      const extra=items.filter(r=>!pages.some(p=>p.name===r[0]));
+      if(extra.length)out.push(section('HQ',...extra.map(([a,b,c])=>row(a,b,c))));
+      out.push(section('Recent activity',...timeline(page.events)));
+    }else{
+      const p=page;
+      out.push(section('Details',...items.map(([a,b,c])=>row(a,b,c))));
+      const live=[...(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker)),...(p.faults||[]).map(([id,status])=>row(id,status,p.view.find(v=>Array.isArray(v)&&v[0]===id)?.[2]||'Review check evidence.',true)),
+        ...(p.helpers||[]).map(n=>row('Helper','Built',n))];
+      out.push(section('Workers & issues',...live.length?live:[element('p','No current worker, helper or unresolved check recorded here.')]));
+      if(p.library?.length||p.preview)out.push(section('Files',fileButtons(p)));
+      const agents=(data.agents||[]).filter(a=>a.key===p.key);
+      if(agents.length)out.push(section('Agent outcomes · 14 days',...agentView(agents)));
+      out.push(section('Last 7 days',...timeline(p.events)));
+    }
+  }else if(f.kind==='library'){
+    $('#phase').textContent='Library · visual cortex';$('#title').textContent='Published files';
+    const pages=data.projects.slice(1).filter(p=>p.library?.length||p.preview);
+    $('#answer').textContent=pages.length?'Videos, guides and test files your projects published. Tap one to open it.':'No published files yet. Put files in a project\'s brain library folder on the Mac.';
+    for(const p of pages)out.push(section(p.name,fileButtons(p)));
+  }else if(f.kind==='agents'){
+    $('#phase').textContent='Agents · cerebellum';$('#title').textContent='How the agents are doing';
+    $('#answer').textContent='Builds, verified results and specialist roles over the last 14 days.';
+    out.push(section('All projects',...agentView(data.agents||[])));
+  }else if(f.kind==='chat'){
+    $('#phase').textContent='Core · read only';$('#title').textContent='Talk to Jarvis';
+    $('#answer').textContent='Ask about your projects. Jarvis answers from the status in this view with the local model on the Mac. Approvals and changes stay in Discord HQ.';
+    out.push(section('This session',...chat.length?chat.map(t=>element('div',t.text,'turn '+t.who)):[element('p','Nothing asked yet.')]));
+  }else if(f.kind==='node'){
+    const nd=f.node,p=nd.project;
+    $('#phase').textContent=(p?p.name+' · ':'')+({worker:'Working now',queued:'Queued',Failed:'Check failed',Unverified:'Unverified',task:'Task',review:'Needs review',file:'File',helper:'Research helper',memory:'Memory',agent:'Agent',role:'Specialist role'}[nd.type]||nd.type);
+    $('#title').textContent=nd.name;
+    if(/^T\d+$/.test(nd.id)){
+      const [,text]=answerView(data,p.key,nd.id);
+      $('#answer').textContent=(nd.detail?nd.detail+'\n':'')+text;
+    }else if(nd.type==='memory')$('#answer').textContent=new Date(nd.at).toLocaleString()+' · '+nd.name;
+    else if(nd.type==='file')$('#answer').textContent=nd.item.type+' · '+Math.round(nd.item.size/1024)+' KB';
+    else if(nd.type==='agent')$('#answer').textContent='';
+    else $('#answer').textContent=nd.detail||'';
+    if(nd.type==='agent'||nd.type==='role')out.push(section('Outcomes',...agentView([nd.agent])));
+    if(nd.type==='file')out.push(section('Open',fileButtons({...p,library:[nd.item],preview:null})));
+  }
+  $('#sections').replaceChildren(...out);
+  $('#mic').disabled=['x3','bridges','bridges-test'].includes(selected);
+}
+$('#grip').onclick=()=>$('#sheet').classList.toggle('min');
+// ── files ──
+let objectUrl,transfer;
 function clearAsset(){
   transfer?.abort();transfer=null;
   const video=$('#viewer video');
@@ -433,13 +962,15 @@ async function openAsset(p,item){
   clearAsset();
   const viewer=$('#viewer'),controller=transfer=new AbortController();
   viewer.textContent='Loading from Jarvis…';
+  if(innerWidth<=820)$('#sheet').classList.remove('min');
+  burst[LIB]=1.4;
   try{
-    const r=await fetch('/library/'+p.key+'/'+item.id,{headers:{Authorization:'Bearer '+token},signal:controller.signal});
+    const r=await fetch('/library/'+p.key+'/'+item.id,{headers:headers(),signal:controller.signal});
     if(!r.ok)throw Error();
     const blob=await r.blob();
     if(controller!==transfer)return;
     if(blob.size!==item.size||blob.type!==item.type)throw Error();
-    const close=element('button','Close');close.onclick=clearAsset;
+    const close=element('button','Close file','btn');close.onclick=clearAsset;
     viewer.replaceChildren(close);
     if(item.type==='text/plain'){
       const text=await blob.text();
@@ -448,209 +979,180 @@ async function openAsset(p,item){
     }
     objectUrl=URL.createObjectURL(blob);
     if(item.type==='application/pdf'){
-      const link=element('a','Save PDF');link.download=item.name;link.href=objectUrl;viewer.append(link);
+      const link=element('a','Save PDF','btn');link.download=item.name;link.href=objectUrl;viewer.append(link);
     }else{
       const media=element(item.type.startsWith('video')?'video':'img','');
       media.controls=true;media.playsInline=true;media.alt=item.name;media.src=objectUrl;viewer.append(media);
     }
   }catch{if(controller===transfer)viewer.textContent='File unavailable. Refresh and try again.';}
 }
-function mapView(){
-  const pages=data.projects.slice(1);
-  tissue(pages);
-  const pane=$('#activity'),assets=$('#assets');
-  pane.replaceChildren();assets.replaceChildren();
-  for(const p of pages){
-    let node=$('[data-project="'+p.key+'"]');
-    if(!node){
-      node=element('button','');
-      node.dataset.project=p.key;
-      const [x,y]=regions[p.key];
-      node.style.left=x/8+'%';node.style.top=y/6.7+'%';
-      node.onclick=()=>{if(!moved)choose(p.key,'status');};
-      $('#cortex').append(node);
-    }
-    const state=stateOf(p);
-    node.style.setProperty('--tint',colors[state]);node.setAttribute('aria-pressed',selected===p.key);
-    node.replaceChildren(element('b',p.name),element('span',state));
-    if(selected!=='all'&&p.key!==selected)continue;
-    for(const [id,worker,stage] of p.work||[])pane.append(row(p.name+' · '+id,stage,worker));
-    for(const [id,status] of p.faults||[])pane.append(row(p.name+' · '+id,status,p.view.find(v=>Array.isArray(v)&&v[0]===id)?.[2]||'Review check evidence.',true));
-    for(const name of p.helpers||[])pane.append(row(p.name,'Helper built',name));
-    for(const item of p.library||[]){
-      const b=element('button',p.name+'  /  '+item.name);
-      b.onclick=()=>openAsset(p,item);assets.append(b);
-    }
-  }
-  if(!pane.children.length)pane.textContent='No current worker, helper or unresolved check recorded here.';
-  if(selected==='bridges'||selected==='bridges-test'||selected==='all'){
-    const test=pages.find(p=>p.key==='bridges-test');
-    if(test.preview){
-      const link=element('a','Open Bridges TEST in Base44 ↗');
-      link.href=test.preview;link.target='_blank';link.rel='noopener noreferrer';assets.append(link);
-    }else if(selected==='bridges-test')assets.append(element('p','No Base44 TEST app configured in this view.'));
-    if(selected==='bridges'){
-      const b=element('button','Inspect Bridges test copy →');
-      b.onclick=()=>choose('bridges-test','checks');assets.append(b);
-    }
-  }
-  const satellites=$('#satellites');
-  satellites.replaceChildren();
-  if(selected!=='all'){
-    const first=assets.firstElementChild;
-    const open=element('button',first?.textContent||'Project details ↓');
-    open.onclick=()=>{
-      if(first){first.click();$('#rail').scrollIntoView({block:'start'});}
-      else $('article').scrollIntoView({block:'start'});
-    };
-    const inspect=element('button',pane.firstElementChild?.querySelector('p')?.textContent||'Workers & issues ↓');
-    inspect.onclick=()=>pane.scrollIntoView({block:'center'});
-    satellites.append(open,inspect);
-  }
-  if(!assets.children.length)assets.textContent='No published files here yet.';
-  $('#region').textContent=selected==='all'?'All projects':pages.find(p=>p.key===selected).name;
-  const agents=(data.agents||[]).filter(a=>selected==='all'||a.key===selected);
-  const sum=(field,period='current')=>agents.reduce((n,a)=>n+a[period][field],0);
-  $('#metrics').replaceChildren(...[['Builds','total'],['Verified','passed'],['First try','first']].map(([label,key])=>{
-    const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));return el;
-  }));
-  const roles=agents.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
-  $('#roles').replaceChildren(element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
-    ...roles.length?roles:[element('p',agents.length?'No recurring specialist assignments.':'No eligible HQ builds in this view. Only Hub, X3 and Retro are measured.')]);
+// ── chat ──
+const chat=[];
+let audioCtx,audioSource,speakOn=store.get('jarvis.voice')==='on';
+$('#voice').setAttribute('aria-pressed',String(speakOn));
+function unlockAudio(){
+  try{audioCtx||=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();}catch{}
 }
-function paint(){
-  mapView();
-  const page=data.projects.find(p=>p.key===selected);
-  $('#mic').disabled=['x3','bridges','bridges-test'].includes(selected);
-  const [phase,title,brief,...items]=page.view;
-  const events=page.events;
-  if(!$('nav').children.length){
-    for(const p of data.projects){
-      const b=element('button',p.name);
-      b.onclick=()=>choose(p.key,'status');
-      $('nav').append(b);
-    }
-  }
-  [...$('nav').children].forEach((b,i)=>b.setAttribute('aria-pressed',data.projects[i].key===selected));
-  $('#phase').textContent=page.name+' · '+phase;
-  $('#title').textContent=mode==='changes'?'Recent activity':mode==='checks'?'Check evidence':title;
-  const answer=answerView(data,selected,mode);
-  if(answer)$('#title').textContent=answer[0];
-  $('#answer').textContent=answer?answer[1]:mode==='changes'?events.slice(0,3).map(([,name,id,label])=>name+' '+id+'. '+label+'.').join(' ')||'No recent dated milestones.':brief;
-  const details=items.map(([a,b,c])=>{
-    const project=selected==='all' && data.projects.find(p=>p.name===a);
-    const el=row(a,b,project?c.replace(a+' · ',''):c);
-    if(project){
-      const button=element('button',a);
-      button.onclick=()=>{choose(project.key,'status');$('article').scrollIntoView();};
-      el.querySelector('b').replaceWith(button);
-    }
-    return el;
-  });
-  $('#details').replaceChildren(...details);
-  $('#history').replaceChildren(...events.map(([at,name,id,label])=>row(name+' · '+id,
-    new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label))));
-  if(!events.length)$('#history').textContent='No recent dated milestones.';
-  $('#budget').textContent=data.budget;
-  stamp();
-}
-function stamp(){
-  if(!data)return;
-  if(deadline && Date.now()>=deadline){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
-  $('#countdown').textContent='HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
-  const age=Date.now()-data.now;
-  const stale=age>35000||age<0;
-  $('#fresh').classList.toggle('stale',stale);
-  $('#fresh').textContent=(stale?'Stale · ':'Read at ')+new Date(data.now).toLocaleTimeString();
-}
-function choose(key,view){
-  if(selected!==key)clearAsset();selected=key;focusProject(key);stopVoice();mode=view;$('#notice').textContent='';$('#question').value='';paint();
-}
-async function refresh(){
-  if(!token||loading)return;
-  loading=true;
-  const current=generation;
+function stopAudio(){try{audioSource?.stop();}catch{}audioSource=null;}
+async function say(text){
+  if(!speakOn||!text||!audioCtx)return;
+  stopAudio();
+  const version=voiceVersion;
   try{
-    const res=await fetch('/snapshot',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(6000)});
-    if(current!==generation)return;
-    if(remote&&res.status===403&&Date.now()<pairUntil){
-      clearTimeout(pairTimer);pairTimer=setTimeout(refresh,2000);return;
-    }
-    if(!res.ok)return lock(remote?'Session expired or unavailable. Pair again.':res.status===401?'Check the session code.':'HQ records unavailable. Check the terminal and settings.');
-    const next=await res.json();
-    if(current!==generation)return;
-    deadline=Date.now()+next.remainingMs;
-    pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
-    if(!data)focusProject(selected);data=next;paint();
-    if(!data)return;
-    $('#login').hidden=true;$('#desk').hidden=$('#lock').hidden=false;
-  }catch{if(current===generation)lock(remote?'Connection lost. Check Tailscale and ask Jarvis to open the brain.':'Session unavailable. Check the Mac terminal.');}
-  finally{if(current===generation)loading=false;}
+    const r=await fetch('/speak',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({text:text.slice(0,1500)}),signal:AbortSignal.timeout(90000)});
+    if(!r.ok)throw Error(String(r.status));
+    const buf=await audioCtx.decodeAudioData(await r.arrayBuffer());
+    if(version!==voiceVersion)return;
+    const src=audioCtx.createBufferSource();src.buffer=buf;src.connect(audioCtx.destination);src.start();audioSource=src;
+    thinking=Math.max(thinking,.5);
+  }catch(e){notice(e.message==='404'?'Spoken answers need a Jarvis update.':'Voice unavailable right now.');}
 }
-$('#login').onsubmit=e=>{
-  e.preventDefault();if(loading)return;
-  token=$('#key').value.trim();$('#key').value='';refresh();
+$('#voice').onclick=()=>{
+  speakOn=!speakOn;store.set('jarvis.voice',speakOn?'on':'off');
+  $('#voice').setAttribute('aria-pressed',String(speakOn));
+  if(speakOn){unlockAudio();notice('Spoken answers on.');}else{stopAudio();notice('Spoken answers off.');}
 };
-$('#lock').onclick=()=>lock();
-$('#refresh').onclick=refresh;
-$('#changes').onclick=()=>choose(selected,'changes');
+function mentioned(text){
+  const t=text.toLowerCase();
+  return data.projects.slice(1).filter(p=>t.includes(p.name.toLowerCase())||t.includes(p.key.replace('-',' ')));
+}
+async function askJarvis(q){
+  unlockAudio();
+  chat.push({who:'you',text:q});
+  const local=questionView(q,data.projects,selected);
+  if(local){
+    mode=local[1];
+    go(local[0]==='all'?{kind:'all'}:{kind:'project',key:local[0]},{keepMode:true});
+    const text=$('#title').textContent+'. '+$('#answer').textContent;
+    $('#bubble').classList.remove('thinking');$('#bubble').textContent=$('#answer').textContent;
+    chat.push({who:'jarvis',text:$('#answer').textContent});
+    const r=regionOf(local[0]);if(r)burst[r.i]=1.5;
+    say(text);return;
+  }
+  go({kind:'chat'});
+  $('#bubble').classList.add('thinking');$('#bubble').textContent='Thinking';
+  thinking=1;
+  const version=++voiceVersion;
+  try{
+    const r=await fetch('/ask',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({question:q}),signal:AbortSignal.timeout(75000)});
+    if(version!==voiceVersion)return;
+    const text=r.ok?(await r.json()).text:{404:'Chat needs a Jarvis update. Status questions like “What failed?” still work.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'The local model is busy or unavailable. Ask in HQ instead.';
+    $('#bubble').classList.remove('thinking');$('#bubble').textContent=text;
+    chat.push({who:'jarvis',text});
+    const hits=mentioned(text);
+    for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}
+    if(hits.length===1&&r.ok)setTimeout(()=>{if(focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
+    else if(focus.kind==='chat')renderPanel();
+    if(r.ok)say(text);
+  }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. Try a shorter question.';}}
+  finally{thinking=Math.min(thinking,.4);}
+}
 $('#ask').onsubmit=e=>{
   e.preventDefault();
-  const result=questionView($('#question').value,data.projects,selected);
-  if(result){choose(...result);if(result[1]==='explore')$('#rail').scrollIntoView({block:'start'});}
-  else $('#notice').textContent='Try “What changed for Hub?” or “Checks for Retro”. This view cannot run commands.';
+  const q=$('#question').value.trim();
+  if(!q||!data)return;
+  $('#question').value='';notice('');
+  askJarvis(q);
 };
-$('#listen').onclick=()=>{
-  if($('#listen').textContent==='Stop voice'){stopVoice();return;}
-  stopVoice();
-  const synth=window.speechSynthesis;
-  const voice=synth?.getVoices().find(v=>v.localService&&/^en[-_]/i.test(v.lang));
-  if(!voice){$('#notice').textContent='No local English voice available.';return;}
-  const version=voiceVersion;
-  const speech=new SpeechSynthesisUtterance(($('#fresh').classList.contains('stale')?'Stale reading. ':'')+$('#title').textContent+'. '+$('#answer').textContent);
-  speech.voice=voice;speech.lang=voice.lang;
-  speech.onend=speech.onerror=()=>{if(version===voiceVersion)$('#listen').textContent='Read aloud';};
-  $('#listen').textContent='Stop voice';synth.speak(speech);
-};
+$('#question').onfocus=()=>{if(innerWidth<=820)$('#sheet').classList.add('min');};
 $('#mic').onclick=async()=>{
+  unlockAudio();
   if(recorder){if(recorder.state==='recording')recorder.stop();recorder.stream.getTracks().forEach(t=>t.stop());return;}
-  if(voiceRequest){stopVoice();$('#notice').textContent='Cancelled.';return;}
+  if(voiceRequest){stopVoice();notice('Cancelled.');return;}
   stopVoice();
   const version=voiceVersion;
-  const notice=$('#notice');
   $('#question').value='';
   let stream;
   try{
-    notice.textContent='Requesting microphone access…';
+    notice('Requesting microphone access…');
     stream=await navigator.mediaDevices.getUserMedia({audio:true});
     if(version!==voiceVersion){stream.getTracks().forEach(t=>t.stop());return;}
     const rec=recorder=new MediaRecorder(stream),chunks=[];
     rec.ondataavailable=e=>{if(version===voiceVersion&&e.data.size)chunks.push(e.data);};
-    rec.onerror=()=>{if(version===voiceVersion){stopVoice();notice.textContent='Recording failed.';}};
+    rec.onerror=()=>{if(version===voiceVersion){stopVoice();notice('Recording failed.');}};
     rec.onstop=async()=>{
       stream.getTracks().forEach(t=>t.stop());
       if(version!==voiceVersion)return;
       clearTimeout(micTimer);recorder=null;
       $('#mic').setAttribute('aria-pressed','false');
       const body=new Blob(chunks,{type:rec.mimeType});
-      notice.textContent='Transcribing on Jarvis…';$('#mic').textContent='Cancel';
+      notice('Listening on Jarvis…');thinking=.8;
       voiceRequest=new AbortController();
       try{
         if(!body.size||body.size>2097152)throw Error();
-        const res=await fetch('/voice',{method:'POST',headers:{Authorization:'Bearer '+token},body,
-          signal:AbortSignal.any([voiceRequest.signal,AbortSignal.timeout(50000)])});
+        const res=await fetch('/voice',{method:'POST',headers:headers(),body,signal:AbortSignal.any([voiceRequest.signal,AbortSignal.timeout(50000)])});
         if(!res.ok)throw Error();
         const result=await res.json();
-        if(version===voiceVersion){$('#question').value=result.text;notice.textContent='Review the transcript, then tap Ask.';}
-      }catch{if(version===voiceVersion)notice.textContent='Voice unavailable or excluded. Try a short question or type it.';}
-      finally{if(version===voiceVersion){voiceRequest=null;$('#mic').textContent='Record question';}}
+        if(version===voiceVersion){notice('');askJarvis(result.text);}
+      }catch{if(version===voiceVersion)notice('Voice unavailable or excluded. Try a short question or type it.');}
+      finally{if(version===voiceVersion)voiceRequest=null;}
     };
-    rec.start();$('#mic').setAttribute('aria-pressed','true');$('#mic').textContent='Stop recording';notice.textContent='Recording for up to 15 seconds.';
+    rec.start();$('#mic').setAttribute('aria-pressed','true');notice('Listening · tap the mic again to stop (15 seconds max).');
     micTimer=setTimeout(()=>{if(rec.state==='recording')rec.stop();},15000);
-  }catch{stream?.getTracks().forEach(t=>t.stop());if(version===voiceVersion){stopVoice();notice.textContent='Microphone unavailable. Type your question.';}}
+  }catch{stream?.getTracks().forEach(t=>t.stop());if(version===voiceVersion){stopVoice();notice('Microphone unavailable. Type your question.');}}
 };
-setInterval(()=>{if(!document.hidden)refresh();},15000);
+// ── session and refresh ──
+function stamp(){
+  if(!data)return;
+  if(deadline&&Date.now()>=deadline&&!device){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
+  $('#countdown').textContent=device?'Remembered':'HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
+  const age=Date.now()-data.now;
+  const stale=age>35000||age<0;
+  $('#fresh').classList.toggle('stale',stale);
+  $('#fresh').textContent=(stale?'Stale · ':'Live · ')+new Date(data.now).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+}
+async function refresh(retried=false){
+  if(!token||loading)return;
+  loading=true;
+  const current=generation;
+  try{
+    const res=await fetch('/snapshot',{headers:headers(),cache:'no-store',signal:AbortSignal.timeout(6000)});
+    if(current!==generation)return;
+    if(remote&&res.status===403&&Date.now()<pairUntil){
+      clearTimeout(pairTimer);pairTimer=setTimeout(refresh,2000);return;
+    }
+    if((res.status===401||res.status===403)&&remote&&device&&!retried){loading=false;if(await resume())return await refresh(true);}
+    if(!res.ok)return lock(remote?'Session expired or unavailable. Pair again.':res.status===401?'Check the session code.':'HQ records unavailable. Check the terminal and settings.');
+    const next=await res.json();
+    if(current!==generation)return;
+    deadline=Date.now()+next.remainingMs;
+    pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
+    const first=!data;
+    data=next;
+    if(first){$('#login').hidden=true;$('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=false;$('#hint').style.opacity='1';setTimeout(()=>$('#hint').style.opacity='0',6000);
+      go(focus.kind==='all'?{kind:'all'}:focus,{fly:true,keepMode:true});if(paired)rememberDevice();}
+    else{noteChanges();childDirty=true;labelsFor=null;if(focus.kind!=='chat')renderPanel();}
+    if(first)noteChanges();
+    stamp();
+  }catch{if(current===generation)lock(remote?'Connection lost. Check Tailscale and ask Jarvis to open the brain.':'Session unavailable. Check the Mac terminal.');}
+  finally{if(current===generation)loading=false;}
+}
+$('#login').onsubmit=e=>{
+  e.preventDefault();if(loading||remote)return;
+  token=$('#key').value.trim();$('#key').value='';refresh();
+};
+$('#lock').onclick=async()=>{
+  const had=remote&&!!device;
+  if(had){
+    await fetch('/forget',{method:'POST',headers:headers({'X-Brain-Device':device})}).catch(()=>{});
+    store.del('jarvis.device');device='';
+  }
+  lock(had?'Locked. This device was forgotten; pair again to reconnect.':'');
+};
+function poll(){
+  const busy=data?.projects?.some(p=>p.work?.some(w=>!['Queued','Activity unconfirmed'].includes(w[1])))||data?.activity;
+  setTimeout(()=>{if(!document.hidden)refresh();poll();},busy?6000:15000);
+}
+poll();
 setInterval(stamp,5000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();$('#question').value='';$('#notice').textContent='';}else refresh();});
-window.addEventListener('pagehide',()=>lock());
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();$('#question').value='';}else if(token)refresh();});
+addEventListener('pagehide',()=>{if(device){release();token='';}else lock();});
+addEventListener('pageshow',e=>{if(e.persisted&&device&&!token)resume().then(ok=>ok?refresh():lock('Pair again to reconnect.'));});
+resize();flyHome();Object.assign(cam,{dist:goal.dist*1.5});schedule();
+if(!glOk){$('#labels').hidden=true;notice('3D view unavailable in this browser. Everything else works.');}
+$('#bubble').onclick=()=>{$('#bubble').textContent='';};
+if(remote&&device){
+  $('#pairStatus').textContent='Reconnecting this remembered device…';
+  resume().then(ok=>{$('#pairStatus').textContent='';if(ok)refresh();});
+}
 </script></html>

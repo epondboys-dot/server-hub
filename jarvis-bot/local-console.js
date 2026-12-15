@@ -31,35 +31,67 @@ function reader(home=os.homedir()){
 }
 
 const maxAudio=2*1024*1024;
-async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote}={}){
+// Dec 15 (owner): the brain is a full-screen 3D view that can be added to the Home Screen, remembers a paired device
+// for a few days, answers read-only questions with the local model and can speak its answers.
+const icons={'/icon.png':180,'/icon-512.png':512,'/favicon.ico':180};
+function manifest(){
+  return JSON.stringify({name:'Jarvis',short_name:'Jarvis',start_url:'/',scope:'/',display:'standalone',
+    background_color:'#02060f',theme_color:'#02060f',
+    icons:[{src:'/icon.png',sizes:'180x180',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png'}]});
+}
+async function readJson(req,limit=4096){
+  const size=Number(req.headers['content-length']);
+  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||!Number.isSafeInteger(size)||size<2||size>limit)return null;
+  let body='';
+  for await(const chunk of req){body+=chunk;if(body.length>limit)return null;}
+  try{const value=JSON.parse(body);return value&&typeof value==='object'&&!Array.isArray(value)?value:null;}catch{return null;}
+}
+async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote,ask,speak}={}){
   const page=await fs.readFile(path.join(__dirname,'local-console.html'));
   const key=randomBytes(18).toString('base64url');
-  const expires=Date.now()+ttl;
+  let expires=Date.now()+ttl;
   const expected=Buffer.from('Bearer '+key);
-  let origin,host,busy=false,closed=false;
+  let origin,host,busy=false,closed=false,asking=false,speaking=false;
   const lifetime=new AbortController();
+  ask=remote?.ask||ask;speak=remote?.speak||speak;
   async function serve(req,res){
     const send=(status,value='',type='text/plain')=>{
       if(res.destroyed || res.writableEnded)return;
       res.writeHead(status,{
         'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store',
-        'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src blob:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
         'Permissions-Policy':'microphone=(self), camera=(), geolocation=()',
         'Cross-Origin-Resource-Policy':'same-origin'
       });
       res.end(value);
     };
+    const binary=(type,value)=>{
+      if(res.destroyed || res.writableEnded)return;
+      res.writeHead(200,{'Content-Type':type,'Content-Length':value.length,'Cache-Control':'no-store',
+        'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; sandbox"});
+      res.end(value);
+    };
     const h=req.headers;
     const login=h['tailscale-user-login'];
     const isPage=req.method==='GET'&&req.url==='/';
+    const isStatic=req.method==='GET'&&(req.url==='/manifest.webmanifest'||req.url in icons);
     if(closed || Date.now()>=expires || h.host!==host || (h.origin && h.origin!==origin) ||
        (remote && (!login || login.length>254 || /[,\s]/.test(login))) ||
-       (!isPage && h['sec-fetch-site'] && !['same-origin','none'].includes(h['sec-fetch-site'])))return send(403);
+       (!isPage && !isStatic && h['sec-fetch-site'] && !['same-origin','none'].includes(h['sec-fetch-site'])))return send(403);
     if(isPage)return send(200,page,'text/html');
+    if(req.url==='/manifest.webmanifest'&&isStatic)return send(200,manifest(),'application/manifest+json');
+    if(isStatic)return binary('image/png',require('./brain-icon').png(icons[req.url]));
+    const sameTab=h.origin===origin&&h['x-brain-pair']==='1';
     if(remote&&req.method==='POST'&&req.url==='/pair'){
-      if(h.origin!==origin||h['x-brain-pair']!=='1')return send(403);
+      if(!sameTab)return send(403);
       const entry=remote.access.issue(login);
+      return entry?send(200,JSON.stringify(entry),'application/json'):send(429);
+    }
+    if(remote?.devices&&req.method==='POST'&&req.url==='/resume'){
+      if(!sameTab)return send(403);
+      if(!remote.devices.check(h['x-brain-device'],login))return send(401);
+      const entry=remote.access.grant(login);
       return entry?send(200,JSON.stringify(entry),'application/json'):send(429);
     }
     const auth=Buffer.from(h.authorization||'');
@@ -70,8 +102,55 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       if(req.method==='POST'&&req.url==='/lock'&&h.origin===origin){
         remote.access.revoke(bearer);return send(204);
       }
+      if(req.method==='POST'&&req.url==='/forget'&&h.origin===origin){
+        remote.devices?.revoke(h['x-brain-device']);remote.access.revoke(bearer);return send(204);
+      }
       if(!current().active)return send(403);
+      if(req.method==='POST'&&req.url==='/remember'){
+        if(!sameTab||!remote.devices)return send(403);
+        const label=/iPhone|iPad|Android|Macintosh|Windows|Linux/.exec(h['user-agent']||'')?.[0]?.replace('Macintosh','Mac')||'Device';
+        const device=remote.devices.issue(login,label);
+        extend(device.until);
+        return send(200,JSON.stringify({device:device.key,until:device.until}),'application/json');
+      }
     }else if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
+    const live=()=>!closed&&Date.now()<expires&&(!remote||current()?.active);
+    if(req.method==='POST'&&req.url==='/ask'){
+      if(!ask||h.origin!==origin)return send(404);
+      const body=await readJson(req);
+      const question=typeof body?.question==='string'?body.question.trim():'';
+      if(!question||question.length>240||/[\x00-\x1f]/.test(question))return send(400);
+      if(asking)return send(429);
+      asking=true;
+      const abort=new AbortController();
+      res.once('close',()=>abort.abort());
+      try{
+        const data=await read();
+        if(!live())return send(401);
+        const text=await ask(question,data,{signal:AbortSignal.any([abort.signal,lifetime.signal])});
+        if(!live())return send(401);
+        return send(200,JSON.stringify({text:String(text||'').slice(0,1500)}),'application/json');
+      }catch{return send(503);}
+      finally{asking=false;}
+    }
+    if(req.method==='POST'&&req.url==='/speak'){
+      if(!speak||h.origin!==origin)return send(404);
+      const body=await readJson(req,4096);
+      const text=typeof body?.text==='string'?body.text.trim():'';
+      if(!text||text.length>1500)return send(400);
+      if(speaking)return send(429);
+      speaking=true;
+      const abort=new AbortController();
+      res.once('close',()=>abort.abort());
+      try{
+        await read();
+        if(!live())return send(401);
+        const audio=await speak(text,{signal:AbortSignal.any([abort.signal,lifetime.signal])});
+        if(!live()||!Buffer.isBuffer(audio)||!audio.length)return send(503);
+        return binary('audio/mpeg',audio);
+      }catch{return send(503);}
+      finally{speaking=false;}
+    }
     const file=/^\/library\/([a-z0-9-]+)\/([a-f0-9]{64})$/.exec(req.url);
     if(req.method==='GET'&&file){
       const data=await read();
@@ -140,16 +219,27 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     server.close();
     server.closeAllConnections();
   }
-  const timer=setTimeout(close,ttl);
-  timer.unref();
-  return {origin,key,close,port:server.address().port,onClose:fn=>server.once('close',fn)};
+  // setTimeout holds at most about 24.8 days; remembered devices last up to 30, so re-arm in steps.
+  let timer;
+  function arm(){
+    clearTimeout(timer);
+    const left=expires-Date.now();
+    timer=setTimeout(()=>Date.now()>=expires?close():arm(),Math.max(0,Math.min(left,20*86400000)));
+    timer.unref();
+  }
+  function extend(until){
+    if(closed||!Number.isFinite(until)||until<=expires)return;
+    expires=until;arm();
+  }
+  arm();
+  return {origin,key,close,extend,port:server.address().port,onClose:fn=>server.once('close',fn)};
 }
 
 if(require.main===module){
   if(!process.stdout.isTTY || !process.stdin.isTTY){
     console.error('Run from a private interactive Mac terminal.');
     process.exitCode=1;
-  }else start().then(({origin,key,close})=>{
+  }else start({ask:require('./brain-chat').localAnswer(),speak:(text,opts)=>require('./speech').synthesize(text,opts)}).then(({origin,key,close})=>{
     process.once('SIGINT',close);
     process.once('SIGTERM',close);
     process.once('SIGHUP',close);

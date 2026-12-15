@@ -237,7 +237,8 @@ const HELP = [
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
-  '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device. “Close brain” disconnects all tabs.',
+  '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in, ask Jarvis at the bottom. “Close brain” disconnects all tabs and forgets remembered devices.',
+  '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
@@ -300,6 +301,7 @@ async function homeChannel() {
 }
 
 client.once(Events.ClientReady, async c => {
+  brain.boot().catch(()=>{});
   knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel()}).catch(error=>{
     if(error.name!=='AbortError')console.error('Search index refresh stopped. Check learn status. Previous index retained.');
   });
@@ -315,7 +317,11 @@ client.once(Events.ClientReady, async c => {
 });
 
 const pocket=require('./pocket').create(tasks,channelId,owners);
+const voiceReplies=require('./voice-replies').create({attach:(data,name)=>new AttachmentBuilder(data,{name})});
 const brain=require('./brain-access').create({channel:channelId,owners,domain:cfg.BRAIN_HOST,
+  devices:cfg.BRAIN_REMEMBER==='off'?null:require('./brain-devices').create({days:cfg.BRAIN_REMEMBER_DAYS||7}),
+  ask:(question,data,opts)=>require('./brain-chat').answer(question,data,{...opts,cfg}),
+  speak:(text,opts)=>require('./speech').synthesize(text,{...opts,voice:voiceReplies.state().voice}),
   read:async viewer=>{
     const live=loadEnv(ENV_FILE,{required:true});
     const home=live.JARVIS_CHANNEL_ID || [...(rules.load(path.join(os.homedir(),'.jarvis-channels.json'),null)||[])]
@@ -324,7 +330,7 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     if(liveOwners.join(',')!==owners.join(',')||!owners.includes(viewer)||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
       throw Error('Private brain scope changed');
     return {...tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID),
-      agents:require('./specialists').analyze(tasks.allTasks(),channelId)};
+      agents:require('./specialists').analyze(tasks.allTasks(),channelId),activity:tasks.busyLabel()||null};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
@@ -518,6 +524,7 @@ client.on(Events.MessageCreate, async msg => {
         tasks.teachVoice(transcript,intent.toLowerCase(),project.toLowerCase());
         return send(msg.channel,'Saved your spoken phrase and its verified route for learning.');
       }
+      voiceReplies.once(msg.channelId);
       return onText(msg,transcript);
     }
     if (tasks.busyLabel()) return send(msg.channel,'Jarvis is running a task. Resend the note when it finishes.');
@@ -601,6 +608,11 @@ async function onText(msg, text) {
   // Dec 8: a misspelled read-only command ("capapbilities") runs as that command, and says so.
   const typo = require('./typos').correct(text);
   if (typo) { await send(msg.channel, `-# Reading that as \`${typo}\`.`); require('./spelling').record(text, typo, 'command'); text = typo; }
+  const speakable = owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId);
+  if (speakable) {
+    const spoken = voiceReplies.command(text, msg.channel);
+    if (spoken !== undefined) return spoken ? send(msg.channel, spoken) : undefined;
+  }
   if (/^imagine\b/i.test(text)) {
     if (msg.guild && msg.channelId!==channelId) return;
     const reply=t=>send(msg.channel,t);
@@ -831,7 +843,7 @@ async function onText(msg, text) {
     const ctx = { userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: conversation.snapshot(), actions: actionsFor(msg),
       // agents on the trading project get a live desk snapshot, so they answer from the desk, not old documents
       liveFor: async repo => repo === 'ai-daytrading-bot' ? (await desk.liveReport(cfg)).text : null };
-    const reply = t => { remember('assistant', t); return send(msg.channel, t); };
+    const reply = async t => { remember('assistant', t); const sent = await send(msg.channel, t); if (speakable) voiceReplies.after(msg.channel, t); return sent; };
     if (tasks.isTaskCommand(text)) {
       remember('user', text);
       const run = () => tasks.handle(text, msg.author.username, cfg, reply, ctx);
@@ -845,7 +857,7 @@ async function onText(msg, text) {
     conversation.remove(pendingMessage);
     if (busy) return send(msg.channel, 'Still working on your last question, one moment.');
     busy = true;
-    try { await withTyping(msg.channel, async () => send(msg.channel, await ask(msg.channelId, text,conversation))); } finally { busy = false; }
+    try { await withTyping(msg.channel, async () => { const answer = await ask(msg.channelId, text,conversation); await send(msg.channel, answer); if (speakable) voiceReplies.after(msg.channel, answer); }); } finally { busy = false; }
   } catch (e) {
     console.error(`${new Date().toISOString()} error:`, e.message);
     await send(msg.channel, `Sorry, that didn't work: ${e.message}`).catch(() => {});

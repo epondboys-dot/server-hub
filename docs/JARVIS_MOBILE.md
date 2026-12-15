@@ -25,10 +25,12 @@ sudo bash /opt/jarvis-bot/setup-brain.sh
 
 This configures persistent private HTTPS on port 8443 to forward to 127.0.0.1:47831, writes BRAIN_HOST and restarts the bot. Follow Tailscale's HTTPS prompt if required. Never enable Funnel. Keep the Mac limited to trusted users and reserve this loopback port for Jarvis. The proxy persists when the dashboard is closed. Treat a setup failure after Serve starts as a partial install.
 
-1. From any configured owner account in HQ, type or say **Open my brain**. Open the returned link in Safari or a desktop browser. Keep that tab open.
+The brain is a full-screen 3D view: drag to turn it, pinch or scroll to zoom, tap a region (a project, **Library** at the back, **Agents** in the cerebellum) to fly in, and tap a glowing node for a task, worker, file or memory. Double-tap or **‹** zooms back out. Ask Jarvis in the bar at the bottom; the camera dives into the core while it thinks, and the regions it mentions light up. The speaker button reads answers aloud.
+
+1. From any configured owner account in HQ, type or say **Open my brain**. Open the returned link in Safari or a desktop browser. Keep that tab open. Leave **Remember this device** ticked to skip pairing on this device for a week, then use Share › **Add to Home Screen** to open Jarvis like an app (pair once more inside the Home Screen app; it keeps its own storage).
 2. Tap **Get pairing code**. Copy the displayed command to the same HQ from the same owner account within two minutes. Only approve codes you see on your own screen. Return to that tab. Repeat for each device.
 3. Tap a project for HQ milestones, outstanding decisions and tests. The agent panel compares two 14-day periods. Ask **How are my agents improving?** in HQ for details. The browser has no command or approval route. Text and voice status questions work as described below.
-4. **Lock** clears this tab and requests revocation. **Close brain** in HQ disconnects all devices. Each session lasts at most 30 minutes. The bot closes the listener one hour after opening or on restart. Ask again to reopen it. A disconnected or sleeping screen can retain previously displayed information until refreshed.
+4. **Lock** clears this tab and forgets this device. **Close brain** in HQ disconnects all devices and forgets every remembered one. Each session lasts at most 30 minutes; a remembered device quietly starts a new one. Without remembered devices the bot closes the listener one hour after opening or on restart, so ask again to reopen it; with one, it stays up until the last device expires and reopens after restarts. A disconnected or sleeping screen can retain previously displayed information until refreshed.
 
 To remove access, send **Close brain**, run `sudo tailscale serve --https=8443 off` on the Mac, remove BRAIN_HOST from the bot settings and restart the idle bot. Use the Tailscale app binary in /Applications/Tailscale.app/Contents/MacOS if the CLI isn't on PATH.
 
