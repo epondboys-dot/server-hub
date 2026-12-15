@@ -113,6 +113,7 @@ button,input{font:inherit;color:inherit}
   .brand b{letter-spacing:3px;font-size:13px}
   #countdown{display:none}
   #hint{display:none}
+  #login{place-items:end center;padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}
 }
 @media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}}
 </style>
@@ -202,6 +203,7 @@ $('#connect').onclick=async()=>{
     catch{$('#pairStatus').textContent='Select the code above and copy it into HQ.';}
     return;
   }
+  if(device&&await resume()){$('#error').textContent='';refresh();return;}
   const current=++generation;
   $('#connect').disabled=true;$('#error').textContent='';
   try{
@@ -568,7 +570,7 @@ function updateCamera(dt){
   const asp=dims[0]/dims[1];
   mvp.set(mat.mul(mat.persp(Math.PI/4,asp,.02,40),mat.look(eye,cam.target,up)));
   const phone=innerWidth<=820,sheet=!$('#sheet').hidden;
-  const want=phone?[0,sheet&&!$('#sheet').classList.contains('away')?($('#sheet').classList.contains('min')?.15:.36):0]:[sheet?-Math.min(390,innerWidth*.38)/innerWidth:0,sheet?.06:0];
+  const want=!$('#login').hidden?[0,phone?.42:0]:phone?[0,sheet&&!$('#sheet').classList.contains('away')?($('#sheet').classList.contains('min')?.15:.36):0]:[sheet?-Math.min(390,innerWidth*.38)/innerWidth:0,sheet?.06:0];
   off=off.map((v,i)=>v+(want[i]-v)*k);
 }
 function project(p){
@@ -1149,5 +1151,8 @@ addEventListener('pageshow',e=>{if(e.persisted&&device&&!token)resume().then(ok=
 resize();flyHome();Object.assign(cam,{dist:goal.dist*1.5});schedule();
 if(!glOk){$('#labels').hidden=true;notice('3D view unavailable in this browser. Everything else works.');}
 $('#bubble').onclick=()=>{$('#bubble').textContent='';};
-if(remote&&device)resume().then(ok=>{if(ok)refresh();else $('#error').textContent='';});
+if(remote&&device){
+  $('#pairStatus').textContent='Reconnecting this remembered device…';
+  resume().then(ok=>{$('#pairStatus').textContent='';if(ok)refresh();});
+}
 </script></html>
