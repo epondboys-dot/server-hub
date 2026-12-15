@@ -50,11 +50,11 @@ async function scan({request,owner,version,channel,tasks,only,x3,retroHost}) {
       const dep=own.find(p=>p.user?.login==='dependabot[bot]'&&!p.draft);
       const draft=own.find(p=>p.draft);
       if(draft){
-        const ci=await inspect(request,slug,draft.head.sha);
+        const ci=await inspect(request,slug,draft.head.sha,draft.number);
         parts.push('draft #'+draft.number+' · '+ci.label);
         if(failed&&ci.ok)reviewFirst='Review existing draft first · pr '+draft.number+' '+name+' · check whether it already fixes the failing branch.';
       }
-      if(dep)parts.push('dependency #'+dep.number+' · '+(await inspect(request,slug,dep.head.sha)).label);
+      if(dep)parts.push('dependency #'+dep.number+' · '+(await inspect(request,slug,dep.head.sha,dep.number)).label);
       if(prs.length===30)parts.push('first 30 PRs only');
     }catch{parts.push('PR list unavailable');}
     const goal=runtime?'Investigate X3 reliability with synthetic offline tests. Reproduce one failure before fixing it. Avoid live Discord or personal data.':

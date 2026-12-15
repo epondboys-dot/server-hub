@@ -16,12 +16,23 @@ function fixture() {
     if(path.includes('/check-runs?')) {
       const sha=path.split('/')[3];
       const pr=Object.values(prs).find(p=>p.head.sha===sha);
+      if(pr.repeat){
+        const jobs=[1,2].map(id=>({id,check_suite:{id:id+10},head_sha:sha,name:'Hub checks',app:{slug:'github-actions'},
+          details_url:'https://github.com/'+slug+'/actions/runs/'+(id+20)+'/job/'+id,
+          pull_requests:[{number:pr.number,url:'https://api.github.com/repos/'+slug+'/pulls/'+pr.number,base:{ref:pr.base.ref},head:{sha}}],
+          status:'completed',conclusion:'success'}));
+        pr.repeat(jobs);
+        return {total_count:2,check_runs:jobs};
+      }
       return {total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:pr.ci||'success'}]};
     }
     const n=Number(path.split('/')[3]);
     const pr=prs[n];
     if(!pr) throw Error('sensitive API response');
-    if(method==='GET') return structuredClone(pr);
+    if(method==='GET') {
+      const {repeat,...response}=pr;
+      return structuredClone(response);
+    }
     writes.push([method,n,data]);
     if(method==='PATCH') {
       if(pr.rejectBase) throw Error('sensitive API response');
@@ -38,6 +49,36 @@ function fixture() {
   const send=(text,options={})=>batch.run(parse(text),{user:'1',channel:'hq',owner:true,update:()=>updates++,...options});
   return {prs,writes,send,updates:()=>updates,expire:()=>time+=600000};
 }
+
+test('retargeted stack accepts two distinct successful suites for one PR and waits for the second',async()=>{
+  const f=fixture();
+  f.prs[76].merged=true;
+  f.prs[77].base={repo,ref:'work/76',sha:f.prs[76].head.sha};
+  let reads=0;
+  f.prs[77].repeat=jobs=>{if(++reads===1)jobs[1].status='queued';};
+  await f.send('update 76-77');
+  assert.match(await f.send('confirm merge 76-77 and update'),/Merged now #77/);
+  assert.equal(reads,2);
+  assert.deepEqual(f.writes.map(([m,n])=>m+n),['PATCH77','PUT77']);
+  assert.equal(f.updates(),1);
+});
+
+test('duplicate jobs cannot hide failed, skipped, unrelated or ambiguous results',async()=>{
+  for(const mutate of [
+    j=>j.conclusion='failure',j=>j.conclusion='skipped',j=>j.conclusion='neutral',
+    j=>j.pull_requests[0].number=78,j=>j.pull_requests[0].base.ref='other',
+    j=>j.pull_requests[0].head.sha='c'.repeat(40),j=>j.pull_requests=[],
+    j=>j.check_suite.id=11,j=>j.details_url=j.details_url.replace('runs/22','runs/21'),
+    j=>j.details_url=j.details_url.replace('org','another'),j=>j.id=1
+  ]){
+    const f=fixture();
+    f.prs[76].repeat=jobs=>mutate(jobs[1]);
+    await f.send('update 76-77');
+    assert.match(await f.send('confirm merge 76-77 and update'),/Stopped at #76/);
+    assert.deepEqual(f.writes,[]);
+    assert.equal(f.updates(),0);
+  }
+});
 
 test('a clean merge state alone cannot override failed Hub checks',async()=>{
   const f=fixture();
