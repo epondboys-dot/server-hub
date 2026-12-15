@@ -463,6 +463,7 @@ The 96 synthetic router cases cover all eight projects, spelling, follow-ups, sw
 Model watch checks public Ollama listings daily. Support proposals are unconfirmed. Disk size does not establish runtime fit. Never install or change a model based on a listing.
 Teach one reusable report or project route at a time. A correction cannot overwrite explicit teaching. Teach the phrase again to replace it. Chained requests and task references are unsuitable as shortcuts.
 An empty or inconsistent Hub test report blocks installation. X3 checks need at least one real pass after skips and expected failures. Inspect discovery and the runner summary before attempting a repair.
+The Mac console answers “What passed?”, “What failed?” and “What happened to T42?” from visible HQ records. Choose Overview for all projects. A project selection limits follow-ups. Use Discord details for older records.
 Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal has one repair per cycle shared between tests and review. A corrected commit gets fresh checks and can receive a second paid review.
 Proposed next steps need fresh planning. A saved plan waiting for idle time resumes automatically when eligible. Interrupted agent runs require review.
 In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. These are historical observations. Use the recorded suite and age when explaining them.

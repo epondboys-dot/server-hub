@@ -242,6 +242,8 @@ Owner phrase memory accepts single reusable routes. Both turns must qualify befo
 
 Hub installation requires a complete, consistent TAP summary. X3 preflight and activation exclude expected failures and skips from actual passes. Inconsistent summaries need review before autonomous work continues.
 
+The read-only Mac console answers task and test questions using the shared HQ dashboard projection. Project follow-ups stay scoped. Voice rechecks the configured owner after local transcription.
+
 ## Project check evidence
 
 Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.

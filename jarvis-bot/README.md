@@ -375,6 +375,8 @@ The morning report can catch up for 15 minutes after its configured Eastern time
 
 The [optional Mac console](../docs/JARVIS_MOBILE.md#optional-mac-console) runs for 30 minutes on loopback when started manually. It reads saved HQ plans, refreshes every 15 seconds and accepts a limited set of read-only status questions by text or reviewed local voice transcript. Discord remains the phone interface and the only place to authorize work through the bot.
 
+Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
+
 Type “Show my X3 dashboard” in HQ to start on a specific project. **What changed?** shows the latest 12 recorded HQ plan milestones over seven days, without interrupting a watch. The offline copy includes searchable timelines for all HQ projects and device read-aloud for visible results. Use text for X3 and Bridges.
 
 For a hands-free request send a voice note in HQ saying “Show my mobile dashboard”, then tap **Open dashboard**. **Watch for 5 min** checks saved status every 15 seconds and updates the private card on changes. Each owner can watch one view. Tap **Stop watching**, refresh or select another project to end it. A restart clears watches.

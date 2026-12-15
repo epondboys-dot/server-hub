@@ -9,7 +9,7 @@ sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/local-conso
 ```
 
 1. Open the printed 127.0.0.1 address in a browser **on that Mac**. Paste the private session code into the page. Keep it out of screenshots, chat and logs. The code works until the process closes.
-2. Choose a project or ask “What needs my attention?”, “What changed for Hub?” or “Checks for Retro”. Follow-up questions use the selected project. Only the displayed status questions are supported. The page never forwards commands to an agent.
+2. Choose a project or ask “What needs my attention?”, “What changed for Hub?” or “Checks for Retro”. Try “What failed?”, “What passed?” or “What happened to T42?” in Overview for all projects. Follow-ups stay on the selected project. Answers cover visible HQ task cards and recent milestones. Older work may require Discord details. The page never forwards commands to an agent.
 3. **Record question** takes up to 15 seconds of audio. Stop, review the local Whisper transcript and tap **Ask**. Use text for X3 and Bridges. **Read aloud** uses a local English browser voice if available. Voice requires the existing voice tools and browser microphone permission. Neither is needed for typing.
 4. **Lock** clears the view and the in-memory browser code. End the session with Ctrl+C in Terminal to invalidate the code. The foreground process stops after 30 minutes. No service starts at install or boot.
 

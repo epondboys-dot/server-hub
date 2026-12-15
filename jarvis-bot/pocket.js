@@ -113,7 +113,16 @@ function snapshot(tasks,channel,user,now=Date.now(),history=false){
       items.push(['Last 7 days',passed.length+'/'+recent.length+' verified',
         passed.filter(t=>t.merged).length+' verified and merged. Counts exclude patch-only checks.']);
     }
-    return {key,name,priority:lead?.priority??(goalAdvice?3:active.length || phase==='Running'?5:6),
+    // Classify the visible task cards from the original evidence. A merged
+    // label alone says nothing about test results on the merged revision.
+    const checks=history?[...visible.map(p=>p.task),...(merged?[merged]:[])].flatMap(t=>{
+      const issue=['failed','interrupted'].includes(t.status) || missingChecks(t).length ||
+        t.checkResults?.some(c=>['failed','unverified','stopped'].includes(c.status)) ||
+        t.merged && t.checkedHead && t.mergedHead!==t.checkedHead;
+      const pass=verified(t) && t.workflow.checks.some(k=>k!=='patch');
+      return issue || pass || t.checkResults?.length?[[t.id,issue?'failed':pass?'passed':'pending']]:[];
+    }):[];
+    return {key,name,checks,priority:lead?.priority??(goalAdvice?3:active.length || phase==='Running'?5:6),
       decisions,events:history?timeline(scoped,name,now):[],status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
   });
   const budget=used+'/'+limit+' paid autopilot attempts in 24h';

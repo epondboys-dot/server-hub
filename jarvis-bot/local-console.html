@@ -30,7 +30,7 @@ nav{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin-bottom:20px}
 nav button{padding:9px 4px;overflow-wrap:anywhere}
 [aria-pressed=true]{color:#a0f6d9;background:#173732;border-color:#508a7e}
 article{background:radial-gradient(ellipse at top right,#18423d,transparent 66%),#102029;padding:clamp(20px,4vw,36px)}
-#answer{max-width:65ch}
+#answer{max-width:65ch;white-space:pre-line;overflow-wrap:anywhere}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
 .row{border-top:1px solid #2a3b44;padding:13px 0}
 .row p{font-size:14px;margin:5px 0 0}
@@ -72,7 +72,7 @@ time{font-variant-numeric:tabular-nums}
 <input id="question" aria-label="Ask about saved HQ status" maxlength="240" placeholder="What needs review?">
 <button class="primary">Ask</button><button type="button" id="mic" aria-pressed="false">Record question</button>
 </form>
-<small>Ask for status, changes, checks or next steps. Voice uses local Whisper. Review the text before asking. Use text for X3 and Bridges.</small>
+<small>Try “What failed?”, “How is Retro doing?” or “What happened to T42?”. Voice uses local Whisper. Review the text before asking. Use text for X3 and Bridges.</small>
 <div id="notice" role="status"></div>
 </article>
 <div class="grid">
@@ -116,6 +116,57 @@ function row(a,b,c,issue=false){
   line.append(element('b',a),element('small',b));
   el.append(line,element('p',c));return el;
 }
+function questionView(text,projects,current){
+  let q=text.toLowerCase().trim().replace(/[.?!]+$/,'').replace(/\s+/g,' ')
+    .replace(/^(?:hey )?jarvis[, ]+/,'').replace(/^(?:(?:can|could) you |please )+/,'')
+    .replace(/^(?:tell|show|give) me (?:the )?/,'').replace(/[’]/g,"'");
+  const aliases=projects.flatMap(p=>[p.name.toLowerCase(),p.key,...({
+    trading:['the trading desk','trading desk','day trading','desk'],retro:['rewind arcade','arcade'],
+    crease:['the crease'],hub:['server hub'], 'bridges-test':['bridges test copy']
+  }[p.key]||[])].map(name=>({name,key:p.key}))).sort((a,b)=>b.name.length-a.name.length);
+  q=q.replace(/^(how is|how's) (.+) doing$/,'$1 $2');
+  let key=current;
+  for(const alias of aliases){
+    const name=alias.name;
+    if(q===name)return [alias.key,'status'];
+    if(q.startsWith(name+' ') || q.startsWith(name+"'s ")){
+      q=q.slice(name.length).replace(/^('s)? /,'');key=alias.key;break;
+    }
+    if(!q.endsWith(' '+name))continue;
+    q=q.slice(0,-name.length).replace(/ (?:for|on|with|in|about) $/,'').trim();
+    key=alias.key;break;
+  }
+  const task=/^(?:(?:what happened (?:to|with)|what about|status(?: of)?|checks(?: for)?|show|details(?: for)?) )?t\s*([1-9]\d{0,11})$/.exec(q);
+  if(task)return [key,'T'+task[1]];
+  if(/^(?:what changed|what's new|what is new|changes|history|recent activity|what happened)$/.test(q))return [key,'changes'];
+  if(/^(?:checks|tests|check results|test results|show checks)$/.test(q))return [key,'checks'];
+  if(q==='what failed'||q==='what passed')return [key,q.slice(5)];
+  if(/^(?:what needs (?:my )?(?:review|attention)|what needs me|decisions)$/.test(q))return [key,'review'];
+  if(/^(?:status|how is|how's|what's next|what is next|what should i do next|next steps|show status)$/.test(q))return [key,'status'];
+}
+function answerView(data,selected,mode){
+  const pages=data.projects.slice(1).filter(p=>selected==='all'||p.key===selected);
+  if(/^T\d+$/.test(mode)){
+    const entries=pages.flatMap(p=>{
+      const row=p.view.slice(3).find(([id])=>id===mode);
+      const history=p.events.filter(e=>e[2]===mode).map(e=>e[3]);
+      if(!row&&!history.length)return [];
+      return [p.name+' · '+[...(row?row.slice(1):[]),...history].join(' · ')];
+    });
+    return [mode,entries.join('\n')||'No visible record in this view. Check the project or ask for details in HQ.'];
+  }
+  if(mode==='review'){
+    const issues=pages.filter(p=>p.priority<5);
+    return ['Needs review',issues.map(p=>p.view[1]+'. '+p.view[2]).join(' ')||'No recent decisions recorded.'];
+  }
+  if(!['checks','failed','passed'].includes(mode))return;
+  const lines=pages.flatMap(p=>p.view.slice(3).filter(([id])=>
+    mode==='checks' && id==='Last 7 days' ||
+    p.checks.some(([task,outcome])=>id===task && (mode==='checks'||mode===outcome))
+  ).map(row=>p.name+' · '+row.join(' · ')));
+  return [{checks:'Check evidence',failed:'Stopped or unverified',passed:'Passing checks'}[mode],
+    lines.slice(0,8).join('\n')+(lines.length>8?' More results in individual project views.':'')||'No matching evidence in the visible records.'];
+}
 function paint(){
   const page=data.projects.find(p=>p.key===selected);
   const [phase,title,brief,...items]=page.view;
@@ -130,12 +181,9 @@ function paint(){
   [...$('nav').children].forEach((b,i)=>b.setAttribute('aria-pressed',data.projects[i].key===selected));
   $('#phase').textContent=page.name+' · '+phase;
   $('#title').textContent=mode==='changes'?'Recent activity':mode==='checks'?'Check evidence':title;
-  const checks=items.filter(([id])=>/^T\d+$/.test(id)||id==='Last 7 days');
-  const issues=data.projects.slice(1).filter(p=>p.priority<5);
-  if(mode==='review')$('#title').textContent='Needs review';
-  $('#answer').textContent=mode==='changes'?events.slice(0,3).map(([,name,id,label])=>name+' '+id+'. '+label+'.').join(' ')||'No recent dated milestones.':
-    mode==='review'?issues.map(p=>p.view[1]+'. '+p.view[2]).join(' ')||'No recent decisions recorded.':
-    mode==='checks'?checks.map(([id,state,detail])=>id+' · '+state+'. '+detail).join(' ')||'No check details here. Choose a project with recorded checks.':brief;
+  const answer=answerView(data,selected,mode);
+  if(answer)$('#title').textContent=answer[0];
+  $('#answer').textContent=answer?answer[1]:mode==='changes'?events.slice(0,3).map(([,name,id,label])=>name+' '+id+'. '+label+'.').join(' ')||'No recent dated milestones.':brief;
   const details=items.map(([a,b,c])=>{
     const project=selected==='all' && data.projects.find(p=>p.name===a);
     const el=row(a,b,project?c.replace(a+' · ',''):c);
@@ -191,16 +239,8 @@ $('#refresh').onclick=refresh;
 $('#changes').onclick=()=>choose(selected,'changes');
 $('#ask').onsubmit=e=>{
   e.preventDefault();
-  let q=$('#question').value.toLowerCase().trim().replace(/[.?!]+$/,'').replace(/\s+/g,' ')
-    .replace(/^(?:hey )?jarvis[, ]+/,'').replace(/^(?:(?:can|could) you |please )+/,'')
-    .replace(/^(?:tell|show|give) me (?:the )?/,'').replace(/[’]/g,"'");
-  const project=data.projects.find(p=>q===p.name.toLowerCase()||[' for ',' on ',' with ',' in ',' is ',"'s "].some(s=>q.endsWith(s+p.name.toLowerCase())));
-  if(project)q=q.slice(0,-project.name.length).replace(/ (?:for|on|with|in) $/,'').trim()||'status';
-  const key=project?.key||selected;
-  if(/^(?:what changed|what's new|what is new|changes|history|recent activity)$/.test(q))choose(key,'changes');
-  else if(/^(?:checks|tests|check results|what passed|what failed|show checks)$/.test(q))choose(key,'checks');
-  else if(!project && /^(?:what needs (?:my )?(?:review|attention)|what needs me|decisions)$/.test(q))choose('all','review');
-  else if(/^(?:status|overview|how is|how's|what needs review|what's next|what is next|what should i do next|next steps|show status)$/.test(q))choose(q==='overview'?'all':key,'status');
+  const result=questionView($('#question').value,data.projects,selected);
+  if(result)choose(...result);
   else $('#notice').textContent='Try “What changed for Hub?” or “Checks for Retro”. This view cannot run commands.';
 };
 $('#listen').onclick=()=>{
