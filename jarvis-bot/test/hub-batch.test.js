@@ -13,6 +13,11 @@ function fixture() {
       head:{repo,ref:'work/'+n,sha:String(n).repeat(20)},base:{repo,ref:'main'}};
   }
   const batch=create({slug,now:()=>time,wait:async()=>{},request:async(method,path,data)=>{
+    if(path.includes('/check-runs?')) {
+      const sha=path.split('/')[3];
+      const pr=Object.values(prs).find(p=>p.head.sha===sha);
+      return {total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:pr.ci||'success'}]};
+    }
     const n=Number(path.split('/')[3]);
     const pr=prs[n];
     if(!pr) throw Error('sensitive API response');
@@ -33,6 +38,15 @@ function fixture() {
   const send=(text,options={})=>batch.run(parse(text),{user:'1',channel:'hq',owner:true,update:()=>updates++,...options});
   return {prs,writes,send,updates:()=>updates,expire:()=>time+=600000};
 }
+
+test('a clean merge state alone cannot override failed Hub checks',async()=>{
+  const f=fixture();
+  f.prs[76].ci='failure';
+  await f.send('update 76-77');
+  assert.match(await f.send('confirm merge 76-77 and update'),/1 failed/);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.updates(),0);
+});
 
 test('phone autocorrect can preview a named PR but cannot infer digits or consent',()=>{
   assert.deepEqual(parse('Merger pr116'),parse('merge pr 116'));

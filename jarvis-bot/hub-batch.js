@@ -127,18 +127,28 @@ function create({request,slug,now=Date.now,wait=ms=>new Promise(resolve=>setTime
           if(check(pr,item,earlier).base!=='main') throw Error('retarget unconfirmed');
         }
         stage='waiting for GitHub checks';
-        for(let retry=0;retry<6;retry++) {
+        // Retargeting a stack can start a fresh CI run. Keep checking the
+        // previewed revision and cancellation while GitHub computes readiness.
+        let ready=false;
+        for(let retry=0;retry<=36;retry++) {
           proceed();
           latest=check(pr,item,earlier);
-          if(latest.merged || (latest.base==='main' && pr.mergeable===true && pr.mergeable_state==='clean')) break;
-          await wait(1500);
+          if(latest.merged) break;
+          if(latest.base==='main' && pr.mergeable===true && pr.mergeable_state==='clean') {
+            const ci=await require('./github-checks').inspect(request,slug,item.sha);
+            proceed();
+            if(ci.ok) { ready=true; break; }
+            if(!ci.pending || retry===36) { stage=ci.label; throw Error('CI'); }
+          }
+          if(retry===36 || pr.mergeable_state==='unstable') break;
+          await wait(5000);
           proceed();
           pr=await read(current);
         }
         latest=check(pr,item,earlier);
         proceed();
         if(latest.merged) continue;
-        if(latest.base!=='main' || pr.mergeable!==true || pr.mergeable_state!=='clean') throw Error('checks or approvals pending');
+        if(!ready) throw Error('checks or approvals pending');
         stage='merging the previewed revision';
         try { await request('PUT',url+'/merge',{sha:item.sha,merge_method:'merge'}); }
         catch { /* the server may have merged before disconnecting */ }

@@ -9,16 +9,17 @@ const tasks = require('../tasks');
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const A = 'a'.repeat(40), B = 'b'.repeat(40);
 
-function scenario(t, { draft = false, fork = false } = {}) {
+function scenario(t, { draft = false, fork = false, refusal = 0, results = ['success'] } = {}) {
   const calls = [], replies = [];
   let sha = A;
   const response = (status, data) => ({ ok: status < 300, status, json: async () => data });
   t.mock.method(global, 'fetch', async (url, { method, body }) => {
     calls.push({ url, method, payload: body && JSON.parse(body) });
     if (url.endsWith('/pulls/19')) return response(200, { number: 19, state: 'open', merged: false, draft, title: 'Voice notes', commits: 2,
-      user: { login: 'codex' }, mergeable: true, base: { ref: 'main' }, head: { ref: 'codex/voice', sha, repo: { full_name: fork ? 'someone/server-hub' : 'org/server-hub' } } });
+      user: { login: 'codex' }, mergeable: true, mergeable_state:'clean', base: { ref: 'main' }, head: { ref: 'codex/voice', sha, repo: { full_name: fork ? 'someone/server-hub' : 'org/server-hub' } } });
+    if(url.includes('/check-runs?')) return response(200,{total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:results.length>1?results.shift():results[0]}]});
     if (url.includes('/pulls/19/files')) return response(200, [{ filename: 'jarvis-bot/voice-notes.js' }]);
-    if (url.endsWith('/pulls/19/merge')) return response(200, { merged: true, sha: B });
+    if (url.endsWith('/pulls/19/merge')) return response(refusal||200, { merged: !refusal, sha: B });
     if (url.endsWith('/merges')) return response(201, { sha: B });
     throw Error('Unexpected call: ' + url);
   });
@@ -46,11 +47,26 @@ test('single PR confirmations belong to the owner and channel that saw the previ
   assert.equal(calls.filter(c=>c.method==='PUT').length,1);
 });
 
-test('a draft merges through the commit, not the PR endpoint', async t => {
+test('drafts never merge through the commit', async t => {
   const { calls, send } = scenario(t, { draft: true });
   assert.match(await send('merge pr 19'), /draft/);
-  assert.match(await send('confirm merge pr 19'), /it was a draft/);
-  assert.ok(calls.at(-1).url.endsWith('/merges')); assert.equal(calls.at(-1).payload.head, A);
+  assert.match(await send('confirm merge pr 19'), /draft/);
+  assert.ok(calls.every(c=>c.method==='GET'));
+});
+
+for(const refusal of [403,405]) test('no direct merge on GitHub '+refusal,async t=>{
+  const {calls,send}=scenario(t,{refusal});
+  await send('merge pr 19');
+  assert.match(await send('confirm merge pr 19'),/refused/);
+  assert.equal(calls.at(-1).method,'PUT');
+});
+
+test('confirmation rechecks CI and consumes the preview on failure',async t=>{
+  const {calls,send}=scenario(t,{results:['success','failure']});
+  assert.match(await send('merge pr 19'),/1 passed/);
+  assert.match(await send('confirm merge pr 19'),/not clear/);
+  assert.match(await send('confirm merge pr 19'),/first so you can see/);
+  assert.ok(calls.every(c=>c.method==='GET'));
 });
 
 test('a PR that moved after the preview is not merged', async t => {

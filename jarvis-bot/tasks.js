@@ -363,6 +363,9 @@ async function gh(cfg, method, url, body) {
   if (!res.ok) throw new Error(`GitHub ${res.status}: ${j.message || res.statusText}`);
   return j;
 }
+function prChecks(cfg,slug,sha) {
+  return require('./github-checks').inspect((method,url)=>gh(cfg,method,url),slug,sha);
+}
 function hubBatch(cfg) {
   return require('./hub-batch').create({
     slug:(cfg.GITHUB_OWNER || 'epondboys-dot')+'/server-hub',
@@ -1785,6 +1788,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
       const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
       const names = (files || []).map(f => `${f.filename} (+${f.additions}/-${f.deletions})`);
+      const ci=await prChecks(cfg,slug,pr.head?.sha);
+      const canSuggest=pr.state==='open'&&!pr.merged&&!pr.draft&&pr.base?.ref==='main'&&repo!=='bridges-app'&&
+        pr.head?.repo?.full_name?.toLowerCase()===slug.toLowerCase()&&pr.mergeable===true&&pr.mergeable_state==='clean'&&ci.ok;
       const status = pr.merged ? '✅ Already merged.' : pr.state !== 'open' ? `It's ${pr.state} (not merged).`
         : pr.mergeable === false ? '⚠️ Conflicts with main; it can\'t be merged as is.' : pr.mergeable === null ? 'GitHub is still checking whether it merges cleanly.' : 'Merges cleanly.';
       const body = String(pr.body || '').replace(/🤖 Generated with[\s\S]*$/, '').replace(/https:\/\/claude\.ai\/code\/\S+/g, '').replace(/\n{3,}/g, '\n\n').trim();
@@ -1792,7 +1798,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         `By ${pr.user?.login || '?'} · branch \`${pr.head?.ref}\` → \`${pr.base?.ref}\` · +${pr.additions}/-${pr.deletions} in ${pr.changed_files} file(s)${pr.draft ? ' · draft' : ''}`,
         body ? `\n${short(body, 1100)}\n` : '',
         names.length ? `Files: ${short(names.slice(0, 12).join(', '), 600)}` : '',
-        status + (pr.state === 'open' && !pr.merged ? ` To merge: \`merge pr ${num}${showPr[2] ? ' ' + showPr[2] : ''}\`.` : '')].filter(Boolean).join('\n'));
+        ci.label, status + (canSuggest ? ` To merge: \`merge pr ${num}${showPr[2] ? ' ' + showPr[2] : ''}\`.` : '')].filter(Boolean).join('\n'));
     } catch (e) { return reply(`Couldn't read that from GitHub: ${plainError(e, 'GitHub')}`); }
   }
 
@@ -1812,36 +1818,40 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (pr.base?.ref !== 'main') return reply(`PR #${num} goes into ${pr.base?.ref}, not main. I only merge into main.`);
       if (pr.head?.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(`PR #${num} comes from another repository (${pr.head?.repo?.full_name || 'unknown'}). Merge that one on GitHub after a look.`);
       const sha = pr.head.sha;
+      if(pr.draft) {
+        pendingMerge.delete(key);
+        return reply('This PR is a draft. Mark it ready on GitHub before previewing the merge.');
+      }
       if (!confirming) {
+        const ci=await prChecks(cfg,slug,sha);
         pendingMerge.delete(key);
         const files = await gh(cfg, 'GET', `${slug}/pulls/${num}/files?per_page=100`);
         const names = (files || []).map(f => f.filename);
         const state = pr.mergeable === false ? 'GitHub says it **conflicts** with main; it can\'t be merged as is.' :
           pr.mergeable === null ? 'GitHub is still checking whether it merges cleanly.' : 'It merges cleanly.';
-        pendingMerge.set(key, { at: Date.now(), slug, sha, draft: !!pr.draft });
+        const ready=pr.mergeable===true&&pr.mergeable_state==='clean'&&(repo!=='server-hub'||ci.ok);
+        if(ready) pendingMerge.set(key, { at: Date.now(), slug, sha });
         return reply([`**PR #${num}** on ${slug}: ${short(pr.title, 120)}`,
           `By ${pr.user?.login || '?'} · branch \`${pr.head.ref}\` at \`${sha.slice(0, 8)}\` · ${pr.commits} commit(s), ${names.length} file(s)${names.length ? `: ${short(names.slice(0, 10).join(', '), 400)}` : ''}`,
-          `${state}${pr.draft ? ' It is marked as a **draft**; confirming merges it anyway (GitHub then shows it as merged).' : ''}`,
-          `Send \`confirm merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` within 10 minutes to merge it.${repo === 'server-hub' ? ' Then `update` installs it on Jarvis (it runs the tests first).' : ''}`].join('\n'));
+          state,ci.label,
+          ready ? `Send \`confirm merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` within 10 minutes to merge it.${repo === 'server-hub' ? ' Then `update` installs it on Jarvis (it runs the tests first).' : ''}` : 'Check GitHub and preview again once checks and approvals are clear.'].join('\n'));
       }
       const p = pendingMerge.get(key);
       if (!p || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge pr ${num}${prm[3] ? ' ' + prm[3] : ''}\` first so you can see what it changes.`);
       pendingMerge.delete(key);
-      if (sha !== p.sha || !!pr.draft!==p.draft) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
-      let m, how;
+      if (sha !== p.sha) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
+      if(pr.mergeable!==true||pr.mergeable_state!=='clean'||(repo==='server-hub'&&!(await prChecks(cfg,slug,sha)).ok))
+        return reply('GitHub checks or approvals are not clear. Preview again when ready.');
+      let m;
       try {
-        if (pr.draft) throw Object.assign(new Error('draft'), { draft: true });
         m = await gh(cfg, 'PUT', `${slug}/pulls/${num}/merge`, { sha, merge_method: 'merge', commit_title: `Merge pull request #${num}: ${short(pr.title, 70)}` });
         if (m.merged !== true) throw new Error('GitHub did not confirm the merge');
-        how = `PR #${num}`;
       } catch (e) {
         if (/GitHub 409/.test(e.message)) return reply(`PR #${num} changed since your preview. Send \`merge pr ${num}\` to review it again.`);
-        // Drafts can't go through the pull-request merge; merging the previewed commit into main closes the PR as merged.
-        if (!e.draft && !/GitHub 40[35]/.test(e.message)) throw e;
-        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: sha, commit_message: `Merge pull request #${num}: ${short(pr.title, 70)}` });
-        how = `PR #${num} (merged its commit into main directly${pr.draft ? ', it was a draft' : ''})`;
+        if (/GitHub 40[35]/.test(e.message)) return reply('GitHub refused the PR merge. Check permissions, approvals and tests on GitHub.');
+        throw e;
       }
-      return reply(`Merged ${how} into main of ${slug} (${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[repo] || ''}`.trim());
+      return reply(`Merged PR #${num} into main of ${slug} (${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[repo] || ''}`.trim());
     } catch (e) {
       if (/GitHub 404/.test(e.message)) return reply(`No pull request #${num} on ${slug} (or the GitHub token can't see it).`);
       return reply(`Couldn't merge PR #${num}: ${plainError(e)}.`);
@@ -1909,16 +1919,20 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           body: `Jarvis task ${t.id}.\n\nRequest: ${t.request}\n\n${t.summary ? `Result: ${short(t.summary, 1500)}` : ''}` });
         if (pr.base?.ref !== 'main' || pr.head?.ref !== branch || pr.head.sha !== p.sha ||
             pr.head.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(changed);
+        if(pr.draft) return reply('This PR is a draft. Mark it ready on GitHub first.');
+        if(t.repo==='server-hub') {
+          const ci=await prChecks(cfg,slug,p.sha);
+          if(!ci.ok) return reply('PR #'+pr.number+' · '+ci.label+'. Retry merge '+t.id+' once Hub checks pass.');
+        }
         m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { sha: p.sha, merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
         if (m.merged !== true) throw new Error('GitHub did not confirm that the pull request merged');
       } catch (e) {
-        // A token with Contents write but no Pull requests permission (403): merge the branch into main directly.
         if (pr && /GitHub 409/.test(e.message)) return reply(changed);
-        if (!/GitHub 403/.test(e.message) || (pr && pr.number)) throw e;
-        m = await gh(cfg, 'POST', `${slug}/merges`, { base: 'main', head: p.sha, commit_message: `Merge ${t.id}: ${short(t.request, 60)}` });
+        if (/GitHub 40[35]/.test(e.message)) return reply('GitHub refused the PR operation. Check permissions, approvals and tests on GitHub.');
+        throw e;
       }
       t.merged = new Date().toISOString(); t.mergedHead = p.sha; if (pr) t.pr = pr.number; save();
-      return reply(`Merged **${t.id}** into main (${pr ? `PR #${pr.number}, ` : 'direct merge, '}${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
+      return reply(`Merged **${t.id}** into main (PR #${pr.number}, ${String((m && m.sha) || '').slice(0, 7)}). ${AFTER_MERGE[t.repo] || ''}`.trim());
     } catch (e) {
       // e.g. the branch was deleted on GitHub between `merge` and `confirm merge`.
       if (/GitHub 404/.test(e.message)) return reply(nothingToMerge());

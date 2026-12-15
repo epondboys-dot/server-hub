@@ -18,6 +18,7 @@ function scenario(t, { fallback = false, moveDuringMerge = false, repo = 'server
   const response = (status, data) => ({ ok: status < 300, status, json: async () => data });
   t.mock.method(global, 'fetch', async (url, { method, body }) => {
     const payload = body && JSON.parse(body);
+    if(url.includes('/check-runs?')) return response(200,{total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}]});
     calls.push({ url, method, payload });
     if (url.endsWith('/git/ref/heads/jarvis/T51')) return response(200, { ref: 'refs/heads/jarvis/T51', object: { type: 'commit', sha } });
     if (url.endsWith('/compare/main...' + first)) return response(200, { ahead_by: 1, files: [{ filename: 'test.js' }] });
@@ -36,12 +37,18 @@ function scenario(t, { fallback = false, moveDuringMerge = false, repo = 'server
 }
 
 for (const fallback of [false, true]) {
-  test(`confirmation pins the preview commit on the ${fallback ? 'direct' : 'PR'} merge path`, async t => {
+  test(fallback?'missing PR permission blocks task merges':'task merge pins the preview commit', async t => {
     const { calls, task, send } = scenario(t, { fallback });
     assert.match(await send('merge T51'), /aaaaaaaa/);
+    if(fallback) {
+      assert.match(await send('confirm merge T51'),/refused/);
+      assert.ok(calls.every(c=>c.method==='GET'));
+      assert.ok(!task.merged);
+      return;
+    }
     assert.match(await send('confirm merge T51'), /Merged/);
     const request = calls.at(-1);
-    assert.equal(fallback ? request.payload.head : request.payload.sha, first);
+    assert.equal(request.payload.sha, first);
     assert.equal(task.mergedHead, first);
   });
 }
