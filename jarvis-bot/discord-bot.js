@@ -237,6 +237,7 @@ const HELP = [
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
   '- Owner HQ · “How are my agents improving?” compares verified results and shows which specialists are needed.',
+  '- First owner in HQ · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device. “Close brain” disconnects all tabs.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
@@ -314,6 +315,9 @@ client.once(Events.ClientReady, async c => {
 });
 
 const pocket=require('./pocket').create(tasks,channelId,owners);
+const brain=require('./brain-access').create({channel:channelId,owner:owners[0],domain:cfg.BRAIN_HOST,
+  read:async()=>({...require('./pocket').snapshot(tasks,channelId,owners[0],Date.now(),true),
+    agents:require('./specialists').analyze(tasks.allTasks(),channelId)})});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
   try{if(await pocket.interact(i))return;}
@@ -447,6 +451,10 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    const brainReply=await brain.command(text,msg.author.id,msg.channelId);
+    if(brainReply)return send(msg.channel,brainReply);
+    if(/^(?:pair brain|close brain)\b/i.test(text)||require('./brain-access').openRequest(text))
+      return send(msg.channel,'The first configured owner manages the private brain in HQ.');
     if(/^(?:agent outcomes|agent performance|how are (?:my |the )?agents (?:doing|improving)|which agents do you need)[?!.]*$/i.test(text)){
       const s=require('./specialists');
       return send(msg.channel,s.report(s.analyze(tasks.allTasks(),channelId)));
@@ -506,6 +514,10 @@ client.on(Events.MessageCreate, async msg => {
     return tasks.exclusive('voice transcription', t => send(msg.channel,t), async () => {
       try {
         const transcript = await voice.transcribe(audio);
+        if(meta.owner&&!isDM&&msg.channelId===channelId&&require('./brain-access').openRequest(transcript)){
+          const result=await brain.command(transcript,msg.author.id,msg.channelId);
+          if(result)return send(msg.channel,result);
+        }
         const page=require('./pocket').dashboardRequest(transcript);
         if(meta.owner && !isDM && msg.channelId===channelId && page){
           return msg.channel.send({content:'Heard a dashboard request. Tap to open privately.',
