@@ -3,6 +3,10 @@
 set -euo pipefail
 [[ "$(id -u)" == 0 && "$(uname -s)" == Darwin ]] || { echo 'Run on the Mac mini with sudo.'; exit 1; }
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+# This script restarts Jarvis at the end; during an update that restart made the updater roll back (Dec 15).
+if launchctl print system/com.pondboys.hub-update 2>/dev/null | awk '$1=="state" && $2=="=" {print $3; exit}' | grep -qx running; then
+  echo 'An update is running. Wait for its result in HQ, then run this again.'; exit 1
+fi
 ts=$(command -v tailscale || true)
 [[ -n "$ts" ]] || ts=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 [[ -x "$ts" ]] || { echo 'Tailscale CLI unavailable.'; exit 1; }
