@@ -31,7 +31,7 @@ async function scan({request,owner,version,channel,tasks,only,x3,retroHost}) {
       }catch{parts.push('service status unavailable');}
     }
     if(name==='retro'&&retroHost)parts.push(await require('./operations-summary').site(retroHost));
-    let failed=false,head;
+    let failed=false,head,reviewFirst='';
     try {
       head=(await read('git/ref/heads/'+branch)).object.sha;
       if(!revision(head))throw Error();
@@ -49,17 +49,22 @@ async function scan({request,owner,version,channel,tasks,only,x3,retroHost}) {
         p.head?.repo?.full_name?.toLowerCase()===slug.toLowerCase());
       const dep=own.find(p=>p.user?.login==='dependabot[bot]'&&!p.draft);
       const draft=own.find(p=>p.draft);
-      if(draft)parts.push('draft #'+draft.number);
+      if(draft){
+        const ci=await inspect(request,slug,draft.head.sha);
+        parts.push('draft #'+draft.number+' · '+ci.label);
+        if(failed&&ci.ok)reviewFirst='Review existing draft first · pr '+draft.number+' '+name+' · check whether it already fixes the failing branch.';
+      }
       if(dep)parts.push('dependency #'+dep.number+' · '+(await inspect(request,slug,dep.head.sha)).label);
       if(prs.length===30)parts.push('first 30 PRs only');
     }catch{parts.push('PR list unavailable');}
     const goal=runtime?'Investigate X3 reliability with synthetic offline tests. Reproduce one failure before fixing it. Avoid live Discord or personal data.':
       failed?'Reproduce the failed '+branch+' checks at '+head.slice(0,12)+' locally. Fix one confirmed regression and add a focused test.':
       problem?'Reproduce the latest failed local checks from '+problem.id+' against current code. Fix one confirmed regression with a focused test.':'';
-    return {priority:runtime?3:failed?2:problem?1:0,line:parts.join(' · '),goal:goal&&'start autopilot for '+name+': '+goal};
+    return {priority:runtime?3:failed?2:problem?1:0,line:parts.join(' · '),
+      goal:reviewFirst || goal&&'Suggested goal for owner preview · start autopilot for '+name+': '+goal};
   }));
   rows.sort((a,b)=>b.priority-a.priority);
   const goal=rows.find(r=>r.goal)?.goal;
-  return ['**Project checks**',...rows.map(r=>r.line),goal&&'Suggested goal for owner preview · '+goal].filter(Boolean).join('\n');
+  return ['**Project checks**',...rows.map(r=>r.line),goal].filter(Boolean).join('\n');
 }
 module.exports={scan};
