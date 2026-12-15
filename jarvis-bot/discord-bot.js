@@ -977,4 +977,16 @@ setInterval(()=>{
 },30000);
 
 process.on('unhandledRejection', e => console.error('unhandled:', e && e.message));
+// Say why Jarvis stops, so the log (and the updater after a rollback) can explain a restart.
+// The "Jarvis exiting:" line holds only the kind of exit; a SIGKILL cannot be caught, launchd records that one.
+let exitLogged=false;
+const exitLine=why=>{exitLogged=true;console.error(`${new Date().toISOString()} Jarvis exiting: ${why}`);};
+for(const [signal,code] of [['SIGTERM',143],['SIGINT',130],['SIGHUP',129]])
+  process.once(signal,()=>{exitLine('received '+signal);process.exit(code);});
+process.on('uncaughtException',e=>{
+  exitLine('uncaught exception ('+(e?.name||typeof e)+')');
+  console.error(e?.stack||String(e));
+  process.exit(1);
+});
+process.on('exit',code=>{if(!exitLogged)exitLine('exit code '+code);});
 client.login(token).catch(e => { console.error('Discord login failed:', e.message); process.exit(1); });

@@ -216,16 +216,22 @@ function reviewerFeedback() {
 let background, recovery='';
 function recoveryStatus(){return recovery;}
 function stopReindex(){ background?.abort(); }
-async function reindex({startup=false,wait=require('node:timers/promises').setTimeout,idle=()=>true}={}){
+// At startup, wait until the bot has been up past the updater's 45 s stay-up check before any index work.
+const STARTUP_SETTLE_MS=120000;
+async function reindex({startup=false,wait=require('node:timers/promises').setTimeout,idle=()=>true,settle=STARTUP_SETTLE_MS}={}){
   if(background)return {busy:true};
   background=new AbortController();
   const stop=background.signal;
   try{
     const delays=startup?[60000,300000,900000]:[];
+    if(startup){
+      recovery='waiting '+settle/60000+'m after startup';
+      await wait(settle,undefined,{signal:stop,ref:false});
+    }
     for(let i=0;;i++){
       stop.throwIfAborted();
       recovery='checking published model';
-      const result=i && !idle()?{busy:true}:await learn({cards:false,reindexOnly:true,stop});
+      const result=(startup||i) && !idle()?{busy:true}:await learn({cards:false,reindexOnly:true,stop});
       stop.throwIfAborted();
       if(!result.busy || i>=delays.length){
         recovery=result.busy?'busy, deferred to next learning run':'';
