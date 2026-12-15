@@ -1,5 +1,7 @@
 # Jarvis Discord bot
 
+Ask “How are my agents improving?” in owner HQ. Two unresolved failures of the same check and category in 14 days select a specialist assignment on the next eligible plan. The planner and builder use fixed instructions for regression tests, fixtures, build diagnostics, layout or evidence review. They use the existing calls and budget. A verified passing check retires the streak. Results compare two 14-day windows, with no claim of causality. This changes instructions, never model weights, permissions or executable code. The report reads only owner HQ autopilot builds for Hub, X3 and Retro. No raw errors are added to prompts.
+
 ### Project monitoring
 
 Hub Dependabot checks Actions and bot packages weekly with up to two open routine updates per ecosystem. Routine npm major upgrades stay manual. No automatic dependency merges. The offline bot tests stub Discord, so check the installed client before rolling out a library change.

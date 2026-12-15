@@ -18,6 +18,10 @@ async function compose(day,{cfg,tasks,jobs,channelId,needsYou,statusText,health,
   const reading=await attempt('fresh machine health',health);
   await attempt('GitHub merge reconciliation',()=>tasks.reconcileMerged(cfg,true,{reportGaps:true}));
   await include('daily tasks',()=>tasks.dailyDigest());
+  if(tasks.allTasks)await include('specialists',()=>{
+    const s=require('./specialists'),data=s.analyze(tasks.allTasks(),channelId);
+    if(data.some(p=>p.roles.length))return s.report(data);
+  });
   if(cfg.CALENDAR_BRIEF==='on')await include('personal calendar',()=>require('./gmail').calendar());
   if(tasks.projectScan && cfg.PROJECT_SCAN!=='off')await include('project checks',()=>tasks.projectScan(cfg,channelId,version));
   await include('machine status',()=>statusText(reading));
