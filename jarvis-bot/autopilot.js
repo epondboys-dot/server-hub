@@ -327,7 +327,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   }
   function command(input,{user,channel,owner}) {
     const text=input.trim();
-    const start=proposal(text);
+    const drafts=/^start autopilot (?:for |on )?(hub|x3|retro) with draft PRs:\s*(.+)$/i.exec(text);
+    const start=proposal(drafts?'start autopilot for '+drafts[1]+': '+drafts[2]:text);
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
@@ -367,7 +368,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         ...selected.map(j=>[j.name,mask(j.goal),canEdit(j.name,j.goal)?'branch and local checks':'plan only',
           j.engines?.length && 'browser downloads '+j.engines.join(', ')].filter(Boolean).join(' · ')),
         ...scoped.filter(j=>!selected.includes(j)).map(j=>'Skipped '+j.name+' · '+status(j)),
-        budget(),'Paid agents may run when idle. Daily limits remain. No automatic publishing or merging.',
+        budget(),'Paid agents may run when idle. Daily limits remain. Renewals disable automatic drafts. No automatic merging.',
         'Say “confirm autopilot” within five minutes.'].join('\n');
     }
     if(/^(?:what needs my attention|what(?:'s| is) blocked|what can you handle yourself)[?!.]*$/i.test(text.replace(/’/g,"'")))
@@ -423,6 +424,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         for(const j of selected) {
           j.renewals=(j.renewals || 0)+1;
           j.count=0;
+          delete j.drafts;
           j.until=now()+7*DAY;
         }
         save();
@@ -432,7 +434,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       let after;
       for(const name of p.list) {
         const repo=projects[name];
-        state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,
+        state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,drafts:p.drafts===true,
           goalReview:true,independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,saveForSetup:true,engines:name==='retro'?p.engines:[],
           layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key,requireEvidence:true,verifyMerge:true};
@@ -458,7 +460,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const assist=list.filter(n=>localProjects.has(n));
     const layoutCheck=local.includes('retro') && flow.propose({profile:'owner',kind:'plan',repo:projects.retro,
       request:goals.retro,layoutCheck:true})?.checks.includes('layout')===true;
-    pending.set(key,{list,goals,ordered,engines,layoutCheck,expires:now()+300000});
+    if(drafts&&(list.length!==1||local.length!==1||start.goals))return 'Drafts require one editable project and a single goal.';
+    pending.set(key,{list,goals,ordered,engines,layoutCheck,drafts:!!drafts,expires:now()+300000});
     return [start.goals?list.map(n=>n+' — '+goals[n]).join('\n'):'Standing goal — '+goal,
       ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first qualifying merge or your acceptance of a planner completion report. For editable goals, checks and independent review must cover the merged revision.',
       list.length>1 && (start.goals?'Each project gets its own goal.':'Each selected project receives this same goal.')+' Confirmation replaces their standing goals.',
@@ -473,10 +476,11 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       engines.length && 'Retro may download missing Playwright browsers from the shared installation ('+engines.join(', ')+').',
       layoutCheck && 'Retro checks the built home and catalog at desktop and phone widths in offline WebKit.',
       local.length && 'After checks pass, the other paid coding agent reviews goal coverage read-only and checks a review fix again. One idle retry after 30 minutes if unavailable, within budget.',
-      'Uses configured paid agents when idle. An unchanged plan can resume after a queue delay or restart. Up to three cycles per project over seven days, four starts across projects per rolling day. Waits for merge before the next change. No automatic pushes, merges or deployment.',
+      'Uses configured paid agents when idle. An unchanged plan can resume after a queue delay or restart. Up to three cycles per project over seven days, four starts across projects per rolling day. Waits for merge before the next change.',
+      drafts?'Allows automatic push to a new jarvis/T branch and draft PR after local checks and independent review. GitHub receives code. Hub is public. No automatic merges or deployment.':'No automatic pushes, merges or deployment.',
       'Say “confirm autopilot” within five minutes or “pause autopilot” to stop.'].filter(Boolean).join('\n');
   }
-  async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true,recheck}) {
+  async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true,recheck,publish}) {
     if(active || !state.autopilot || !idle() || !agentsReady() || !available()) return;
     const a=state.autopilot;
     const queue=queueFor(jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
@@ -570,6 +574,10 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
               j.paused='setup required · check '+blocker.label+' · plan retained for review';
           }else {
             await handle('approve '+t.id,ctx);
+            if(publish && j.drafts && allowed() && idle() && matchesSuite(j,t.workflow) &&
+              require('./verified-draft').eligible(j,t) && !competingWork(j,t)){
+              t.draftReport=await publish(j,t,()=>allowed()&&!competingWork(j,t)&&state.tasks[j.task]===t);
+            }
             if(allowed() && reviewCandidate(j,t) && now()+1800000<j.until)
               j.reviewWait={at:now()+1800000,key:reviewKey(j,t)};
           }
@@ -591,7 +599,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         t?.repair && (t.repair.review?'Review repair attempted.':'One repair attempted.'),
         t?.prepared?.length && 'Installed '+t.prepared.join(', '),
         t?.review && ['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '),
-        status(j)==='waiting for merge' && 'Review with `details '+t.id+'` and publish for review with `push '+t.id+'`.',
+        t?.draftReport || status(j)==='waiting for merge' && 'Review with `details '+t.id+'` and publish for review with `push '+t.id+'`.',
         !(saved && j.retryAt) && detail && mask(detail).slice(0,900),
         !(saved && j.retryAt) && t?.status==='planned' && flow.preview(t.workflow)].filter(Boolean).join('\n'));
     }

@@ -236,6 +236,7 @@ const HELP = [
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
+  '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
   '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
   '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',
