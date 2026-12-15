@@ -35,8 +35,16 @@ function indexStatus(file,now){
       now-Date.parse(data.learnedAt)>36*3600000 && 'over 36h old',
       data.learnProgress && !['working','complete','failed'].includes(p?.state) && 'progress unavailable',
       p?.state==='failed' && 'last refresh failed',
+      p?.state==='working' && now-Date.parse(p.at)>2*3600000 && 'no progress recorded for over 2h',
       p?.state==='working' && 'last progress '+age(p.at,now)].filter(Boolean).join(' · ');
   }catch{return 'Search index · unreadable';}finally{db?.close();}
+}
+function healthStatus(cfg,lastHealth,now=Date.now(),uptime=process.uptime()){
+  if(cfg.HEALTH_CHECKS==='off')return 'off';
+  if(!lastHealth)return uptime>1500?'no reading after 25m':'awaiting first reading';
+  const elapsed=now-Date.parse(lastHealth.at);
+  if(!Number.isFinite(elapsed)||elapsed<0)return 'reading time unverified';
+  return 'last reading '+age(lastHealth.at,now)+(elapsed>1500000?' · overdue':'');
 }
 async function report({cfg,jobs,tasks,lastHealth,version,recovery,now=Date.now(),home=os.homedir(),read=probe}){
   const readings=await Promise.all(services.map(async name=>service(name,await read(name).catch(()=>null))));
@@ -47,7 +55,7 @@ async function report({cfg,jobs,tasks,lastHealth,version,recovery,now=Date.now()
   try{if(practice)fast=fs.readdirSync(dir);}catch(e){if(e.code!=='ENOENT')fast=null;}
   return ['Jarvis brain · '+(/^[a-f0-9]{7,64}$/.test(version)?version.slice(0,7):'unknown version')+' · uptime '+Math.floor(process.uptime()/60)+'m',
     ...readings,
-    'Health polling · '+(cfg.HEALTH_CHECKS==='off'?'off':lastHealth?'last reading '+age(lastHealth.at,now):'awaiting first reading'),
+    'Health polling · '+healthStatus(cfg,lastHealth,now),
     indexStatus(process.env.KB_DIR?path.join(process.env.KB_DIR,'kb.sqlite'):path.join(home,'hub','knowledge','kb.sqlite'),now),
     ...(recovery?['Startup index check · '+recovery]:[]),
     'Practice · '+(!practice?'off':'plans '+(since===null?'awaiting comparison':Number.isFinite(since)?'armed':'paused, invalid start record')+
@@ -56,4 +64,4 @@ async function report({cfg,jobs,tasks,lastHealth,version,recovery,now=Date.now()
     'Scheduled jobs · Eastern · latest recorded attempt',...jobs.report(now),
     'Queued means requested. Use update status to verify installation.'].join('\n');
 }
-module.exports={report,service,indexStatus};
+module.exports={report,service,indexStatus,healthStatus};

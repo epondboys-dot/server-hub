@@ -24,13 +24,22 @@ function schedule(cfg){
 const valid=([,time,day])=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) &&
   (!day || /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/.test(day));
 const states=['started','complete','failed','skipped','queued','partial'];
+const minutes=hm=>Number(hm.slice(0,2))*60+Number(hm.slice(3));
+// Only the owner briefing can catch up. Never replay a claimed attempt,
+// including a partial post, and never carry a job across an Eastern date.
+const grace=k=>k==='morning'?15:0;
+function due(k,time,hm){
+  const late=minutes(hm)-minutes(time);
+  return late>=0 && late<=grace(k);
+}
 function create(dir,cfg,log=console.error){
   const jobs=schedule(cfg),active=new Set(),faults=new Set();
   const file=k=>path.join(dir,k+'.json');
   function read(k){
     try{
       const r=JSON.parse(fs.readFileSync(file(k),'utf8'));
-      if(!/^\d{4}-\d\d-\d\d$/.test(r.day)||!states.includes(r.state))throw Error();
+      if(typeof r.day!=='string' || !/^\d{4}-\d\d-\d\d$/.test(r.day)||
+        new Date(r.day).toISOString().slice(0,10)!==r.day || !states.includes(r.state))throw Error();
       return r;
     }catch(e){if(e.code==='ENOENT')return null;throw Error('Unreadable schedule record');}
   }
@@ -43,7 +52,7 @@ function create(dir,cfg,log=console.error){
   // fire again after a restart, including the repeated hour in November.
   async function run(k,slot,work){
     const job=jobs[k];
-    if(!Object.hasOwn(jobs,k)||!valid(job)||job[1]!==slot.hm||
+    if(!Object.hasOwn(jobs,k)||!valid(job)||!due(k,job[1],slot.hm)||
       (job[2]&&job[2]!==slot.weekday)||active.has(k))return;
     active.add(k);
     try{
@@ -62,22 +71,28 @@ function create(dir,cfg,log=console.error){
       log('Schedule record unavailable · '+k);
     }finally{active.delete(k);}
   }
-  function report(now=new Date()){
+  function inspect(now=new Date()){
     const slot=clock(now);
     return Object.entries(jobs).map(([k,job])=>{
       const [label,time,day]=job;
-      if(time===false)return label+' · off';
-      if(!valid(job))return label+' · invalid schedule';
+      if(time===false)return {line:label+' · off',issue:false};
+      if(!valid(job))return {line:label+' · invalid schedule',issue:true};
       const prefix=label+' · '+(day?day+' ':'')+time;
       try{
         if(faults.has(k))throw Error();
         const r=read(k);
-        const missed=(!day||day===slot.weekday) && time<slot.hm && (!r || r.day<slot.day);
-        return prefix+' · '+(!r?'no record':r.day+' '+(r.state==='started'?
-          active.has(k)?'running':'completion unknown':r.state))+(missed?' · no attempt recorded today':'');
-      }catch{return prefix+' · record unavailable';}
+        if(r && r.day>slot.day)return {line:prefix+' · record dated in the future',issue:true};
+        const late=(!day||day===slot.weekday) && time<slot.hm && (!r || r.day<slot.day);
+        const recovering=late && due(k,time,slot.hm);
+        const result=r?.state==='started'?(active.has(k)?'running':'completion unknown'):r?.state;
+        const line=prefix+' · '+(!r?'no record':r.day+' '+result)+
+          (recovering?' · catch-up window open':late?' · no attempt recorded today':'');
+        return {line,issue:Boolean(late && !recovering || ['failed','partial','completion unknown'].includes(result))};
+      }catch{return {line:prefix+' · record unavailable',issue:true};}
     });
   }
-  return {run,report};
+  const report=now=>inspect(now).map(r=>r.line);
+  const issues=now=>inspect(now).filter(r=>r.issue).map(r=>r.line);
+  return {run,report,issues};
 }
 module.exports={clock,create};

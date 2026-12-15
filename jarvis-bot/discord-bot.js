@@ -78,7 +78,7 @@ function uptime() {
   return d ? `${d} d ${h} h` : `${h} h ${Math.floor((s % 3600) / 60)} min`;
 }
 
-async function statusText() {
+async function statusText(reading=lastHealth) {
   const lines = [`**Jarvis status**, ${new Date().toLocaleString('en-US')}`];
   lines.push(`- Up ${uptime()}; load ${os.loadavg()[0].toFixed(2)}; memory ${gb(os.totalmem())} GB total`);
 
@@ -89,17 +89,17 @@ async function statusText() {
 
   try {
     const tags = await ollama('/api/tags');
-    const ps = await ollama('/api/ps').catch(() => ({ models: [] }));
+    const ps = await ollama('/api/ps').catch(() => null);
     const names = (tags.models || []).map(m => m.name).join(', ') || 'none';
-    const loaded = (ps.models || []).map(m => m.name).join(', ') || 'none';
+    const loaded = Array.isArray(ps?.models) ? ps.models.map(m => m.name).join(', ') || 'none' : 'unverified';
     lines.push(`- Local AI: Ollama up. Models: ${names}. Loaded now: ${loaded}`);
   } catch {
-    lines.push('- Local AI: **Ollama is not answering.** (Is the admin account logged in and the Ollama app running?)');
+    lines.push('- Local AI: **Ollama is not answering.** Check the service with `brain status`.');
   }
 
   const ts = await portOpen(cfg.TRADING_HOST, 22);
   lines.push(`- Trading server (${cfg.TRADING_HOST}): ${ts ? 'reachable over Tailscale' : '**not reachable**'}`);
-  const hl = health.oneLine(lastHealth); if (hl) lines.push(hl);
+  const hl = health.oneLine(reading); if (hl) lines.push(hl);
   lines.push(`- Jarvis version ${installedVersion().slice(0, 7)} (\`updates\` for what's new)`);
   return tasks.workStatus() + '\n\n' + lines.join('\n');
 }
@@ -879,28 +879,13 @@ async function postX3(kind) {
 }
 
 async function morning(day) {
-  // Fresh machine readings first, so the status line's health summary is from this morning.
-  try { lastHealth = await collectHealth(); } catch (e) { console.error('morning health:', e.message); }
-  await tasks.reconcileMerged(cfg, true).catch(() => 0);
-  const parts = [`**Good morning. Daily briefing ${day}**`, tasks.dailyDigest(), await statusText()];
-  const followUp=tasks.autopilot.projectReport(channelId,{alerts:true});
-  const decisions=tasks.autopilot.decisions(channelId);
-  if(decisions)parts.push(decisions);
-  if(followUp) parts.push(followUp);
-  const practice = require('./model-bakeoff').practiceSummary();
-  if (practice) parts.push(practice);
-  parts.push(require('./model-bakeoff').routeSummary(cfg,tasks.loadPhrases()));
-  if(cfg.MODEL_SCREEN!=='off')parts.push(require('./model-screen').summary());
-  if(cfg.MODEL_WATCH!=='off') {
-    const watch=require('./model-watch');
-    try { parts.push(watch.report(await watch.refresh(cfg),true)); }
-    catch { parts.push('Model watch unavailable.'); }
-  }
-  const n = needsYou();
-  if (n) parts.push('**Needs you**\n' + n);
-  // Once a day: logs that only grow keep the last 60 days.
-  for (const f of [tasks.USAGE_FILE, path.join(os.homedir(), 'hub', 'health.jsonl')]) tasks.trimLog(f, 60);
-  await send(await homeChannel(), parts.join('\n\n'));
+  const {text,partial}=await require('./morning').compose(day,{
+    cfg,tasks,jobs,channelId,needsYou,statusText,
+    health:async()=>{lastHealth=await collectHealth();return lastHealth;}
+  });
+  const home=await homeChannel();
+  await send(home,text,[],pocket.launcher(home.id));
+  if(partial)return 'partial';
 }
 
 // Every job claims its own Eastern calendar day before doing any work.

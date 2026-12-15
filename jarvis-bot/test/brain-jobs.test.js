@@ -46,6 +46,50 @@ test('invalid, disabled and damaged schedules cannot dispatch, failures do not r
   assert.match(text,/record unavailable/);
   assert.doesNotMatch(text+logs.join(' '),/private/);
 });
+test('only an unclaimed morning report can recover in the first fifteen minutes',async t=>{
+  const dir=temp(t),cfg={BRIEFING_TIME:'07:30',UPDATE_TIME:'07:30',X3_STAFF_REMINDER_TIME:'07:30',BRIDGES_DIGEST:'Mon 07:30'};
+  const jobs=create(dir,cfg);
+  const at=hm=>({day:'2026-12-14',hm,weekday:'Mon'});
+  const ran=[];
+  for(const k of ['morning','update','staff','founders']){
+    await jobs.run(k,at('07:29'),()=>ran.push(k));
+    if(k!=='morning')await jobs.run(k,at('07:31'),()=>ran.push(k));
+  }
+  const now=Date.parse('2026-12-14T12:40Z');
+  assert.match(jobs.report(now).join('\n'),/Morning report.*catch-up window open/);
+  assert.doesNotMatch(jobs.issues(now).join('\n'),/Morning report/);
+  assert.match(jobs.issues(now).join('\n'),/Update check.*no attempt/);
+  await jobs.run('morning',at('07:45'),()=>ran.push('morning'));
+  await create(dir,cfg).run('morning',at('07:45'),()=>ran.push('again'));
+  assert.deepEqual(ran,['morning']);
+  const missed=create(temp(t),cfg);
+  await missed.run('morning',at('07:46'),()=>ran.push('late'));
+  assert.match(missed.issues(Date.parse('2026-12-14T12:46Z')).join('\n'),/Morning report.*no attempt/);
+  assert.equal(ran.length,1);
+});
+
+test('failed, started, damaged and future morning records never trigger a duplicate post',async t=>{
+  const now=Date.parse('2026-12-14T12:40Z');
+  for(const [day,state,issue] of [['2026-12-14','failed','failed'],['2026-12-14','started','completion unknown'],
+    ['2026-12-14','partial','partial'],['2026-12-15','complete','future'],['2026-02-31','complete','unavailable']]){
+    const dir=temp(t),jobs=create(dir,{},()=>{});
+    fs.writeFileSync(path.join(dir,'morning.json'),JSON.stringify({day,state}));
+    let calls=0;
+    await jobs.run('morning',clock(now),()=>calls++);
+    assert.equal(calls,0);
+    assert.ok(jobs.issues(now).find(line=>line.startsWith('Morning report')).includes(issue));
+  }
+});
+
+test('polling flags missed readings without reporting a service outage',()=>{
+  const {healthStatus}=require('../brain-status'),now=Date.parse('2026-12-15T00:00Z');
+  assert.match(healthStatus({},null,now,1501),/no reading/);
+  assert.match(healthStatus({},null,now,100),/awaiting/);
+  assert.equal(healthStatus({HEALTH_CHECKS:'off'},null,now,2000),'off');
+  assert.match(healthStatus({},{at:'2026-12-14T23:34Z'},now),/overdue/);
+  assert.doesNotMatch(healthStatus({},{at:'2026-12-14T23:55Z'},now),/overdue/);
+});
+
 test('brain report restricts launchd output, distinguishes scheduled jobs and reports stale search',async t=>{
   const home=temp(t),cfg={},jobs=create(home,cfg);
   const read=async name=>name==='x3-bot'?null:'private\n state = '+(name==='jarvis-learn'?'not running':'running')+'\n last exit code = 1';
