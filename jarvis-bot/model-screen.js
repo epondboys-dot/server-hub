@@ -37,7 +37,7 @@ for(const [i,project] of projects.entries()){
     'none',{next:route('task'),nextTask:task});
 }
 const schema=router.schema();
-const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,2])).digest('hex').slice(0,12);
+const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,3])).digest('hex').slice(0,12);
 
 function score(c,raw) {
   const match=(v,e,task,fields)=>v && typeof v==='object' && !Array.isArray(v) &&
@@ -47,7 +47,7 @@ function score(c,raw) {
     (!v.same_as || v.same_as==='none') && (v.task && v.task!=='none'?v.task:null)===(task||null);
   let x;
   try{x=JSON.parse(raw);}catch{return false;}
-  if(!match(x,c.expected,c.task,schema.properties)||x.clarify||x.revise)return false;
+  if(!match(x,c.expected,c.task,schema.properties)||x.clarify||x.revise||x.corrects_previous)return false;
   if(x.then!==undefined && !Array.isArray(x.then))return false;
   return c.next?Boolean(x.order_matters===true && x.then?.length===1 &&
     match(x.then[0],c.next,c.nextTask,schema.properties.then.items.properties)):!x.then?.length;

@@ -7,12 +7,19 @@ const { isDeepStrictEqual } = require('node:util');
 const { mask, DIR } = require('./training');
 const research = require('./research-check');
 const router = require('./router-prompt');
+const routerScreen = require('./model-screen');
+// Standalone owner phrases never authorize extra steps or changes to earlier tasks.
+function singleRoute(answer,expected) {
+  return routerScreen.score({expected},answer);
+}
 
-// Score stored fields, allowing the extra metadata returned by the production router.
+// Only recognized labels can appear in diagnostics. Never echo arbitrary model output.
+const routeFields=router.schema().properties;
 function routeResult(answer) {
   const value = JSON.parse(answer);
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      !['intent','action','project'].every(k => Object.hasOwn(value,k))) throw Error('Missing route fields');
+      !['intent','action','project'].every(k => Object.hasOwn(value,k) && routeFields[k].enum.includes(value[k])))
+    throw Error('Invalid route fields');
   return Object.fromEntries(['intent','action','project'].map(k => [k,value[k] === 'none' ? null : value[k]]));
 }
 function diagnostic(value) {
@@ -99,6 +106,7 @@ function verifiedRoutes(rows) {
     if (!phrase || e.meta.key.trim().toLowerCase().replace(/\s+/g,' ')!=='phrase:'+phrase) continue;
     let route;
     try { route=routeResult(e.messages[2].content); } catch { continue; }
+    if(!singleRoute(e.messages[2].content,route))continue;
     if (!fields.intent.enum.includes(route.intent) || !fields.project.enum.includes(route.project) || (route.intent !== 'action' && route.action !== null) || (route.intent==='action' && !Object.hasOwn(router.ACTIONS,route.action))) continue;
     const old=groups.get(phrase);
     if (!old) groups.set(phrase,{e,route,conflict:false});
@@ -185,6 +193,8 @@ async function modelReview(cfg,dir=hub(),now=Date.now()) {
       if(!result)note='no comparison saved yet';
       else if(result.version!==1 || !validTime(result.at,now) || !validComparison(result))
         note='invalid comparison, retest';
+      else if(role==='fast' && result.routerSuite!==routerScreen.suite)
+        note='routing tests changed, rerun bakeoff fast';
       else if(result.stable!==true || result.incumbent!==active || result.scores.some(s=>!/^[a-f0-9]{64}$/.test(s.digest)||digestOf(installed,s.name)!==s.digest))
         note='assignment or weights changed, rerun comparison';
       else if(now-Date.parse(result.at)>30*86400000)note='comparison older than 30 days, retest';
@@ -278,7 +288,7 @@ async function health(cfg) {
 
 async function screen(cfg,explicit=[],manual=false,dir=hub()){
   const signal=cfg.benchmarkSignal;
-  return require('./model-screen').screen(cfg,{dir,manual,explicit,signal,
+  return routerScreen.screen(cfg,{dir,manual,explicit,signal,
     inventory:async()=>(await (await request(cfg,'tags')).json()).models,
     infer:async(name,c)=>{
       const context={...cfg,syntheticFocus:c.focus,benchmarkThinking:false,
@@ -473,9 +483,15 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           let pass;
           if (e.meta.kind === 'route') {
             let actual;
-            try { actual = routeResult(gen.answer); } catch { actual = {invalidRoute: gen.answer}; row.errors++; }
-            pass = isDeepStrictEqual(actual,routeResult(reference));
-            if (!pass) row.failures.push({phrase:e.messages[1].content,expected:routeResult(reference),actual});
+            const expected=routeResult(reference);
+            pass=singleRoute(gen.answer,expected);
+            if(!pass){
+              try {
+                actual=routeResult(gen.answer);
+                if(!singleRoute(gen.answer,actual))actual={...actual,issue:'unexpected steps or context'};
+              } catch { actual={invalidRoute:'[masked]'};row.errors++; }
+              row.failures.push({phrase:e.messages[1].content,expected,actual});
+            }
           }
           else if (e.meta.kind === 'look') {
             const same=gen.answer.trim().replace(/\s+/g,' ')===reference.trim().replace(/\s+/g,' ');
@@ -541,6 +557,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
           'main brain present in ' + r.together + '/' + r.samples + ' candidate snapshots' : 'residency unknown') + '.'),
       'Snapshots do not prove sustained co-residency or measure total system RAM. The benchmark does not preload the main brain.'] : []),
     ...(role === 'fast' ? ['Evaluation uses shared routing instructions, without learned phrases or conversation history.',
+      'Single-step routes only. Extra actions, corrections, task references and clarification requests count as misses.',
       'Routing failures (expected versus actual):',
       ...results.flatMap(r => r.failures.map(f => r.name + ': ' + diagnostic(f)))] : [])].join('\n');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
@@ -548,6 +565,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   fs.appendFileSync(dest,report+'\n\n',{mode:0o600});
   if(!thinking){
     const record={version:1,at:new Date().toISOString(),role,stable,incumbent:candidates[0],
+      ...(role==='fast' && {routerSuite:routerScreen.suite}),
       sample:createHash('sha256').update(JSON.stringify(cases.map(e=>e.messages))).digest('hex'),
       recommendation:pick||null,reason:pick?null:decision,judgeAnswers:cfg.BAKEOFF_JUDGE_ANSWERS==='on',
       scores:results.map(r=>({name:r.name,digest:digestOf(tags,r.name),ownerPassed:r.ownerPassed,ownerTotal:cases.length,
@@ -673,7 +691,7 @@ async function practiceRoutes(cfg,phrases,dir=hub()) {
     try {
       const context = {...cfg,benchmarkSignal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])};
       const gen = await generate(context,await localTag(context,model),{meta:p.meta,messages:[null,{content:p.text}]});
-      return isDeepStrictEqual(routeResult(gen.answer),p.route);
+      return singleRoute(gen.answer,p.route);
     } finally { controller=undefined; }
   });
 }

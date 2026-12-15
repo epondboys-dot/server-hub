@@ -88,6 +88,8 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   assert.match(await bench.modelReview({...cfg,OLLAMA_FAST_MODEL:'candidate:2'},dir),/weights changed/);
   assert.match(await bench.modelReview(cfg,dir,Date.now()+31*86400000),/older than 30 days/);
   const ledger=path.join(dir,'model-evidence.jsonl');
+  fs.appendFileSync(ledger,JSON.stringify({...evidence,routerSuite:undefined})+'\n');
+  assert.match(await bench.modelReview(cfg,dir),/routing tests changed/);
   for(const change of [{scores:[null]},{at:'invalid'},{at:'2099-01-01T00:00:00.000Z'},
     {scores:evidence.scores.map(s=>({...s,errors:1}))},{recommendation:'unlisted:1'}]){
     fs.appendFileSync(ledger,JSON.stringify({...evidence,...change})+'\n');
@@ -158,6 +160,12 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   candidateAnswer='{"project":"hub","action":null,"intent":"look"}';
   const smallFile=path.join(home,'small.jsonl');
   fs.writeFileSync(smallFile,rows.filter(bench.heldOut).slice(0,4).map(e=>JSON.stringify(e)).join('\n'));
+  candidateAnswer=JSON.stringify({intent:'look',project:'hub',action:null,then:[{intent:'work',project:'retro',request:'private follow-up'}]});
+  const extra=await bench.run(cfg,'fast',[names[1]],null,{dir,file:smallFile});
+  assert.match(extra,/candidate:2 \| 0\/4/);
+  assert.match(extra,/unexpected steps or context/);
+  assert.doesNotMatch(extra,/private follow-up/);
+  candidateAnswer='{"project":"hub","action":null,"intent":"look"}';
   loaded = [{name:names[1],size_vram:4.5e9}];
   const preliminary = await bench.run(cfg,'fast',[names[1]],null,{dir,file:smallFile});
   assert.match(preliminary,/Preliminary: 4\/20/);
