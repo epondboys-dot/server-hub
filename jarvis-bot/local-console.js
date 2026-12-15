@@ -24,12 +24,13 @@ function reader(home=os.homedir()){
     if(!state?.tasks || typeof state.tasks!=='object' || Array.isArray(state.tasks))throw Error('No records');
     const pilot=require('./autopilot').create({state,projects:PROJECTS,isStale,savedOnly:true,save:()=>{throw Error('Read only');}});
     pilot.configureBudget(budget);
-    return snapshot({projectAliases:NAME_OF,allTasks:()=>Object.values(state.tasks),autopilot:pilot},channel,user,Date.now(),true);
+    const data=snapshot({projectAliases:NAME_OF,allTasks:()=>Object.values(state.tasks),autopilot:pilot},channel,user,Date.now(),true);
+    return {...data,agents:require('./specialists').analyze(Object.values(state.tasks),channel)};
   };
 }
 
 const maxAudio=2*1024*1024;
-async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000}={}){
+async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000,remote}={}){
   const page=await fs.readFile(path.join(__dirname,'local-console.html'));
   const key=randomBytes(18).toString('base64url');
   const expires=Date.now()+ttl;
@@ -49,15 +50,31 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000}={}
       res.end(value);
     };
     const h=req.headers;
+    const login=h['tailscale-user-login'];
+    const isPage=req.method==='GET'&&req.url==='/';
     if(closed || Date.now()>=expires || h.host!==host || (h.origin && h.origin!==origin) ||
-       (h['sec-fetch-site'] && !['same-origin','none'].includes(h['sec-fetch-site'])))return send(403);
-    if(req.method==='GET' && req.url==='/')return send(200,page,'text/html');
+       (remote && (!login || login.length>254 || /[,\s]/.test(login))) ||
+       (!isPage && h['sec-fetch-site'] && !['same-origin','none'].includes(h['sec-fetch-site'])))return send(403);
+    if(isPage)return send(200,page,'text/html');
+    if(remote&&req.method==='POST'&&req.url==='/pair'){
+      if(h.origin!==origin||h['x-brain-pair']!=='1')return send(403);
+      const entry=remote.access.issue(login);
+      return entry?send(200,JSON.stringify(entry),'application/json'):send(429);
+    }
     const auth=Buffer.from(h.authorization||'');
-    if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
+    const bearer=/^Bearer ([\w-]{43})$/.exec(h.authorization||'')?.[1];
+    const current=()=>remote?.access.get(bearer,login);
+    if(remote){
+      if(!current())return send(401);
+      if(req.method==='POST'&&req.url==='/lock'&&h.origin===origin){
+        remote.access.revoke(bearer);return send(204);
+      }
+      if(!current().active)return send(403);
+    }else if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
     if(req.method==='GET' && req.url==='/snapshot'){
       const data=await read();
-      if(Date.now()>=expires)return send(401);
-      return send(200,JSON.stringify({...data,remainingMs:expires-Date.now()}),'application/json');
+      if(Date.now()>=expires||closed||remote&&!current()?.active)return send(401);
+      return send(200,JSON.stringify({...data,remainingMs:Math.min(expires,current()?.until??expires)-Date.now()}),'application/json');
     }
     if(req.method!=='POST' || req.url!=='/voice')return send(404);
     if(h.origin!==origin || !/^audio\/(?:webm|ogg|mp4)(?:;|$)/i.test(h['content-type']||''))return send(415);
@@ -76,12 +93,12 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000}={}
         if(total>size)return send(413);
         chunks.push(chunk);
       }
-      if(total!==size || closed)return send(400);
+      if(total!==size || closed || remote&&!current()?.active)return send(400);
       const signal=AbortSignal.any([abort.signal,lifetime.signal]);
       const text=safeTranscript(await transcribe(Buffer.concat(chunks),{short:true,signal}));
       if(text.length>240)return send(422);
       await read(); // A setting can change while Whisper is running.
-      if(signal.aborted || closed || Date.now()>=expires)return send(401);
+      if(signal.aborted || closed || Date.now()>=expires || remote&&!current()?.active)return send(401);
       return send(200,JSON.stringify({text}),'application/json');
     }catch{return send(422);}
     finally{busy=false;}
@@ -92,21 +109,23 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000}={}
   server.maxConnections=12;
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
-    server.listen(0,'127.0.0.1',resolve);
+    server.listen(remote?.port??0,'127.0.0.1',resolve);
   });
   host='127.0.0.1:'+server.address().port;
-  origin='http://'+host;
+  origin=remote?.origin||'http://'+host;
+  if(remote)host=new URL(origin).host;
   function close(){
     if(closed)return;
     closed=true;
     clearTimeout(timer);
     lifetime.abort();
+    remote?.access.clear();
     server.close();
     server.closeAllConnections();
   }
   const timer=setTimeout(close,ttl);
   timer.unref();
-  return {origin,key,close};
+  return {origin,key,close,port:server.address().port,onClose:fn=>server.once('close',fn)};
 }
 
 if(require.main===module){

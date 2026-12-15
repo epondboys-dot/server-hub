@@ -2,7 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis · Local console</title>
+<title>Jarvis · Brain</title>
+<meta name="theme-color" content="#070f17">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#091116;color:#f1f5f4;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
@@ -50,20 +51,58 @@ time{font-variant-numeric:tabular-nums}
 #fresh.stale{color:#ffcc8d}
 [hidden]{display:none!important}
 @media(max-width:840px){nav{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}main{padding:16px 12px}section{padding:17px}}
+body{background:radial-gradient(ellipse at top,#112637,transparent 740px),#070f17}
+header strong:before{content:'◈';font-size:24px;color:#80f6d4;vertical-align:middle;margin-right:9px}
+#network{padding:0;overflow:hidden;background:radial-gradient(circle at 50% 47%,#15403e,transparent 43%),#091924;position:relative}
+#network svg{display:block;width:100%;max-height:390px;min-height:195px}
+#network g[role]{cursor:pointer;outline:none}
+#network g[role]:focus rect,#network g[role]:hover rect{stroke:white}
+#network text{font:600 15px system-ui;fill:#e9faff}
+#network .state{font:500 11px monospace;letter-spacing:.6px}
+.legend{font:12px system-ui;display:flex;justify-content:center;gap:16px;padding:6px 0 16px}
+.legend b:before{content:'●';margin-right:5px;color:var(--tone)}
+#insights{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin:0 0 18px}
+#metrics{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:8px;margin:20px 0}
+#metrics b{font-size:clamp(22px,3vw,32px);display:block;color:#a4f6df}
+#metrics small{font-size:12px}
+#agents .row{font-size:13px}
+#agents{background:#0e1e2b}
+#pairCode{display:block;font:600 clamp(16px,4vw,24px) monospace;color:#95f4d9;user-select:all;margin:16px 0}
+.pulse{transform-origin:300px 175px;animation:spin 45s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+@media(max-width:840px){#insights{grid-template-columns:1fr}#network text{font-size:19px}#network .state{font-size:14px}#network svg{min-height:0}#metrics{margin:12px 0}header{margin-bottom:15px}#agents{padding:14px 18px}#agents h2{margin-bottom:8px}nav{display:flex;overflow:auto;scrollbar-width:thin;padding:4px}nav button{padding:6px 12px;white-space:nowrap;min-height:40px}.legend{font-size:11px}}
 </style>
 <main>
 <header><strong>JARVIS</strong><small id="countdown">Owner HQ &nbsp; / &nbsp; Local console</small><button id="lock" hidden>Lock</button></header>
 <form id="login" autocomplete="off">
+<div id="terminal">
 <div class="tag">Mac only · Read only</div>
 <h1>Open your workspace</h1>
 <p>Use the temporary code from the Jarvis terminal on this Mac.</p>
 <label for="key">Session code</label>
 <input id="key" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
 <button class="primary">Open dashboard</button>
+</div>
+<div id="pair" hidden>
+<div class="tag">Owner HQ · Private connection</div>
+<h1>Connect to Jarvis</h1>
+<p>Pair this tab with your Mac mini. In Jarvis HQ, send the line below from the primary owner account.</p>
+<code id="pairCode"></code>
+<button type="button" id="connect" class="primary">Get pairing code</button>
+<p id="pairStatus" role="status"></p>
+</div>
 <div id="error" role="alert"></div>
 </form>
 <div id="desk" hidden>
 <nav aria-label="Projects"></nav>
+<div id="insights">
+<section id="network" aria-label="Interactive project map">
+<svg viewBox="0 0 600 350" aria-label="Select a project"></svg>
+<div class="legend"><b style="--tone:#79ecd3">In progress</b><b style="--tone:#ffc68a">Review</b><b style="--tone:#7795af">Idle</b></div>
+</section>
+<section id="agents"><div class="tag">Agent outcomes · 14 days</div><div id="metrics"></div><div id="roles"></div></section>
+</div>
 <article>
 <div class="line"><span id="phase" class="tag"></span><span id="fresh"></span></div>
 <div aria-live="polite"><h1 id="title"></h1><p id="answer"></p></div>
@@ -86,6 +125,35 @@ time{font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
+const remote=location.protocol==='https:';
+$('#terminal').hidden=remote;$('#key').disabled=remote;$('#pair').hidden=!remote;
+let pairTimer,pairUntil=0;
+function release(){
+  clearTimeout(pairTimer);
+  if(remote&&token)fetch('/lock',{method:'POST',headers:{Authorization:'Bearer '+token},keepalive:true}).catch(()=>{});
+  pairUntil=0;$('#pairCode').textContent=$('#pairStatus').textContent='';
+  $('#connect').disabled=false;$('#connect').textContent='Get pairing code';
+}
+$('#connect').onclick=async()=>{
+  if(token){
+    try{await navigator.clipboard.writeText($('#pairCode').textContent);$('#connect').textContent='Copied · send in HQ';}
+    catch{$('#pairStatus').textContent='Select the code above and copy it into HQ.';}
+    return;
+  }
+  const current=++generation;
+  $('#connect').disabled=true;$('#error').textContent='';
+  try{
+    const r=await fetch('/pair',{method:'POST',headers:{'X-Brain-Pair':'1'},signal:AbortSignal.timeout(6000)});
+    if(!r.ok)throw Error();
+    const entry=await r.json();
+    if(current!==generation)return;
+    token=entry.key;pairUntil=Date.now()+120000;
+    $('#pairCode').textContent='pair brain '+entry.code;
+    $('#connect').disabled=false;$('#connect').textContent='Copy pairing command';
+    $('#pairStatus').textContent='Waiting for HQ confirmation · expires in two minutes';
+    refresh();
+  }catch{if(current===generation)lock('Pairing unavailable. Ask Jarvis to open the brain again.');}
+};
 let token='',data=null,selected='all',mode='status',generation=0,loading=false;
 let recorder=null,micTimer,voiceRequest,voiceVersion=0,deadline=0;
 const element=(tag,text,cls='')=>{
@@ -103,12 +171,13 @@ function stopVoice(){
   window.speechSynthesis?.cancel();$('#listen').textContent='Read aloud';
 }
 function lock(reason=''){
+  release();
   generation++;stopVoice();token='';data=null;selected='all';mode='status';loading=false;
   $('#desk').hidden=$('#lock').hidden=true;$('#login').hidden=false;
   $('#error').textContent=reason;
   deadline=0;$('#countdown').textContent='Owner HQ · Local console';
   $('#question').value=$('#key').value='';
-  for(const sel of ['nav','#title','#phase','#answer','#fresh','#details','#history','#budget','#notice'])$(sel).replaceChildren();
+  for(const sel of ['nav','#title','#phase','#answer','#fresh','#details','#history','#budget','#notice','#metrics','#roles','#network svg'])$(sel).replaceChildren();
 }
 function row(a,b,c,issue=false){
   const el=element('div','','row'+(issue?' issue':''));
@@ -138,6 +207,7 @@ function questionView(text,projects,current){
   }
   const task=/^(?:(?:what happened (?:to|with)|what about|status(?: of)?|checks(?: for)?|show|details(?: for)?) )?t\s*([1-9]\d{0,11})$/.exec(q);
   if(task)return [key,'T'+task[1]];
+  if(/^(?:agent outcomes|how are (?:my |the )?agents (?:doing|improving)|agent performance|which agents do you need)$/.test(q))return [key,'agents'];
   if(/^(?:what changed|what's new|what is new|changes|history|recent activity|what happened)$/.test(q))return [key,'changes'];
   if(/^(?:checks|tests|check results|test results|show checks)$/.test(q))return [key,'checks'];
   if(q==='what failed'||q==='what passed')return [key,q.slice(5)];
@@ -145,6 +215,8 @@ function questionView(text,projects,current){
   if(/^(?:status|how is|how's|what's next|what is next|what should i do next|next steps|show status)$/.test(q))return [key,'status'];
 }
 function answerView(data,selected,mode){
+  if(mode==='agents')return ['Agent outcomes',(data.agents||[]).filter(a=>selected==='all'||a.key===selected)
+    .map(a=>a.key+' · '+a.current.passed+' of '+a.current.total+' verified in 14 days. Previous period '+a.previous.passed+' of '+a.previous.total+'. '+a.roles.map(r=>r.name+' '+r.success+' of '+r.uses+' verified.').join(' ')).join('\n')||'No eligible autopilot builds in this view.'];
   const pages=data.projects.slice(1).filter(p=>selected==='all'||p.key===selected);
   if(/^T\d+$/.test(mode)){
     const entries=pages.flatMap(p=>{
@@ -167,8 +239,48 @@ function answerView(data,selected,mode){
   return [{checks:'Check evidence',failed:'Stopped or unverified',passed:'Passing checks'}[mode],
     lines.slice(0,8).join('\n')+(lines.length>8?' More results in individual project views.':'')||'No matching evidence in the visible records.'];
 }
+function mapView(){
+  const root=$('#network svg'),pages=data.projects.slice(1);
+  const focused=document.activeElement?.getAttribute('data-project');
+  root.replaceChildren();
+  const add=(tag,attrs,parent=root,text)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+    if(text)node.textContent=text;
+    parent.append(node);return node;
+  };
+  const nodes=pages.map((p,i)=>{
+    const side=i<4?-1:1,y=43+(i%4)*88,x=300+side*201;
+    const color=p.priority<5?'#ffc68a':p.priority===5?'#79ecd3':'#7795af';
+    add('path',{d:'M300 175 Q'+(300+side*90)+' '+y+' '+x+' '+y,stroke:color,fill:'none',opacity:p.key===selected?1:.45,'stroke-width':2});
+    return {x,y,color,p};
+  });
+  for(const radius of [63,81,94])add('circle',{cx:300,cy:175,r:radius,fill:radius===63?'#102c36':'none',stroke:'#6cdbd0',opacity:radius===63?1:.55,'stroke-dasharray':radius===63?'none':'2 6',class:radius===81?'pulse':''});
+  add('text',{x:300,y:172,'text-anchor':'middle','letter-spacing':3},root,'JARVIS');
+  add('text',{x:300,y:194,'text-anchor':'middle',class:'state'},root,pages.filter(p=>p.priority<5).length+' TO REVIEW');
+  for(const {x,y,color,p} of nodes){
+    const g=add('g',{role:'button',tabindex:0,'data-project':p.key,'aria-label':p.name+' · '+p.status,'aria-pressed':p.key===selected});
+    add('rect',{x:x-85,y:y-32,width:170,height:64,rx:14,fill:p.key===selected?'#1c4549':'#102330',stroke:color,'stroke-width':p.key===selected?3:1},g);
+    add('circle',{cx:x-66,cy:y-7,r:4,fill:color},g);
+    add('text',{x:x-55,y:y-2},g,p.name);
+    add('text',{x:x-55,y:y+18,class:'state',style:'fill:'+color},g,p.priority<5?'REVIEW':p.priority===5?'IN PROGRESS':'IDLE');
+    g.onclick=()=>{choose(p.key,'status');$('article').scrollIntoView({block:'nearest'});};
+    g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick();}};
+    if(focused===p.key)g.focus({preventScroll:true});
+  }
+  const agents=(data.agents||[]).filter(a=>selected==='all'||a.key===selected);
+  const sum=(field,period='current')=>agents.reduce((n,a)=>n+a[period][field],0);
+  $('#metrics').replaceChildren(...[['Builds','total'],['Verified','passed'],['First try','first']].map(([label,key])=>{
+    const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));return el;
+  }));
+  const roles=agents.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Assigned':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified')));
+  $('#roles').replaceChildren(element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
+    ...roles.length?roles:[element('p',agents.length?'No recurring specialist assignments.':'No eligible HQ builds in this view. Only Hub, X3 and Retro are measured.')]);
+}
 function paint(){
+  mapView();
   const page=data.projects.find(p=>p.key===selected);
+  $('#mic').disabled=['x3','bridges','bridges-test'].includes(selected);
   const [phase,title,brief,...items]=page.view;
   const events=page.events;
   if(!$('nav').children.length){
@@ -203,7 +315,7 @@ function paint(){
 }
 function stamp(){
   if(!data)return;
-  if(deadline && Date.now()>=deadline){lock('Session ended. Start a new session in Terminal.');return;}
+  if(deadline && Date.now()>=deadline){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
   $('#countdown').textContent='HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
   const age=Date.now()-data.now;
   const stale=age>35000||age<0;
@@ -220,14 +332,18 @@ async function refresh(){
   try{
     const res=await fetch('/snapshot',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(6000)});
     if(current!==generation)return;
-    if(!res.ok)return lock(res.status===401?'Check the session code.':'HQ records unavailable. Check the terminal and settings.');
+    if(remote&&res.status===403&&Date.now()<pairUntil){
+      clearTimeout(pairTimer);pairTimer=setTimeout(refresh,2000);return;
+    }
+    if(!res.ok)return lock(remote?'Session expired or unavailable. Pair again.':res.status===401?'Check the session code.':'HQ records unavailable. Check the terminal and settings.');
     const next=await res.json();
     if(current!==generation)return;
     deadline=Date.now()+next.remainingMs;
+    pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
     data=next;paint();
     if(!data)return;
     $('#login').hidden=true;$('#desk').hidden=$('#lock').hidden=false;
-  }catch{if(current===generation)lock('Session unavailable. Check the Mac terminal.');}
+  }catch{if(current===generation)lock(remote?'Connection lost. Check Tailscale and ask Jarvis to open the brain.':'Session unavailable. Check the Mac terminal.');}
   finally{if(current===generation)loading=false;}
 }
 $('#login').onsubmit=e=>{
@@ -276,7 +392,7 @@ $('#mic').onclick=async()=>{
       clearTimeout(micTimer);recorder=null;
       $('#mic').setAttribute('aria-pressed','false');
       const body=new Blob(chunks,{type:rec.mimeType});
-      notice.textContent='Transcribing on this Mac…';$('#mic').textContent='Cancel';
+      notice.textContent='Transcribing on Jarvis…';$('#mic').textContent='Cancel';
       voiceRequest=new AbortController();
       try{
         if(!body.size||body.size>2097152)throw Error();

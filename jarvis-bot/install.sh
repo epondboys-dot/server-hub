@@ -40,6 +40,7 @@ install -m 644 "$SRC/local-console.html" "$APP/"
 # b44: the only way agents reach Base44, pinned to the Bridges TEST copy (owner, Dec 7).
 install -m 755 "$SRC/b44" "$APP/"
 install -m 755 "$SRC/../jarvis-mlx/setup-images.sh" "$APP/"
+install -m 755 "$SRC/setup-brain.sh" "$APP/"
 if [ -f /opt/jarvis-brain/refresh-and-brief.sh ] && [ -f "$SRC/../jarvis-brain/refresh-and-brief.sh" ]; then
   bash -n "$SRC/../jarvis-brain/refresh-and-brief.sh"
   install -m 755 -o root -g wheel "$SRC/../jarvis-brain/refresh-and-brief.sh" /opt/jarvis-brain/refresh-and-brief.sh

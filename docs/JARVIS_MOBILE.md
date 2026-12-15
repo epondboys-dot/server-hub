@@ -1,5 +1,22 @@
 # Jarvis on a phone
 
+## Private brain on your devices
+
+After updating, connect your devices and the Mac mini to your private Tailscale network. Restrict access to TCP 8443 on Jarvis to your devices. Use signed-in user devices so [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can supply an identity. When the bot is idle run once on the Mac mini
+
+```sh
+sudo bash /opt/jarvis-bot/setup-brain.sh
+```
+
+This configures persistent private HTTPS on port 8443 to forward to 127.0.0.1:47831, writes BRAIN_HOST and restarts the bot. Follow Tailscale's HTTPS prompt if required. Never enable Funnel. Keep the Mac limited to trusted users and reserve this loopback port for Jarvis. The proxy persists when the dashboard is closed. Treat a setup failure after Serve starts as a partial install.
+
+1. As the first OWNER_DISCORD_ID in HQ, type or say **Open my brain**. Open the returned link in Safari or a desktop browser. Keep that tab open.
+2. Tap **Get pairing code**. Copy the displayed command to the same HQ from the same owner account within two minutes. Only approve codes you see on your own screen. Return to that tab. Repeat for each device.
+3. Tap a project for HQ milestones, outstanding decisions and tests. The agent panel compares two 14-day periods. Ask **How are my agents improving?** in HQ for details. The browser has no command or approval route. Text and voice status questions work as described below.
+4. **Lock** clears this tab and requests revocation. **Close brain** in HQ disconnects all devices. Each session lasts at most 30 minutes. The bot closes the listener one hour after opening or on restart. Ask again to reopen it. A disconnected or sleeping screen can retain previously displayed information until refreshed.
+
+To remove access, send **Close brain**, run `sudo tailscale serve --https=8443 off` on the Mac, remove BRAIN_HOST from the bot settings and restart the idle bot. Use the Tailscale app binary in /Applications/Tailscale.app/Contents/MacOS if the CLI isn't on PATH.
+
 ## Optional Mac console
 
 For a live view on the Mac mini, run the following in an interactive Terminal on that Mac after installing the update.
@@ -48,6 +65,6 @@ The [December 4 video](https://www.youtube.com/watch?v=UJz7Ud94hL0) was reviewed
 ## Suggested rollout
 
 1. Verify the Discord dashboard against a known HQ task on the phone. Check its revision, check results and age, then compare the spoken summary and the offline copy. Keep Discord as the primary command and notification surface.
-2. Test on the Mac over loopback. On the iPhone, localhost refers to the phone. Remote access requires a separate owner decision. One candidate is [private Tailscale Serve](https://tailscale.com/kb/1312/serve) with owner-only access controls, separate app authentication and an HTTPS origin. Keep Ollama, agent tools, secrets and the local model APIs inaccessible. No public Funnel or port forwarding. No networking changes are included here.
+2. Test on the Mac over loopback or use private pairing above. On the iPhone, localhost refers to the phone. Keep Ollama, agent tools, secrets and the local model APIs inaccessible.
 3. Test iPhone Safari [microphone permissions](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) and [local speech voices](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisVoice/localService). Use push-to-talk, explicit stop and a transcript preview. Reuse MLX Whisper only after authenticated transport, size and duration limits, cancellation and retention tests. Existing Discord voice handling excludes Bridges and X3 content. Resolve project-specific voice policy before accepting either.
 4. Start with spoken read-only requests. Route through shared authorization and task services. Keep approval in the originating authorized channel. Require duplicate-request protection, revocation, stale-view warnings and wrong-project tests before enabling writes. Never give browser code agent credentials or a direct Ollama endpoint.
