@@ -32,43 +32,63 @@ function sessions(now=Date.now){
     const v=entries.get(key);
     return v&&v.login===login?v:null;
   }
-  return {issue,approve,get,revoke:key=>entries.delete(key),clear:()=>entries.clear()};
+  // A remembered device skips the HQ code: it gets a normal 30-minute session directly.
+  function grant(login){
+    prune();
+    if(entries.size>=32)return null;
+    const key=randomBytes(32).toString('base64url');
+    entries.set(key,{login,code:null,until:now()+30*60000,active:true});
+    return {key};
+  }
+  return {issue,approve,get,grant,revoke:key=>entries.delete(key),clear:()=>entries.clear()};
 }
 
 // Dec 15 (owner): every configured owner account is the same person, so any of them can open, pair and close the
 // brain in HQ. The view shows the personal goals of whoever opened it last.
-function create({channel,owner,owners,domain,read,start=require('./local-console').start,port=PORT}){
+function create({channel,owner,owners,domain,read,start=require('./local-console').start,port=PORT,devices=null,ask,speak}){
   const allowed=new Set([].concat(owners??owner??[]).filter(id=>typeof id==='string'&&id));
   let active,starting,viewer=[...allowed][0];
   const origin=validHost(domain)?'https://'+domain+':8443':null;
-  const link=()=> 'Open the [Jarvis brain]('+origin+'/) on a device connected to Tailscale. Pair only the code on your own screen. Use “close brain” to disconnect all tabs.';
+  const remembered=devices?' Tick “Remember this device” to skip pairing for '+devices.days+' days; Add to Home Screen opens it like an app.':'';
+  const link=()=> 'Open the [Jarvis brain]('+origin+'/) on a device connected to Tailscale. Pair only the code on your own screen.'+remembered+' Use “close brain” to disconnect all tabs'+(devices?' and forget remembered devices':'')+'.';
+  async function open(){
+    if(active)return;
+    try{
+      starting ||= (async()=>{
+        const access=sessions();
+        // Remembered devices keep the listener up until the last one expires; otherwise it closes after an hour.
+        const until=devices?.until()||0;
+        const ttl=Math.max(60*60000,until-Date.now());
+        const service=await start({read:()=>read(viewer),remote:{origin,access,port,devices,ask,speak},ttl});
+        active={sessions:access,close:service.close};
+        const instance=active;
+        service.onClose(()=>{if(active===instance)active=null;});
+      })();
+      await starting;
+    }finally{starting=null;}
+  }
+  // After a restart, reopen the listener only when a remembered device is still valid.
+  async function boot(){
+    if(!origin||!devices?.count())return false;
+    try{await open();return true;}catch{return false;}
+  }
   async function command(text,user,room){
     if(!allowed.size||!channel||!allowed.has(user)||room!==channel)return null;
     const match=/^pair brain ([a-f0-9]{10})$/i.exec(text.trim());
     if(/^close brain[.!]?$/i.test(text.trim())){
       if(starting)await starting.catch(()=>{});
       active?.close();active=null;
-      return 'Brain sessions closed.';
+      const forgot=devices?.count();
+      devices?.clear();
+      return 'Brain sessions closed.'+(forgot?' Forgot '+forgot+' remembered device'+(forgot===1?'':'s')+'.':'');
     }
     if(match)return active?.sessions.approve(match[1].toUpperCase())?'Paired for up to 30 minutes. Return to your browser.':'No matching request. Open the brain again and check the code.';
     if(!openRequest(text))return null;
     viewer=user;
     if(!origin)return 'Private web access needs one-time Mac setup. When idle run `sudo bash /opt/jarvis-bot/setup-brain.sh` on Jarvis. The Discord dashboard is still available.';
-    if(!active){
-      try{
-        starting ||= (async()=>{
-          const access=sessions();
-          const service=await start({read:()=>read(viewer),remote:{origin,access,port},ttl:60*60000});
-          active={sessions:access,close:service.close};
-          const instance=active;
-          service.onClose(()=>{if(active===instance)active=null;});
-        })();
-        await starting;
-      }catch{return 'Could not start the private brain. Check the Mac setup and port.';}
-      finally{starting=null;}
-    }
+    try{await open();}catch{return 'Could not start the private brain. Check the Mac setup and port.';}
     return link();
   }
-  return {command};
+  return {command,boot};
 }
 module.exports={create,sessions,openRequest,validHost,PORT};

@@ -262,6 +262,16 @@ Fast runs below 20 held-out examples are labeled preliminary and cannot recommen
 
 Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama generation timings. First token measures time until streamed answer content arrives. The memory column samples per-model VRAM reported by Ollama, not total Mac memory. Research practice uses the existing non-streaming agent and contributes only to quality and memory. Compare scores on the same run. A tie, an incomplete comparison or a practice-only result leaves the selection open. The owner chooses production models after testing on Jarvis. MLX training awaits an owner-confirmed dataset and model selection. Owner voice notes can supply approved router examples (below).
 
+## Spoken replies
+
+“Voice on” in owner HQ or an owner DM adds an MP3 of each conversational reply (after a short pause, so progress messages don't each get read). “Voice off” stops it, “say that” reads the last answer, and “voice lewis” (george, daniel, fable, emma, isabella and others) changes the voice. A request that started as a voice note (`use voice <id>`) is answered out loud once even when voice is off. Audio is made on the Mac and attached; nothing plays on the Mac's speakers.
+
+Until the local voice is installed, replies use the Mac's built-in British voice. For the natural voice (Kokoro-82M, Apache-2.0, MLX, about 350 MB, pinned revision, safetensors only), run once from the admin account after `update`:
+
+```sh
+sudo -H -u jarvis bash /Users/jarvis/projects/server-hub/jarvis-mlx/setup-speech.sh
+```
+
 ## Voice notes on Jarvis
 
 From the admin account install ffmpeg and Python with `brew install ffmpeg python@3.12`. Then run the following in Terminal as the standard `jarvis` user from the updated project checkout.
@@ -426,7 +436,7 @@ The morning report can catch up for 15 minutes after its configured Eastern time
 
 **Review** in the private HQ dashboard gathers recorded decisions with check evidence and a task details shortcut. Promised checks without results are flagged across priorities, project reports, agent context, the morning digest and publishing previews. A missing result is different from a failed run. Verify it before publishing.
 
-The [private visual brain](../docs/JARVIS_MOBILE.md) shows project status and agent outcomes. After one-time Mac setup any configured owner account can ask “Open my brain” in HQ, then pair a phone or computer. “Close brain” ends all sessions. The standalone Mac console still works over loopback. Both refresh every 15 seconds and accept read-only status questions by text or reviewed local voice transcript. Authorize work in Discord.
+The [private visual brain](../docs/JARVIS_MOBILE.md) is a full-screen 3D brain (WebGL, no outside libraries). Each project is a region of the cortex; the visual cortex holds published files, the cerebellum holds agent outcomes and the core is where you talk to Jarvis. Drag to turn it, pinch or scroll to zoom, tap a region to fly in and see its tasks, workers, files and memories as a small neuron network; tap one of those for details. Regions fire while work runs and flash when something changes. After one-time Mac setup any configured owner account can ask “Open my brain” in HQ, then pair a phone or computer. Tick “Remember this device” to skip pairing for seven days (`BRAIN_REMEMBER_DAYS`, up to 30; `BRAIN_REMEMBER=off` disables it); the listener then stays up and reopens after restarts, and Add to Home Screen opens it like an app. Lock forgets that device. “Close brain” ends all sessions and forgets every remembered device. The question bar answers status questions on the page and sends anything else to the local model (read only, from the same snapshot, nothing learned). The speaker button reads answers aloud with Jarvis's voice. The standalone Mac console still works over loopback. Authorize work in Discord.
 
 Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
 
