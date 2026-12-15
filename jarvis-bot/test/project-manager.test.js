@@ -3,6 +3,13 @@ const {scan}=require('../project-manager');
 const test=require('node:test'),assert=require('node:assert/strict');
 const sha='b'.repeat(40);
 const args={owner:'org',channel:'hq',version:sha,tasks:[]};
+test('X3 runtime failures surface only counts and a synthetic-test proposal',async()=>{
+  const result=await scan({...args,only:'x3',request:async()=>{throw Error('secret');},
+    x3:()=>({installed:true,running:true,errors:[{text:'private'}]})});
+  assert.match(result,/1 recent errors/);
+  assert.match(result,/start autopilot for x3: .*synthetic/);
+  assert.doesNotMatch(result,/private|secret/);
+});
 test('morning scan uses branch heads, marks drafts and points to a real failing project without using private content',async()=>{
   const calls=[];
   const result=await scan({...args,request:async(method,path)=>{

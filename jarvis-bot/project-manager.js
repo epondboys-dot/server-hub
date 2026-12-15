@@ -6,7 +6,7 @@ const revision=s=>typeof s==='string' && /^[a-f0-9]{40}$/.test(s);
 
 // Pull only fixed metadata into the briefing. PR text, issue titles, logs
 // and filenames never become automation instructions or learning examples.
-async function scan({request,owner,version,channel,tasks,only}) {
+async function scan({request,owner,version,channel,tasks,only,x3,retroHost}) {
   if(!/^[a-z0-9-]{1,39}$/i.test(owner)||!channel)throw Error('Missing project scope');
   const list=names.filter(n=>!only||n===only);
   if(!list.length)return 'Choose '+names.join(', ')+'.';
@@ -20,6 +20,17 @@ async function scan({request,owner,version,channel,tasks,only}) {
     const problem=local.find(t=>!t.merged&&(!last||t.n>last.n)&&
       (t.status==='failed'||t.checkResults?.some(c=>c.status==='failed')));
     const parts=[name];
+    let runtime=false;
+    if(name==='x3'&&x3) {
+      try {
+        const r=x3();
+        if(r.installed){
+          runtime=!r.running||r.errors.length>0;
+          parts.push((r.running?'running':'stopped')+' · '+r.errors.length+' recent errors');
+        }else parts.push('installation unavailable');
+      }catch{parts.push('service status unavailable');}
+    }
+    if(name==='retro'&&retroHost)parts.push(await require('./operations-summary').site(retroHost));
     let failed=false,head;
     try {
       head=(await read('git/ref/heads/'+branch)).object.sha;
@@ -42,9 +53,10 @@ async function scan({request,owner,version,channel,tasks,only}) {
       if(dep)parts.push('dependency #'+dep.number+' · '+(await inspect(request,slug,dep.head.sha)).label);
       if(prs.length===30)parts.push('first 30 PRs only');
     }catch{parts.push('PR list unavailable');}
-    const goal=failed?'Reproduce the failed '+branch+' checks at '+head.slice(0,12)+' locally. Fix one confirmed regression and add a focused test.':
+    const goal=runtime?'Investigate X3 reliability with synthetic offline tests. Reproduce one failure before fixing it. Avoid live Discord or personal data.':
+      failed?'Reproduce the failed '+branch+' checks at '+head.slice(0,12)+' locally. Fix one confirmed regression and add a focused test.':
       problem?'Reproduce the latest failed local checks from '+problem.id+' against current code. Fix one confirmed regression with a focused test.':'';
-    return {priority:failed?2:problem?1:0,line:parts.join(' · '),goal:goal&&'start autopilot for '+name+': '+goal};
+    return {priority:runtime?3:failed?2:problem?1:0,line:parts.join(' · '),goal:goal&&'start autopilot for '+name+': '+goal};
   }));
   rows.sort((a,b)=>b.priority-a.priority);
   const goal=rows.find(r=>r.goal)?.goal;

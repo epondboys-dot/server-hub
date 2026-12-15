@@ -192,7 +192,12 @@ function createWork({dir=path.join(os.homedir(),'hub/channel-tasks'),projects=pa
     const taskList=()=>channelRows.slice(-15).map(line).join('\n') || 'No tasks in this channel.';
     // Dec 7: `status` in the founders' channel is the review queue; in the X3 channel, the X3 bot's health and the tasks.
     if (cmd==='status' && spec.alias==='bridges') {
-      try { const b=require('./bridges-status'); return reply(b.format(await b.queue({rows:b.rowsFrom(ownerTasks(),file,true,meta.channel)}))); }
+      try {
+        const b=require('./bridges-status');
+        const extra=rule.profile==='bridges-founders'&&rule.commands.includes('status')&&cfg.BRIDGES_OPS_CHANNEL===meta.channel?
+          await require('./operations-summary').bridges(cfg):'';
+        return reply([b.format(await b.queue({rows:b.rowsFrom(ownerTasks(),file,true,meta.channel)})),extra].filter(Boolean).join('\n'));
+      }
       catch { return reply(taskList()); }
     }
     if (cmd==='status' && spec.alias==='x3') {

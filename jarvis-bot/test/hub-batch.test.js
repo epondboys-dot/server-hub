@@ -48,6 +48,18 @@ test('a clean merge state alone cannot override failed Hub checks',async()=>{
   assert.equal(f.updates(),0);
 });
 
+test('a pending GitHub run can settle during a batch without a second confirmation',async()=>{
+  const f=fixture();
+  await f.send('merge 76 and update');
+  f.prs[76].mergeable_state='unstable';
+  const result=f.send('confirm merge 76 and update');
+  await Promise.resolve();
+  await Promise.resolve();
+  f.prs[76].mergeable_state='clean';
+  assert.match(await result,/Merged now #76/);
+  assert.equal(f.updates(),1);
+});
+
 test('phone autocorrect can preview a named PR but cannot infer digits or consent',()=>{
   assert.deepEqual(parse('Merger pr116'),parse('merge pr 116'));
   assert.deepEqual(parse('Please merger PR #116.'),parse('merge pr 116'));

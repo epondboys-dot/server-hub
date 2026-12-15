@@ -723,7 +723,8 @@ async function onText(msg, text) {
     if (cmd === 'bridges status') {
       await msg.channel.sendTyping(); await tasks.reconcileMerged(cfg).catch(() => 0);
       const b = require('./bridges-status');
-      return send(msg.channel, b.format(await b.queue({ rows: b.rowsFrom(tasks.allTasks()) }), { owner: true }));
+      const extra=await require('./operations-summary').bridges(cfg);
+      return send(msg.channel,[b.format(await b.queue({ rows: b.rowsFrom(tasks.allTasks()) }), { owner: true }),extra].filter(Boolean).join('\n'));
     }
     if (cmd === 'briefing') return send(msg.channel, needsYou() || 'No briefing file found yet on this machine.');
     if (cmd === 'reset') return send(msg.channel,history.reset(msg.channelId)?

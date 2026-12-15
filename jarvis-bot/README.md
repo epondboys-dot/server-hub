@@ -1,5 +1,13 @@
 # Jarvis Discord bot
 
+### Project monitoring
+
+Hub Dependabot checks Actions and bot packages weekly with up to two open routine updates per ecosystem. Routine npm major upgrades stay manual. No automatic dependency merges. The offline bot tests stub Discord, so check the installed client before rolling out a library change.
+
+Owner project scans include X3 service state and the recent error count. Raw errors stay out of the suggested goals. To check the public home page of a site, put its public DNS hostname alone in RETRO_SITE_HOST or BRIDGES_SITE_HOST. HTTPS HEAD checks report availability only. A redirect does not prove the destination is healthy. No hosting credentials are needed.
+
+For Bridges, use a separate least-privilege ClickUp account limited to the approved list. Configure BRIDGES_CLICKUP_LIST and BRIDGES_CLICKUP_TOKEN privately on the Mac. The ClickUp token may have wider permissions than this read-only integration. `bridges status` in HQ reports the public site response and open and past-due counts for the first page. To share those counts in one authorized founders channel, also set BRIDGES_OPS_CHANNEL to its ID. The existing role and status permission checks still apply. No ClickUp tasks are created, changed, copied to notes or used as agent instructions.
+
 ### Crease on the Mac
 
 “Start autopilot for Crease on the Mac: improve queue reliability” explicitly selects a detached planning checkout at origin/master, then a task worktree for local changes, Ruff, mypy, pytest and independent review. Worktrees isolate Git changes only. A fresh owner confirmation is required. Ordinary Crease goals still plan on the PA PC. Neither PA changes nor unmerged PRs are included on the Mac. Review any overlap with active work first. Publish with `push T<n>` and review on GitHub against master. No automatic Crease publication or merge.

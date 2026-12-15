@@ -277,3 +277,9 @@ The [mobile dashboard](docs/JARVIS_MOBILE.md) reads saved HQ task evidence and p
 Owner HQ can inspect service states, job attempts and knowledge freshness without running models. Eastern calendar jobs persist the attempted day before dispatch and keep one status per job. Uncertain deliveries require inspection.
 
 Search scores one vector at a time and reads only the selected passages from the same published snapshot. Background practice requires a valid start record for paid judging. A cancelled practice pass stops before the next stage. Conversation reset invalidates outstanding writes in that channel. These changes leave model weights and owner training records unchanged.
+
+## Autonomous work and evidence
+
+The owner briefing now looks for reproducible regressions in branch checks, local task history and X3 service readings. It proposes work using fixed descriptions. The owner selects the scope. Only a freshly confirmed draft-enabled goal can publish eligible X3, Retro or Hub changes. Keep reviews and merge consent independent. Crease Mac work requires a separate explicit goal, setup and review against master.
+
+Use the task ledger and roadmap as handoff history. A PR, merged commit, installed revision and healthy service are distinct observations. Calendar availability, uptime signals and founder task counts stay outside training. Live account connections and production operations need separate verification.
