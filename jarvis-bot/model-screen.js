@@ -88,7 +88,22 @@ function explain(c,raw){
   }
   return x.then?.length?'added '+x.then.length+' next step'+(x.then.length===1?'':'s'):null;
 }
-const clip=raw=>String(raw??'').replace(/[\x00-\x1f`]+/g,' ').replace(/\s+/g,' ').trim().slice(0,150);
+const clip=(raw,n=150)=>String(raw??'').replace(/[\x00-\x1f`]+/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
+// Dec 15: the clipped JSON hid the part that failed (the next steps). Show the parsed route compactly instead.
+function brief(raw){
+  let x;
+  try{x=JSON.parse(raw);}catch{return clip(raw);}
+  if(!x||typeof x!=='object'||Array.isArray(x))return clip(raw);
+  const set=v=>v!=null&&v!=='none'&&v!=='';
+  const step=v=>!v||typeof v!=='object'?String(v):[v.intent,set(v.project)&&v.project,set(v.action)&&v.action,set(v.task)&&v.task]
+    .filter(Boolean).join(' ')+(set(v.request)?' “'+String(v.request).slice(0,36)+'”':'');
+  const parts=[step(x)];
+  if(Array.isArray(x.then)&&x.then.length)parts.push('then '+x.then.length+': '+x.then.map(step).join(' | '));
+  if('order_matters' in x)parts.push('order '+x.order_matters);
+  if(set(x.clarify))parts.push('clarify “'+String(x.clarify).slice(0,40)+'”');
+  for(const k of ['revise','corrects_previous','urgent'])if(x[k]===true)parts.push(k);
+  return clip(parts.join(' · '),260);
+}
 function missReport(row,rechecked,raws=new Map()){
   const missed=row.samples.map((s,i)=>({...s,c:cases[i]})).filter(s=>!s.ok&&!s.error);
   const tally=(list,key)=>{const m=new Map();for(const x of list)m.set(key(x),(m.get(key(x))||0)+1);return [...m].sort((a,b)=>b[1]-a[1]);};
@@ -126,7 +141,7 @@ async function misses(cfg,{dir=watch.directory(),tag,inventory,infer,signal}){
     if(current?.digest!==model.digest)throw Error('Model revision changed');
     const ok=score(c,raw);
     s.ok=ok;s.ms=Math.round(performance.now()-start);
-    if(ok)delete s.why;else{s.why=explain(c,raw)||'other';raws.set(c,clip(raw));}
+    if(ok)delete s.why;else{s.why=explain(c,raw)||'other';raws.set(c,brief(raw));}
     watch.save(dir,file,data);
     return true;
   }

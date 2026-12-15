@@ -144,7 +144,18 @@ test('bakeoff screen misses re-asks failed cases once and reports reasons with f
   assert.match(report,new RegExp('test:2@dddddddd · '+missed+' of 96 missed'));
   assert.match(report,/Reasons: intent look \(want work\) ×\d+ · asked to clarify ×4/);
   assert.match(report,/By group: change \d+\/\d+ · refusal 4\/4/);
-  assert.match(report,/“No thanks” → asked to clarify\n  `\{.*"clarify":"Sure\?"/);
+  assert.match(report,/“No thanks” → asked to clarify\n  `chat · clarify “Sure\?”`/);
   assert.doesNotMatch(fs.readFileSync(path.join(data,'screen.json'),'utf8'),/Sure\?/);
   assert.match(await require('../model-screen').misses({},{dir:data,tag:'missing:9',inventory,infer,signal}),/not installed locally/);
+});
+
+test('miss examples show the route and its next steps compactly',async()=>{
+  const data=path.join(dir,'brief'),digest='e'.repeat(64);
+  const inventory=async()=>[{name:'test:3',digest}];
+  const extra=c=>c.group==='question'?JSON.stringify({...c.expected,task:'none',order_matters:false,corrected:c.text,
+    then:[{...c.expected,request:'Where is the main entry point'},{intent:'work',project:c.expected.project,action:'none',request:'Add docs'}]}):answer(c);
+  const signal=new AbortController().signal,infer=async(name,c)=>extra(c);
+  await screen({OLLAMA_FAST_MODEL:'test:3'},{dir:data,manual:true,explicit:[],inventory,infer,signal});
+  const report=await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:3'},{dir:data,inventory,infer,signal});
+  assert.match(report,/added 2 next steps\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Add docs” · order false`/);
 });
