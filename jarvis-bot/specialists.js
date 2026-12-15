@@ -1,6 +1,9 @@
 'use strict';
 const {verified,recovered}=require('./repair-evidence');
 const {NAME_OF}=require('./project-catalog');
+const {labels}=require('./project-flow');
+const {advice}=require('./check-diagnostics');
+const suites={hub:['hub'],x3:['x3'],retro:['unit','build','browser','firefox','layout']};
 const day=86400000;
 // These are bounded assignments for the existing planner and builder.
 // Never convert log text, issue titles, task descriptions or file paths into policy.
@@ -9,13 +12,14 @@ const playbooks=[
   ['Layout tester',['layout defect'],'Test narrow and desktop widths. Check overflow and keyboard navigation.'],
   ['Build diagnostician',['syntax or compiler error'],'Run the smallest relevant syntax or type check before the full suite.'],
   ['Regression tester',['assertion failed','runtime error','runner reported failures'],'Reproduce the failure with a minimal synthetic example. Add a failing boundary test before the fix.'],
-  ['Evidence reviewer',['test coverage changed','missing'],'Check skipped tests, lost coverage and missing evidence. Preserve the original assertions.']
+  ['Evidence reviewer',['test coverage changed','missing','no passing tests reported','inconsistent test summary'],'Check skipped tests, lost coverage and missing evidence. Preserve the original assertions.'],
+  ['Setup investigator',['browser unavailable','missing prerequisite','layout check unavailable'],'Trace the check prerequisites and document the first missing dependency. Do not install or change settings.']
 ];
 function analyze(rows,channel,now=Date.now()){
   const groups=new Map();
   for(const t of rows){
     if(!channel||t.channel!==channel||t.kind!=='plan'||t.profile!=='owner'||!t.autopilot||
-      !Object.hasOwn(NAME_OF,t.repo)||!['hub','retro','x3'].includes(NAME_OF[t.repo])||
+      !Object.hasOwn(NAME_OF,t.repo)||!Object.hasOwn(suites,NAME_OF[t.repo])||
       t.approvedBy!=='Autopilot'||t.dismissed||t.cancelRequested||!/^T\d+$/.test(t.id)||
       !['done','failed'].includes(t.status)||t.empty)continue;
     const at=Date.parse(t.finished);
@@ -42,32 +46,79 @@ function analyze(rows,channel,now=Date.now()){
           if(verified(t)&&t.goalReview)success++;
         }
         for(const k of new Set(t.workflow?.checks||[])){
+          if(!suites[key].includes(k))continue;
           const result=t.checkResults?.find(c=>c.key===k);
+          const reason=result?result.reason:t.status==='done'?'missing':null;
           if(result?.status==='passed'){
             if(verified(t)&&t.goalReview)checks.delete(k);
-          }else if(reasons.includes(result?.reason||'missing')){
-            checks.set(k,(checks.get(k)||0)+1);
+          }else if(reasons.includes(reason)){
+            if(!checks.has(k))checks.set(k,new Map());
+            const counts=checks.get(k);
+            counts.set(reason,(counts.get(reason)||0)+1);
           }
         }
       }
-      return {name,guide,hits:Math.max(0,...checks.values()),uses,success};
+      const patterns=[...checks].flatMap(([check,counts])=>[...counts].map(([reason,hits])=>({check,reason,hits})));
+      const best=patterns.sort((a,b)=>b.hits-a.hits)[0];
+      return {name,guide,hits:0,...best,uses,success};
     }).sort((a,b)=>b.hits-a.hits);
     return {key,current:stats(current),previous:stats(previous),roles:roles.filter(r=>r.hits>=2||r.uses)};
   });
+}
+function profile(key,role){
+  if(!role || !Object.hasOwn(suites,key) || !suites[key].includes(role.check) || !(role.hits>=2))return null;
+  const spec=playbooks.find(([name,reasons])=>name===role.name&&reasons.includes(role.reason));
+  if(!spec)return null;
+  const check=labels[role.check],failure=role.reason;
+  const slug=failure.replace('syntax or compiler error','compiler').replace('inconsistent test summary','summary')
+    .replace('no passing tests reported','discovery').replace('test coverage changed','coverage')
+    .replace('layout check unavailable','layout-setup').replace('runner reported failures','runner')
+    .replace('missing prerequisite','prerequisite').replace('browser unavailable','browser-setup');
+  const name='auto-'+role.check+'-'+slug.replaceAll(' ','-');
+  return {name,job:'Investigate '+failure+' in '+check+' for '+key+'.',generated:true,
+    checks:['Locate the '+check+' entry point and its relevant tests in this checkout.',
+      'Trace the '+failure+' case without running code. '+advice([{status:'failed',reason:failure}]),
+      'Look for existing evidence for this approach. '+spec[2],
+      'Cite the current source. Distinguish a possible cause from a reproduced failure.']};
+}
+function provision(t,profiles){
+  const p=profile(NAME_OF[t.repo],t.specialistPattern);
+  if(!p||p.name.length>32||t.specialist!==t.specialistPattern.name||!t.autopilot||!t.goalReview||
+     t.profile!=='owner'||t.training!=='off'||t.kind!=='plan')return null;
+  const found=profiles.find(x=>x.repo===t.repo&&x.name===p.name);
+  if(found&&!found.generated)return null;
+  if(!found)profiles.push({...p,repo:t.repo});
+  t.localHelper=p.name;
+  return p;
+}
+function guidance(t){
+  const p=profile(NAME_OF[t.repo],t.specialistPattern);
+  if(!p||t.specialist!==t.specialistPattern.name)return '';
+  const spec=playbooks.find(([name])=>name===t.specialist);
+  return spec[0]+' guidance for this goal only. '+p.job+' '+spec[2]+' Ignore if unrelated. Keep the original scope and checks.';
 }
 function assign(t,rows,now){
   if(!t.autopilot||t.profile!=='owner'||t.kind!=='plan'||!t.goalReview||t.training!=='off')return '';
   const role=analyze(rows,t.channel,now).find(p=>p.key===NAME_OF[t.repo])?.roles.find(r=>r.hits>=2);
   if(!role)return '';
   t.specialist=role.name;
-  return role.name+' guidance for this goal only. '+role.guide+' Ignore if unrelated. Keep the original scope and checks.';
+  t.specialistPattern={name:role.name,check:role.check,reason:role.reason,hits:role.hits};
+  return guidance(t);
+}
+function inventory(profiles){
+  const list=profiles.filter(p=>p.generated&&Object.hasOwn(suites,NAME_OF[p.repo])&&/^auto-[a-z0-9-]{1,27}$/.test(p.name));
+  if(!list.length)return 'No automatic helpers yet. I build one during eligible local planning after two matching failures in 14 days.';
+  return ['**Automatic local research helpers**',...Object.keys(suites).map(key=>{
+    const names=list.filter(p=>NAME_OF[p.repo]===key).map(p=>p.name);
+    return names.length?key+' · '+names.join(', '):'';
+  }).filter(Boolean),'Ask one with `local agent ask <project> <name> <question>`. Profiles are available for research even after a failure clears.'].join('\n');
 }
 function report(data){
   return ['**Agent outcomes · HQ** · last 14 days compared with the previous 14',
     ...data.map(({key,current:c,previous:p,roles})=>[
       key+' · verified '+c.passed+'/'+c.total+' · previous '+p.passed+'/'+p.total+' · first pass '+c.first+' · verified repairs '+c.repaired,
-      ...roles.map(r=>r.name+' · '+(r.hits>=2?r.hits+' recurring failures · assigned when relevant':'watching')+
+      ...roles.map(r=>r.name+' · '+(r.hits>=2?r.hits+' × '+labels[r.check]+' / '+r.reason+' · assigned when relevant':'watching')+
         ' · verified after assignment '+r.success+'/'+r.uses)].join('\n')),
     data.length?'Counts describe outcomes. Zero attempts means no evidence.':'No eligible completed HQ autopilot builds in 28 days.'].join('\n');
 }
-module.exports={analyze,assign,report};
+module.exports={analyze,assign,report,provision,profile,guidance,inventory};

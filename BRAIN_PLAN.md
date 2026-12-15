@@ -2,6 +2,10 @@
 
 Draft started October 29, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). The dated implementation notes and the operational checks below supersede the original phase estimates. See `jarvis-bot/README.md` for operating instructions.
 
+## December 15, 2026 · Automatic research helpers
+
+Repeated failures on approved HQ builds can now produce reusable read-only research profiles for Hub, X3 and Retro. The local planner receives a bounded focus and selects from existing filenames. The planner and builder share one assignment. Compare verified outcomes with the previous 14 days in HQ or on the visual brain. Keep model training separate and require existing goal approval, tests and independent review.
+
 ## December 12, 2026 · Continuing a goal
 
 Search records the embedding model and vector width. On a model-name change the bot stages replacement vectors at startup while searches use the prior index. This rebuild leaves skill cards, training records and source freshness unchanged.

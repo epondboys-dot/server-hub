@@ -2,6 +2,8 @@
 
 Ask “How are my agents improving?” in owner HQ. Two unresolved failures of the same check and category in 14 days select a specialist assignment on the next eligible plan. The planner and builder use fixed instructions for regression tests, fixtures, build diagnostics, layout or evidence review. They use the existing calls and budget. A verified passing check retires the streak. Results compare two 14-day windows, with no claim of causality. This changes instructions, never model weights, permissions or executable code. The report reads only owner HQ autopilot builds for Hub, X3 and Retro. No raw errors are added to prompts.
 
+Ask “Which agents have you built?” to see reusable local research profiles. On an eligible approved goal with local planning enabled, Jarvis builds a checklist from the repeated check and failure category, including setup issues. Local file selection considers that focus during its existing call. A helper uses the same read-only project research tools and citation rules as a manually drafted profile. Run `local agent show hub auto-hub-port-in-use` or `local agent ask hub auto-hub-port-in-use Where are test ports allocated?` if that helper exists. Existing preferences and handmade names are preserved. Only fixed categories go into profiles. Assignments expire automatically and saved helpers remain available for explicit questions.
+
 ### Project monitoring
 
 Hub Dependabot checks Actions and bot packages weekly with up to two open routine updates per ecosystem. Routine npm major upgrades stay manual. No automatic dependency merges. The offline bot tests stub Discord, so check the installed client before rolling out a library change.

@@ -33,6 +33,9 @@ test('file preparation uses installed local weights and accepts only supplied in
   assert.deepEqual(calls.map(c=>c.route),['/api/show','/api/chat']);
   assert.doesNotMatch(JSON.stringify(calls),/token\.js|staff\.py|bad\.js|\.env/);
   assert.equal(calls[1].body.tools,undefined);
+  await shortlist(cfg,'check schedule',files,new AbortController().signal,{job:'Check test discovery',checks:['private detail']});
+  assert.match(calls.at(-1).body.messages[1].content,/Check test discovery/);
+  assert.doesNotMatch(calls.at(-1).body.messages[1].content,/private detail/);
   for(const indices of [[-1],[2],['0'],[0.5],[0,0,0,0,0,0]]) {
     answer={indices};
     assert.equal(await ask(),null);

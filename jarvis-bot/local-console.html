@@ -273,7 +273,7 @@ function mapView(){
   $('#metrics').replaceChildren(...[['Builds','total'],['Verified','passed'],['First try','first']].map(([label,key])=>{
     const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));return el;
   }));
-  const roles=agents.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Assigned':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified')));
+  const roles=agents.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
   $('#roles').replaceChildren(element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
     ...roles.length?roles:[element('p',agents.length?'No recurring specialist assignments.':'No eligible HQ builds in this view. Only Hub, X3 and Retro are measured.')]);
 }
