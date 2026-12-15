@@ -216,7 +216,7 @@ function backgroundWork(cfg,channel,owners,notify) {
     }),
     handle:(cmd,ctx)=>handleCommand(cmd,'Autopilot',cfg,async()=>{},ctx)});
 }
-async function prepareLocalPlan(t,cfg,dir) {
+async function prepareLocalPlan(t,cfg,dir,helper) {
   const controller=new AbortController();
   const child={exitCode:null,kill:()=>controller.abort()};
   const started=Date.now();
@@ -224,7 +224,7 @@ async function prepareLocalPlan(t,cfg,dir) {
   let result;
   try {
     const files=git(dir,['ls-tree','-r','--name-only',t.plannedOn]).split('\n');
-    result=await require('./local-planning').shortlist(cfg,t.request,files,controller.signal);
+    result=await require('./local-planning').shortlist(cfg,t.request,files,controller.signal,helper);
     t.localPrep=result?.files.length?'suggested':'unsure';
   } catch {
     t.localPrep=controller.signal.aborted?'cancelled':'unavailable';
@@ -1366,8 +1366,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const localLabel = profile ? `local specialist ${profile.name}` : 'my local agent';
     await reply(`**${id}** ${kind === 'look' ? 'looking into' : 'planning on'} ${proj.repo}${machine ? ` (on the ${machine.name})` : ''} with ${localFirst ? localLabel + ' first' : `${NAMES[agent]}${ownChoice ? ' (your choice)' : pref ? ' (project setting)' : ' (picked automatically)'}, ${tierFor(t)} tier`} (read-only). This can take a few minutes.`);
     const past = [require('./feedback').experience(t,Object.values(state.tasks)), flow.context(t,Object.values(state.tasks)), flow.referenced(t,Object.values(state.tasks))].filter(Boolean).join('\n');
-    const suggestions=pilot.planningAccess(ctx.pilot,ctx.editable,machine,state.localQuestions!==false)
-      ? await prepareLocalPlan(t,cfg,proj.dir) : '';
+    const specialist=ctx.pilot?require('./specialists').assign(t,Object.values(state.tasks)):'';
+    const localPrep=pilot.planningAccess(ctx.pilot,ctx.editable,machine,state.localQuestions!==false);
+    const helper=localPrep&&specialist?require('./specialists').provision(t,state.specialists ||= []):null;
+    if(helper)save();
+    const suggestions=localPrep?await prepareLocalPlan(t,cfg,proj.dir,helper):'';
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
@@ -1387,7 +1390,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       'Do not change anything. Reply with: a one-line summary starting "In short:"; numbered steps; the files you would change;',
       'the tests you would run; and any risks or questions. Keep it under 300 words, plain text.',
       ctx.pilot ? pilot.roadmap(t,Object.values(state.tasks)) : '',
-      ctx.pilot ? require('./specialists').assign(t,Object.values(state.tasks)) : '',
+      specialist,
       suggestions,
       ctx.pilot?.continuity ? pilot.priorities(ctx.pilot) : '',
       ctx.pilot ? pilot.planning : '',
@@ -1634,7 +1637,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         executionGuidance(t),
         t.isolatedCrease?isolatedNote:projectNote(t.repo),
-        ctx.pilot && t.specialist ? require('./specialists').assign(t,Object.values(state.tasks)) : '',
+        ctx.pilot && t.specialist ? require('./specialists').guidance(t) : '',
         (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
         flow.referenced(t,Object.values(state.tasks),t.plan),
@@ -2778,5 +2781,6 @@ function allocateChannelId() {
   save();
   return id;
 }
-module.exports = { projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+module.exports = { automaticHelpers:()=>require('./specialists').inventory(state.specialists||[]),
+  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

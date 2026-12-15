@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {assign,analyze,report}=require('../specialists');
+const {provision,inventory,guidance}=require('../specialists');
 const now=Date.now(),head='a'.repeat(40);
 const task={repo:'server-hub',profile:'owner',channel:'hq',kind:'plan',training:'off',goalReview:true,
   autopilot:'one',approvedBy:'Autopilot',workflow:{checks:['hub']},finished:new Date(now-100).toISOString(),
@@ -22,4 +23,29 @@ test('cross-channel, stale, duplicate and unrelated evidence cannot create an as
     assert.equal(assign({...task},[first,{...task,id:'T2',...patch}],now),'');
   }
   assert.equal(assign({...task,training:'on'},[first,{...task,id:'T2'}],now),'');
+});
+test('automatic helpers are scoped, reusable, and cannot overwrite a handmade agent or import log text',()=>{
+  const profiles=[],next={...task,id:'T3'};
+  const rows=[{...task,id:'T1'},{...task,id:'T2'}];
+  const message=assign(next,rows,now);
+  const helper=provision(next,profiles);
+  assert.equal(helper.name,'auto-hub-port-in-use');
+  assert.equal(helper.checks.length,4);
+  assert.equal(guidance(next),message);
+  assert.equal(provision(next,profiles).name,helper.name);
+  assert.equal(profiles.length,1);
+  assert.match(inventory(profiles),/hub · auto-hub-port-in-use/);
+  assert.doesNotMatch(JSON.stringify(profiles),/sensitive/);
+  assert.equal(provision(next,[{repo:task.repo,name:helper.name}]),null);
+  for(const patch of [{training:'on'},{repo:'bridges-app'},{profile:'other'},{specialistPattern:{...next.specialistPattern,reason:'malicious'}}]){
+    assert.equal(provision({...next,...patch},[]),null);
+  }
+});
+test('same role with different reasons, incomplete runs and unknown checks do not count as recurring failures',()=>{
+  for(const pair of [['database busy','port in use'],[null,null],['port in use','port in use']]){
+    const key=pair[0]==='port in use'?'unsafe':'hub';
+    const rows=pair.map((reason,i)=>({...task,id:'T'+i,status:'failed',workflow:{checks:[key]},
+      checkResults:reason?[{key,status:'failed',reason}]:[]}));
+    assert.equal(assign({...task},rows,now),'');
+  }
 });

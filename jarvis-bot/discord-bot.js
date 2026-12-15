@@ -236,7 +236,7 @@ const HELP = [
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
-  '- Owner HQ · “How are my agents improving?” compares verified results and shows which specialists are needed.',
+  '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- First owner in HQ · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device. “Close brain” disconnects all tabs.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
@@ -316,8 +316,15 @@ client.once(Events.ClientReady, async c => {
 
 const pocket=require('./pocket').create(tasks,channelId,owners);
 const brain=require('./brain-access').create({channel:channelId,owner:owners[0],domain:cfg.BRAIN_HOST,
-  read:async()=>({...require('./pocket').snapshot(tasks,channelId,owners[0],Date.now(),true),
-    agents:require('./specialists').analyze(tasks.allTasks(),channelId)})});
+  read:async()=>{
+    const live=loadEnv(ENV_FILE,{required:true});
+    const home=live.JARVIS_CHANNEL_ID || [...(rules.load(path.join(os.homedir(),'.jarvis-channels.json'),null)||[])]
+      .find(([,r])=>r.profile==='owner')?.[0];
+    if(live.OWNER_DISCORD_ID?.split(',')[0].trim()!==owners[0]||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
+      throw Error('Private brain scope changed');
+    return {...require('./pocket').snapshot(tasks,channelId,owners[0],Date.now(),true),
+      agents:require('./specialists').analyze(tasks.allTasks(),channelId)};
+  }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
   try{if(await pocket.interact(i))return;}
@@ -455,6 +462,8 @@ client.on(Events.MessageCreate, async msg => {
     if(brainReply)return send(msg.channel,brainReply);
     if(/^(?:pair brain|close brain)\b/i.test(text)||require('./brain-access').openRequest(text))
       return send(msg.channel,'The first configured owner manages the private brain in HQ.');
+    if(/^(?:automatic helpers|(?:which|what) (?:agents|helpers) (?:have you built|did you build|have you created))[?!.]*$/i.test(text))
+      return send(msg.channel,tasks.automaticHelpers());
     if(/^(?:agent outcomes|agent performance|how are (?:my |the )?agents (?:doing|improving)|which agents do you need)[?!.]*$/i.test(text)){
       const s=require('./specialists');
       return send(msg.channel,s.report(s.analyze(tasks.allTasks(),channelId)));

@@ -2,6 +2,8 @@
 
 Ask “How are my agents improving?” in owner HQ. Two unresolved failures of the same check and category in 14 days select a specialist assignment on the next eligible plan. The planner and builder use fixed instructions for regression tests, fixtures, build diagnostics, layout or evidence review. They use the existing calls and budget. A verified passing check retires the streak. Results compare two 14-day windows, with no claim of causality. This changes instructions, never model weights, permissions or executable code. The report reads only owner HQ autopilot builds for Hub, X3 and Retro. No raw errors are added to prompts.
 
+Ask “Which agents have you built?” to see reusable local research profiles. On an eligible approved goal with local planning enabled, Jarvis builds a checklist from the repeated check and failure category, including setup issues. Local file selection considers that focus during its existing call. A helper uses the same read-only project research tools and citation rules as a manually drafted profile. Run `local agent show hub auto-hub-port-in-use` or `local agent ask hub auto-hub-port-in-use Where are test ports allocated?` if that helper exists. Existing preferences and handmade names are preserved. Only fixed categories go into profiles. Assignments expire automatically and saved helpers remain available for explicit questions.
+
 ### Project monitoring
 
 When a stacked PR moves to main, GitHub can return multiple **Hub checks** jobs for the same commit. Jarvis accepts them only when they all pass, have distinct job, run and suite IDs, and point to the same Hub PR and head on main. A pending run still waits in a batch. Failures, skipped required jobs and ambiguous results block merging.
