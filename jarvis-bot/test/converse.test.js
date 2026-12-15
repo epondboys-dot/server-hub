@@ -381,3 +381,22 @@ test('explicit aliases outrank inferred corrections and stale actions go back to
   assert.doesNotMatch(requests.at(-1).messages[1].content,/meter reading" ->/);
   assert.equal(runs,1);
 });
+
+// Dec 15 (owner): Qwen 4 pads the router's next steps. A padded single request plans once; a full list keeps its order.
+test('padded router steps run once, and a listed sequence follows the owner\'s order',async()=>{
+  const {say,calls,replies}=setup();
+  route={intent:'work',project:'x3',action:'none',request:'Add a regression test to x3 for an empty name.',
+    then:[{intent:'work',project:'x3',action:'none',request:'Write the test'},{intent:'work',project:'x3',action:'none',request:'Run the tests'},
+      {intent:'work',project:'x3',action:'none',request:'Commit'},{intent:'work',project:'x3',action:'none',request:'Open a PR'}]};
+  await say('Add a regression test to x3 for an empty name.');
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/^plan x3 /i);
+  assert.ok(!replies.some(r=>/^Got \d+ things/.test(r)),replies.join('\n'));
+  calls.length=0;replies.length=0;
+  route={intent:'work',project:'sixes',action:'none',request:'Add a smoke test to sixes.',order_matters:false,
+    then:[{intent:'look',project:'x3',action:'none',request:'Explain the file layout of x3'},{intent:'work',project:'sixes',action:'none',request:'Add a smoke test to sixes.'}]};
+  await say('Explain the file layout of x3, then add a smoke test to sixes.');
+  assert.match(replies.find(r=>/^Got 2 things/.test(r)),/in the order you gave:\n1\. look into x3[^\n]*\n2\. plan sixes/i);
+  assert.deepEqual(calls.map(c=>c.split(' ').slice(0,2).join(' ').toLowerCase()),['look x3','plan sixes']);
+  route=null;
+});

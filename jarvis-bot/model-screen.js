@@ -37,57 +37,54 @@ for(const [i,project] of projects.entries()){
     'none',{next:route('task'),nextTask:task});
 }
 const schema=router.schema();
-const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,3])).digest('hex').slice(0,12);
-
-function score(c,raw) {
-  const match=(v,e,task,fields)=>v && typeof v==='object' && !Array.isArray(v) &&
-    Object.entries(v).every(([key,value])=>Object.hasOwn(fields,key) &&
-      (!fields[key].type || fields[key].type==='array' || typeof value===fields[key].type)) &&
-    ['intent','project','action'].every(k=>Object.hasOwn(v,k) && (v[k]==='none'?null:v[k])===e[k]) &&
-    (!v.same_as || v.same_as==='none') && (v.task && v.task!=='none'?v.task:null)===(task||null);
-  let x;
-  try{x=JSON.parse(raw);}catch{return false;}
-  if(!match(x,c.expected,c.task,schema.properties)||x.clarify||x.revise||x.corrects_previous)return false;
-  if(x.then!==undefined && !Array.isArray(x.then))return false;
-  return c.next?Boolean(x.order_matters===true && x.then?.length===1 &&
-    match(x.then[0],c.next,c.nextTask,schema.properties.then.items.properties)):!x.then?.length;
-}
-// Dec 15 (owner): the screen said Qwen 4 missed 72 of 96 routes; say why. Mirrors score() step by step.
+// Suite 4 (Dec 15): routes are scored after the same clean-up live routing applies (router-normalize).
+const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,4])).digest('hex').slice(0,12);
+const {shape}=require('./router-normalize');
 const fmt=v=>v==null?'none':String(v);
-function explainStep(v,e,task,fields){
+const none=v=>v==='none'||v===''||v===undefined?null:v;
+const pick=v=>({intent:v.intent,action:none(v.action),project:none(v.project),task:none(v.task),request:typeof v.request==='string'?v.request:''});
+// Field checks on the model's own answer (shape and types), before any clean-up.
+function invalid(v,fields){
   if(!v||typeof v!=='object'||Array.isArray(v))return 'not an object';
   for(const key of Object.keys(v)){
     if(!Object.hasOwn(fields,key))return 'extra field '+key;
     const type=fields[key].type;
     if(type&&type!=='array'&&typeof v[key]!==type)return key+' is '+(v[key]===null?'null':typeof v[key]);
   }
-  for(const k of ['intent','project','action']){
-    if(!Object.hasOwn(v,k))return 'missing '+k;
-    const got=v[k]==='none'?null:v[k];
-    if(got!==e[k])return k+' '+fmt(got)+' (want '+fmt(e[k])+')';
-  }
+  for(const k of ['intent','project','action'])if(!Object.hasOwn(v,k))return 'missing '+k;
   if(v.same_as&&v.same_as!=='none')return 'same_as '+v.same_as;
-  const t=v.task&&v.task!=='none'?v.task:null;
-  if(t!==(task||null))return 'task '+fmt(t)+' (want '+fmt(task||null)+')';
   return null;
 }
+function wrong(got,want,task){
+  for(const k of ['intent','project','action'])if((got[k]??null)!==(want[k]??null))return k+' '+fmt(got[k])+' (want '+fmt(want[k])+')';
+  if((got.task||null)!==(task||null))return 'task '+fmt(got.task)+' (want '+fmt(task||null)+')';
+  return null;
+}
+// Why a case failed, or null when it passed. score() is exactly "no reason".
 function explain(c,raw){
   let x;
   try{x=JSON.parse(raw);}catch{return /```/.test(String(raw))?'JSON inside a code fence':'not JSON';}
-  const first=explainStep(x,c.expected,c.task,schema.properties);
-  if(first)return first;
+  const bad=invalid(x,schema.properties);
+  if(bad)return bad;
   if(x.clarify)return 'asked to clarify';
   if(x.revise)return 'marked as a revision';
   if(x.corrects_previous)return 'marked as a correction';
   if(x.then!==undefined&&!Array.isArray(x.then))return 'then is not a list';
+  for(const t of x.then||[]){const why=invalid(t,schema.properties.then.items.properties);if(why)return 'next step: '+why;}
+  const shaped=shape(pick(x),(x.then||[]).slice(0,4).map(pick),c.text,x.order_matters===true);
+  const steps=[shaped.main,...shaped.then].filter(s=>s.intent!=='chat'||!shaped.then.length);
+  const want=c.next?2:1;
+  if(steps.length!==want)return wrong(steps[0]||{},c.expected,c.task)||steps.length+' steps (want '+want+')';
+  const first=wrong(steps[0],c.expected,c.task);
+  if(first)return first;
   if(c.next){
-    if(x.order_matters!==true)return 'order not marked';
-    if(x.then?.length!==1)return (x.then?.length||0)+' next steps (want 1)';
-    const second=explainStep(x.then[0],c.next,c.nextTask,schema.properties.then.items.properties);
-    return second&&'second step: '+second;
+    if(!shaped.orderMatters)return 'order not marked';
+    const second=wrong(steps[1],c.next,c.nextTask);
+    if(second)return 'second step: '+second;
   }
-  return x.then?.length?'added '+x.then.length+' next step'+(x.then.length===1?'':'s'):null;
+  return null;
 }
+const score=(c,raw)=>explain(c,raw)===null;
 const clip=(raw,n=150)=>String(raw??'').replace(/[\x00-\x1f`]+/g,' ').replace(/\s+/g,' ').trim().slice(0,n);
 // Dec 15: the clipped JSON hid the part that failed (the next steps). Show the parsed route compactly instead.
 function brief(raw){
