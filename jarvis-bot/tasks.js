@@ -1285,6 +1285,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     // Plain words also choose (owner, Nov 29: "using Codex ... on medium effort"): "using/with/via Codex|Claude",
     // "low|medium|high effort" or "top|mid|light tier", and "model <name>" (noted; see modelNote below).
     let joined = words.join(' '), tierPick = null, modelAsk = null;
+    // Pushing, merging and updating are Jarvis steps, never agent work (Dec 15: T79 spent a paid run to say so).
+    if (v === 'plan' && !ctx.pilot && ctx.ownerProfile && (/^(?:\S+\s+)?(?:(?:ok|okay|now|please)[, ]+)?(?:push|merge|confirm merge)\b/i.test(joined) ||
+        /^(?:\S+\s+)?(?:run\s+(?:an?\s+)?)?update(?:\s+(?:jarvis|the hub|hub|everything|tools))?[.!]*$/i.test(joined)))
+      return reply('That is a Jarvis step, not agent work, so I did not plan it. Use `push T<number>`, `merge T<number>` then `confirm merge T<number>`, or `update`. `tasks` shows the numbers.');
     const am = /\b(?:using|use|usage|uses|with|via|by|on)\s+(codex|claude(?:\s+code)?)\b/i.exec(joined);
     if (am && !forced) { forced = /codex/i.test(am[1]) ? 'codex' : 'claude'; }
     const em = /\b(low|medium|high)[- ]effort\b|\beffort\s+(low|medium|high)\b|\b(top|mid|light)[- ]tier\b/i.exec(joined);
@@ -1982,8 +1986,19 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
             pr.head.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(changed);
         if(pr.draft) return reply('This PR is a draft. Mark it ready on GitHub first.');
         if(t.repo==='server-hub') {
-          const ci=await prChecks(cfg,slug,p.sha,pr.number);
-          if(!ci.ok) return reply('PR #'+pr.number+' · '+ci.label+'. Retry merge '+t.id+' once Hub checks pass.');
+          let ci=await prChecks(cfg,slug,p.sha,pr.number);
+          // Dec 15 (owner): the PR is opened by this confirm, so its Hub checks have only just started and the first
+          // confirm always failed with "No GitHub Actions results yet". The owner already confirmed this exact commit:
+          // wait for the checks (bounded), then merge only if they pass. GitHub still refuses if the head moved.
+          if(!ci.ok && ci.pending) {
+            await reply('PR #'+pr.number+' · waiting for Hub checks (usually 2 to 3 minutes). I\'ll merge '+t.id+' when they pass.');
+            const until=Date.now()+(testHooks.ciWaitMs ?? 10*60000);
+            while(!ci.ok && ci.pending && Date.now()<until) {
+              await new Promise(r=>setTimeout(r,testHooks.ciPollMs ?? 20000));
+              ci=await prChecks(cfg,slug,p.sha,pr.number);
+            }
+          }
+          if(!ci.ok) return reply('PR #'+pr.number+' · '+ci.label+(ci.pending?' after 10 minutes':'')+'. Retry merge '+t.id+' once Hub checks pass.');
         }
         m = await gh(cfg, 'PUT', `${slug}/pulls/${pr.number}/merge`, { sha: p.sha, merge_method: 'merge', commit_title: `Merge ${t.id}: ${short(t.request, 60)} (#${pr.number})` });
         if (m.merged !== true) throw new Error('GitHub did not confirm that the pull request merged');
@@ -2278,6 +2293,18 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     }
     state.focus[channel]=repo;
     await handle('approve '+matching[0].id,author,cfg,reply,ctx);
+    return true;
+  }
+  // Dec 15 (owner): "Push the branch. And update" became a version check plus a new Hub plan (T79), a paid agent run
+  // that could only say "I'm not allowed to push". A push of "the branch" means the finished branch waiting here.
+  const pushIt = ctx.ownerProfile && /^(?:(?:ok|okay|now|please)[, ]+)?push (?:the |that |this |my |your )?(?:branch|it|that|this|changes?|fix|work)\b/i.test(t0);
+  if (pushIt) {
+    const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.profile === 'owner' && x.status === 'done' && !x.pushed && !x.merged &&
+      !x.empty && !x.dismissed && !/^\s*\**\s*Changed nothing\b/i.test(x.summary || '') && Date.now() - Date.parse(x.created) < 3 * 864e5).sort((a, b) => b.n - a.n);
+    if (!ready.length) { await reply('No finished branch is waiting to be pushed here. Send `tasks` to see recent work.'); return true; }
+    if (ready.length > 1) { await reply(`Which one: ${ready.map(x => `\`push ${x.id}\` (${NAME_OF[x.repo] || x.repo}: ${short(x.request, 50)})`).join(', ')}?`); return true; }
+    await handle('push ' + ready[0].id, author, cfg, reply, ctx);
+    if (/\bupdate\b/i.test(t0)) await reply(`\`update\` installs what is on main, so merge first: \`merge ${ready[0].id}\`, then \`confirm merge ${ready[0].id}\`, then \`update\`.`);
     return true;
   }
   // Dec 15 (owner): "Confirm t68-t74 and t76" went to the router, which read "confirm" as merge and planned the rest
