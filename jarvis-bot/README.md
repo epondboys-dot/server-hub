@@ -1,5 +1,21 @@
 # Jarvis Discord bot
 
+### Optional external monitoring and personal calendar
+
+Create separate Healthchecks.io checks and an independent notification destination. Keep the UUID portion of each private ping URL in the bot settings only. Use a ten-minute period with twenty minutes of grace for HC_BOT (Discord connected and polling), HC_OLLAMA (API and both model probes), HC_PA (worker Codex response), HC_DESK (active desk service) and HC_BACKUP (healthy Time Machine reading). HC_MORNING signals a complete morning post once per day, allow at least an hour of grace. Pings contain no body. Missing signals can mean disabled polling, stale backups, service or network failure. Check “brain status” for configuration and verify receipt on the monitoring site. Leave unused IDs unset.
+
+For owner HQ availability enable Google Calendar API and the calendar.freebusy scope in the existing personal Google OAuth project. Reconnect using the same local tunnel as Drive. This replaces the personal refresh token only after Gmail, Drive and calendar verification. Store no OAuth URLs in Discord.
+
+```powershell
+ssh -L 127.0.0.1:43871:127.0.0.1:43871 epondboys@Jarvis
+```
+
+```bash
+sudo -H -u jarvis /opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/gmail.js personal --drive-calendar
+```
+
+Open the printed URL on the tunneled computer. Try “when am I busy?” in owner HQ. Only busy times are shown. Enable CALENDAR_BRIEF=on only if everyone with access to HQ may see those times. No event writes or Bridges calendar access.
+
 For a new owner HQ goal only, try “Start autopilot for X3 with draft PRs: improve scheduling reliability”. Review and confirm the preview. X3, Hub (public) and Retro support this single-project option. A clean, independently reviewed single commit on the current main base can be pushed to a new task branch with a draft PR. This needs GitHub Contents and Pull requests write access. Drafts can trigger hosted checks. The bot uses a generic title and body. The code itself goes to GitHub. File filters cannot guarantee the absence of sensitive data. Use only for work suitable for publication. Repairs with multiple commits, delayed review retries and ambiguous publication results need manual inspection. Renewals drop draft permission. Pausing cannot recall an already submitted write. Owners mark drafts ready and retain merge control.
 
 Owner HQ supports “Check my projects” and “What is broken in Crease?”. The morning report includes the same read-only scan unless `PROJECT_SCAN=off`. It checks GitHub branch heads, recent open draft and dependency PRs, the installed Hub revision and outstanding owner task failures. It suggests a goal for preview without starting work. Bridges is excluded from this cross-project scan. Missing access is reported separately from failed checks. Revision equality alone cannot establish runtime health.

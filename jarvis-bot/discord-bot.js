@@ -446,6 +446,8 @@ client.on(Events.MessageCreate, async msg => {
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
     const page=require('./pocket').dashboardRequest(text);
+    if(/^(?:calendar|when am i busy|show my calendar)[?!.]*$/i.test(text.trim()))
+      return withTyping(msg.channel,async()=>send(msg.channel,await require('./gmail').calendar().catch(()=>'Personal calendar unavailable. Check the Calendar API and personal availability consent.')));
     if(page){
       try{return await pocket.open(msg,page);}
       catch{return send(msg.channel,'Dashboard unavailable. Check project status in HQ.');}
@@ -830,6 +832,7 @@ setInterval(async () => {
   if (!client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
   try {
     lastHealth = await collectHealth();
+    await require('./operations-watch').readings(cfg,lastHealth);
     const a = health.alerts(lastHealth);
     if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
   } catch (e) { console.error('health:', e.message); }
@@ -890,6 +893,7 @@ async function morning(day) {
   const home=await homeChannel();
   await send(home,text,[],pocket.launcher(home.id));
   if(partial)return 'partial';
+  await require('./operations-watch').ping(cfg,'MORNING');
 }
 
 // Every job claims its own Eastern calendar day before doing any work.
