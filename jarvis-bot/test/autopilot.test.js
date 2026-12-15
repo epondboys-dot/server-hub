@@ -121,6 +121,33 @@ function fixture(setup) {
   return {p,state,actions,reports,stops,say,enable,tick,advance:(ms=900001)=>{time+=ms;}};
 }
 
+test('only an explicit Mac goal can edit Crease, and a PA plan can never cross over',async()=>{
+  const f=fixture();
+  f.enable('crease');
+  await f.tick();
+  assert.equal(f.actions.length,1);
+  const g=fixture();
+  assert.match(g.say('Start autopilot for Crease on the Mac: improve queue reliability'),/origin\/master/);
+  g.say('confirm autopilot');
+  const j=g.state.autopilot.jobs.crease;
+  assert.equal(j.isolated,true);
+  await g.tick({handle:async(cmd,ctx)=>{
+    g.actions.push(cmd);
+    if(cmd.startsWith('approve'))return;
+    const t=g.state.tasks.T1={id:'T1',machine:'jarvis',repo:j.repo,channel:'hq',kind:'plan',profile:'owner',
+      training:'off',request:j.goal,status:'planned',plan:ready};
+    ctx.register(t);
+    t.workflow=require('../project-flow').propose(t);
+    assert.deepEqual(t.workflow.checks,['creaseLint','creaseTypes','creaseTests']);
+    assert.equal(pilot.eligible(j,{...t,machine:'pa-pc'}),false);
+  }});
+  assert.equal(g.actions.at(-1),'approve T1');
+  const {testEvidence}=require('../project-flow');
+  assert.equal(testEvidence('creaseTests','62 passed in 1.23s').status,'passed');
+  for(const text of ['0 passed in 1.2s','3 passed, 1 skipped in 1.2s','1 failed, 3 passed in 1.2s',''])
+    assert.equal(testEvidence('creaseTests',text).status,'unverified');
+});
+
 test('autopilot never describes a missing suite or goal review as waiting for merge',async()=>{
   const f=fixture();
   f.enable('x3');

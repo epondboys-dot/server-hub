@@ -5,6 +5,9 @@ const path=require('node:path');
 // Filesystem probes only. No repository code, Git operations or package managers.
 function inspect(name,{dir,home,python,node=process.execPath,beforeBuild=false}){
   const required={
+    crease:()=>[[path.join(home,'bin','crease-isolated-check'),'Crease test helper','run'],
+      [path.join(home,'projects','the-crease','.venv/bin/python'),'Crease Python','run'],
+      ...beforeBuild?[]:[[path.join(dir,'tests'),'Crease tests','directory']]],
     x3:()=>[[python,'X3 Python','run'],...beforeBuild?[]:[[path.join(dir,'tests'),'X3 tests','directory']]],
     hub:()=>[[node,'Node runtime','run'],[path.join(dir,'jarvis-bot'),'Hub test directory','directory']],
     retro:()=>[[path.join(home,'bin','retro-test'),'Retro test helper','run'],

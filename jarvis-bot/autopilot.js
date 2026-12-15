@@ -64,17 +64,17 @@ function browsers(goal) {
   return /\bfirefox\b/i.test(goal)?['webkit','firefox']:['webkit'];
 }
 function matchesSuite(job,workflow) {
-  const checks=[...suites[job.name]];
+  const checks=job.isolated && job.name==='crease'?['creaseLint','creaseTypes','creaseTests']:[...suites[job.name]];
   if(job.name==='retro' && job.layoutCheck) checks.push('layout');
   if(job.name==='retro' && job.engines?.includes('firefox')) checks.push('firefox');
   return Boolean(workflow?.installFirefox)===checks.includes('firefox') &&
     JSON.stringify(workflow?.checks)===JSON.stringify(checks);
 }
-const canEdit=(name,goal)=>editable(name) && !/\b(?:plan only|only plan|read[- ]only|no (?:changes|edits)|do not (?:edit|change|implement)|don't (?:edit|change|implement)|install|publish|deploy|download)\b/i.test(goal);
-const eligible=(job,t)=>canEdit(job.name,job.goal) && t?.repo===job.repo && t.channel===job.channel &&
+const canEdit=(name,goal,isolated=false)=>(editable(name)||name==='crease'&&isolated===true) && !/\b(?:plan only|only plan|read[- ]only|no (?:changes|edits)|do not (?:edit|change|implement)|don't (?:edit|change|implement)|install|publish|deploy|download)\b/i.test(goal);
+const eligible=(job,t)=>canEdit(job.name,job.goal,job.isolated) && t?.repo===job.repo && t.channel===job.channel &&
   t.profile==='owner' && t.kind==='plan' && t.status==='planned' && !t.queued && !t.dismissed &&
   !t.cancelRequested && !t.approved && !t.merged && !t.pushed && t.request===job.goal &&
-  t.id===job.task && t.autopilot===job.key && t.training==='off' &&
+  (job.name!=='crease'||t.isolatedCrease===true&&t.machine==='jarvis') && t.id===job.task && t.autopilot===job.key && t.training==='off' &&
   /\nREADY FOR LOCAL CHECKS\s*$/.test(t.plan) && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan) &&
   matchesSuite(job,t.workflow);
 
@@ -128,7 +128,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const merged=Object.values(state.tasks).filter(t=>t.autopilot===key && t.repo===repo &&
       t.channel===j.channel && t.profile==='owner' && t.kind==='plan' && t.merged && !t.dismissed);
     if(merged.some(t=>!j.after.verifyMerge || (!t.cancelRequested && t.request===previous.goal &&
-      (!canEdit(name,previous.goal) || (t.goalReview && matchesSuite(previous,t.workflow) && evidence.verified(t))))))return '';
+      (!canEdit(name,previous.goal,previous.isolated) || (t.goalReview && matchesSuite(previous,t.workflow) && evidence.verified(t))))))return '';
     if(j.after.verifyMerge && previous.paused==='agent reports goal complete' && !completion(previous,claim))
       return 'prerequisite completion changed, replan '+j.name;
     if(j.after.requireEvidence && previous.paused==='agent reports goal complete')
@@ -168,7 +168,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const report=outcomes.analyze(tasks,{channel,repo:projects[name],now:now(),waiting:waitingForIdle});
       const rows=alerts?report.issues:report.lines;
       const j=jobs().find(j=>j.channel===channel && j.name===name && j.repo===projects[name]);
-      if((j?canEdit(name,j.goal):editable(name)) && (!alerts || (j && live(j) && j.count<3))){
+      if((j?canEdit(name,j.goal,j.isolated):editable(name)) && (!alerts || (j && live(j) && j.count<3))){
         const notice=setupNotice(name);
         if(notice)rows.unshift(notice);
       }
@@ -176,7 +176,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         if(rows.length) lines.push(name+' · '+rows.join(' · '));
         continue;
       }
-      const scope=(j?canEdit(name,j.goal):editable(name))?'branch + checks':'plan only';
+      const scope=(j?canEdit(name,j.goal,j.isolated):editable(name))?'branch + checks':'plan only';
       const latest=flow.recent(tasks,channel,projects[name]).find(t=>t.profile==='owner' &&
         t.kind==='plan' && /^T\d+$/.test(t.id) && !t.merged && !t.queued &&
         ['planning','planned','working','failed','interrupted','done'].includes(t.status) && !t.empty);
@@ -271,7 +271,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       t.doneBy,t.files,t.review,t.checkResults,t.repair?.finished])).digest('hex');
   }
   function reviewCandidate(j,t){
-    return j.goalReview && j.independentReview && canEdit(j.name,j.goal) && t?.goalReview &&
+    return j.goalReview && j.independentReview && canEdit(j.name,j.goal,j.isolated) && t?.goalReview &&
       t.id===j.task && /^T\d+$/.test(t.id) && t.autopilot===j.key && t.repo===j.repo && t.channel===j.channel &&
       t.request===j.goal && t.profile==='owner' && t.kind==='plan' && t.training==='off' &&
       t.approvedBy==='Autopilot' && t.status==='done' && !t.merged && !t.pushed && !t.dismissed &&
@@ -307,8 +307,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       !order.length && 'No eligible work right now.',
       ready.length && earliest>now() && 'Fresh starts allowed <t:'+Math.ceil(earliest/1000)+':R> at the earliest.',
       ...order.map((j,i)=>[(i+1)+'. '+j.name+' · '+(reviews.includes(j)?'retry review '+j.task:saved.includes(j)?'resume '+j.task:
-        j.retryAt?'retry planning':canEdit(j.name,j.goal)?'plan and check':'plan only')+' · '+j.count+'/3 cycles used',
-        canEdit(j.name,j.goal) && setupNotice(j.name)].filter(Boolean).join(' · ')),
+        j.retryAt?'retry planning':canEdit(j.name,j.goal,j.isolated)?'plan and check':'plan only')+' · '+j.count+'/3 cycles used',
+        canEdit(j.name,j.goal,j.isolated) && setupNotice(j.name)].filter(Boolean).join(' · ')),
       ...pending.map(j=>j.name+' · '+status(j)+(renewable(j)?' · eligible for renewal':'')),
       'Order can change as agents become idle, goals expire or other work arrives.'
     ].filter(Boolean).join('\n');
@@ -328,7 +328,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   function command(input,{user,channel,owner}) {
     const text=input.trim();
     const drafts=/^start autopilot (?:for |on )?(hub|x3|retro) with draft PRs:\s*(.+)$/i.exec(text);
-    const start=proposal(drafts?'start autopilot for '+drafts[1]+': '+drafts[2]:text);
+    const isolated=/^start (?:isolated autopilot for crease|autopilot for crease on (?:the )?mac):\s*(.+)$/i.exec(text);
+    const start=proposal(isolated?'start autopilot for crease: '+isolated[1]:drafts?'start autopilot for '+drafts[1]+': '+drafts[2]:text);
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
     const key=channel+'/'+user;
@@ -365,7 +366,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       if(!selected.length) return 'No eligible renewal here. Check the project roadmap for active goals, pauses or outstanding work.';
       pending.set(key,{list:selected.map(j=>j.name),renewal:selected.map(j=>JSON.stringify(j)),expires:now()+300000});
       return ['Renew for seven days and up to three more cycles each with the same goals and permissions.',
-        ...selected.map(j=>[j.name,mask(j.goal),canEdit(j.name,j.goal)?'branch and local checks':'plan only',
+        ...selected.map(j=>[j.name,mask(j.goal),canEdit(j.name,j.goal,j.isolated)?'branch and local checks':'plan only',
           j.engines?.length && 'browser downloads '+j.engines.join(', ')].filter(Boolean).join(' · ')),
         ...scoped.filter(j=>!selected.includes(j)).map(j=>'Skipped '+j.name+' · '+status(j)),
         budget(),'Paid agents may run when idle. Daily limits remain. Renewals disable automatic drafts. No automatic merging.',
@@ -389,7 +390,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const steps=Object.values(state.tasks).filter(t=>t.autopilot===job.key && t.repo===job.repo && t.channel===channel);
       const report=outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle,goal:job.key});
       return [name+' · '+status(job)+' · '+job.count+'/3 cycles',mask(job.goal),
-        ...(canEdit(name,job.goal)?[setupNotice(name)].filter(Boolean):[]),
+        ...(canEdit(name,job.goal,job.isolated)?[setupNotice(name)].filter(Boolean):[]),
         ...report.recoveries.map(line=>'Prevention · '+line),
         ...steps.slice(-4).map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
           t.repair && (t.repair.review?'review repair':'test repair'),t.review && 'review '+t.review.result,
@@ -434,7 +435,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       let after;
       for(const name of p.list) {
         const repo=projects[name];
-        state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,drafts:p.drafts===true,
+        state.autopilot.jobs[name]={name,repo,goal:p.goals[name],user,channel,count:0,until:now()+7*DAY,after,recovery:true,drafts:p.drafts===true,isolated:p.isolated===true,
           goalReview:true,independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,saveForSetup:true,engines:name==='retro'?p.engines:[],
           layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key,requireEvidence:true,verifyMerge:true};
@@ -455,14 +456,16 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const goals=start.goals || Object.fromEntries(list.map(n=>[n,goal]));
     if(start.all || text.length>900 || Object.values(goals).some(g=>!g || g.length>500 || mask(g)!==g || /[\r\n]/.test(g)))
       return 'Use a short, non-sensitive shared goal for named projects. All projects use the default reliability goal.';
-    const local=list.filter(n=>canEdit(n,goals[n])), review=list.filter(n=>!canEdit(n,goals[n]));
+    const local=list.filter(n=>canEdit(n,goals[n],!!isolated)), review=list.filter(n=>!canEdit(n,goals[n],!!isolated));
     const engines=local.includes('retro')?browsers(goals.retro):[];
     const assist=list.filter(n=>localProjects.has(n));
     const layoutCheck=local.includes('retro') && flow.propose({profile:'owner',kind:'plan',repo:projects.retro,
       request:goals.retro,layoutCheck:true})?.checks.includes('layout')===true;
+    if(isolated&&(start.goals||list.length!==1||!local.length))return "Use one editable Crease goal.";
     if(drafts&&(list.length!==1||local.length!==1||start.goals))return 'Drafts require one editable project and a single goal.';
-    pending.set(key,{list,goals,ordered,engines,layoutCheck,drafts:!!drafts,expires:now()+300000});
+    pending.set(key,{list,goals,ordered,engines,layoutCheck,isolated:!!isolated,drafts:!!drafts,expires:now()+300000});
     return [start.goals?list.map(n=>n+' — '+goals[n]).join('\n'):'Standing goal — '+goal,
+      isolated && 'Crease on the Mac from origin/master. Ruff, mypy and pytest in a separate worktree. Excludes PA work and unmerged branches.',
       ordered && 'Order · '+list.join(' → ')+'. Each waits for the preceding goal’s first qualifying merge or your acceptance of a planner completion report. For editable goals, checks and independent review must cover the merged revision.',
       list.length>1 && (start.goals?'Each project gets its own goal.':'Each selected project receives this same goal.')+' Confirmation replaces their standing goals.',
       'One delayed planning retry for a temporary Git outage or agent limit, within existing caps.',
@@ -528,7 +531,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       function waitForSetup(label,plan){
         const attempts=j.setupRetries || 0;
         const delay=[30,120][attempts]*60000;
-        if(!j.setupRecovery || !canEdit(j.name,j.goal) || !allowed() || j.retryAt ||
+        if(!j.setupRecovery || !canEdit(j.name,j.goal,j.isolated) || !allowed() || j.retryAt ||
           !delay || now()+delay>=j.until || !/^[a-zA-Z0-9 ._-]{1,48}$/.test(label))return false;
         if(plan){
           if(!j.continuity || !j.saveForSetup || !eligible(j,plan))return false;
@@ -543,8 +546,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         save();
         return true;
       }
-      const ctx={ownerProfile:true,userId:j.user,channel,training:'off',pilot:j,allowed,editable:canEdit(j.name,j.goal),
-        register(t){j.task=t.id; t.autopilot=j.key;if(j.layoutCheck)t.layoutCheck=true;if(j.goalReview && canEdit(j.name,j.goal))t.goalReview=true;},
+      const ctx={ownerProfile:true,userId:j.user,channel,training:'off',pilot:j,allowed,editable:canEdit(j.name,j.goal,j.isolated),
+        register(t){j.task=t.id; t.autopilot=j.key;if(j.isolated && j.name==='crease')t.isolatedCrease=true;if(j.layoutCheck)t.layoutCheck=true;if(j.goalReview && canEdit(j.name,j.goal,j.isolated))t.goalReview=true;},
         waitForSetup:label=>waitForSetup(label),
         defer(reason){
           if(!j.recovery || !allowed() || j.retried || j.count>=3 || now()+1800000>=j.until ||

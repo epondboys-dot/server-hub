@@ -92,6 +92,8 @@ const HUB_NOTE = 'This is server-hub: the hub\'s own code (the Jarvis bot, the s
   'Check changed files with node --check (JavaScript) and bash -n (shell). Never run install or setup scripts, never use sudo, ' +
   'never read or print tokens or settings files. Read /Library/Logs/hub-update.log and ~/Library/Logs/jarvis-bot.log if a problem needs them. ' +
   'Your fix reaches the machines only after the owner pushes your branch; the updater then installs it and rolls back if the bot does not stay up.';
+const isolatedNote='Isolated Crease development on the Mac from origin/master. Do not access the PA PC, media, credentials or external services. Use synthetic fixtures only. The bot runs Ruff, mypy and pytest.';
+const taskMachine=(t,cfg)=>t.isolatedCrease===true&&t.repo===PROJECTS.crease&&t.machine==='jarvis'?null:machineFor(t.repo,cfg);
 function projectNote(repo) {
   return { 'bridges-test': BRIDGES_TEST_NOTE, 'bridges-app': BRIDGES_NOTE, 'server-hub': HUB_NOTE, 'ai-daytrading-bot': TRADING_RULES, 'the-crease': CREASE_NOTE, 'retro-game-platform': RETRO_NOTE + '\n' + require('./retro-checks').status(HOME),
     'x3-discord-admin-ai': X3_NOTE, 'lax-sixes': SIXES_NOTE }[repo] || '';
@@ -264,6 +266,12 @@ function git(cwd, args) {
 
 // Bring the hub's copy up to date with GitHub before planning or working, so a task never starts from old code.
 // Fast-forward only: if the copy has local changes or has drifted, stop and say so instead of guessing.
+function creaseBase(src,cfg){
+  if(remoteWebUrl(src)!=='https://github.com/'+(cfg.GITHUB_OWNER||'epondboys-dot')+'/'+PROJECTS.crease)
+    throw Error('Check Crease origin.');
+  git(src,['fetch','--quiet','origin','refs/heads/master:refs/remotes/origin/master']);
+  return git(src,['rev-parse','origin/master']);
+}
 function refresh(src, background=false) {
   if (background && git(src,['status','--porcelain'])) throw Error('Local changes need review.');
   try { git(src, ['fetch', '--quiet', 'origin']); }
@@ -281,8 +289,8 @@ function refresh(src, background=false) {
 
 // The main checkout is also the running X3 service. Keep the planner on a
 // separate detached worktree and refuse to overwrite unexpected local edits.
-function x3PlanningCopy(src,revision) {
-  const dir=path.join(WORK_DIR,'x3-planning');
+function x3PlanningCopy(src,revision,folder='x3-planning') {
+  const dir=path.join(WORK_DIR,folder);
   fs.mkdirSync(WORK_DIR,{recursive:true});
   if(!fs.existsSync(dir)) {
     git(src,['worktree','add','--detach',dir,revision]);
@@ -419,8 +427,9 @@ async function reconcileMerged(cfg, force = false, {reportGaps=false}={}) {
   for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
     try {
+      const target=t.isolatedCrease&&t.repo===PROJECTS.crease?'master':'main';
       let cmp;
-      try { cmp = await gh(cfg, 'GET', `${slug}/compare/main...${encodeURIComponent(branch)}`); }
+      try { cmp = await gh(cfg, 'GET', `${slug}/compare/${target}...${encodeURIComponent(branch)}`); }
       catch (e) { if (!/GitHub 404/.test(e.message)) throw e; } // GitHub may delete a branch after merge.
       if (cmp?.ahead_by === 0) {
         t.merged = new Date().toISOString(); t.mergedOutside = true;
@@ -429,8 +438,8 @@ async function reconcileMerged(cfg, force = false, {reportGaps=false}={}) {
       }
       const head = cmp?.commits?.at(-1)?.sha;
       if (cmp && !head) continue;
-      const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&base=main&head=${encodeURIComponent(`${owner}:${branch}`)}`);
-      const pr = prs.find(p => p.merged_at && p.base?.ref === 'main' && p.head?.ref === branch &&
+      const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&base=${target}&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+      const pr = prs.find(p => p.merged_at && p.base?.ref === target && p.head?.ref === branch &&
         p.head.repo?.full_name?.toLowerCase() === slug.toLowerCase() &&
         (cmp ? p.head.sha === head : !(Date.parse(t.pushed) > Date.parse(p.merged_at))));
       if (pr) { t.merged = pr.merged_at; t.mergedHead=pr.head.sha; t.pr = pr.number; t.mergedOutside = true; found++; }
@@ -868,6 +877,14 @@ async function verifyProject(t,cfg,wt,machine,policy) {
           hub ? ['--test'] : ['-B','-m','unittest','discover','-s','tests'],600000,t.id,'Project tests','',true,true,temp);
       } finally { fs.rmSync(temp,{recursive:true,force:true}); }
     }
+    if(['creaseLint','creaseTypes','creaseTests'].includes(key)){
+      if(!t.isolatedCrease||machine||t.repo!==PROJECTS.crease)throw Error('Wrong Crease workspace');
+      const temp=fs.mkdtempSync(path.join(os.tmpdir(),'crease-check-'));
+      try {
+        const mode={creaseLint:'lint',creaseTypes:'types',creaseTests:'test'}[key];
+        return await runProc(path.join(HOME,'bin','crease-isolated-check'),{},wt,[mode],1200000,t.id,'Crease checks','',true,true,temp);
+      }finally{fs.rmSync(temp,{recursive:true,force:true});}
+    }
     if (key==='sixes' || key==='crease') {
       return execute('/usr/bin/ssh',HOME,sshArgs(machine,'build T0 '+t.repo+' -'),45);
     }
@@ -1299,13 +1316,18 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     return exclusive(`a ${kind} on ${proj.repo}`, reply, async () => {
     if (inLine) origin.waiting--;
     if (inLine && origin.dropped) return reply(`Skipped the ${kind} on ${proj.repo} that was waiting in line (you corrected the project).`);
+    const isolated=ctx.pilot?.isolated===true&&ctx.editable&&proj.repo===PROJECTS.crease;
+    if(isolated){proj.remote=null;proj.dir=path.join(PROJECTS_DIR,PROJECTS.crease);}
     const machine = proj.remote ? machineFor(proj.repo, cfg) : null;
     const n = state.next++;
     const id = `T${n}`;
     let latest = machine ? `latest on the ${machine.name}` : null;
     if (!machine) {
       try {
-        latest=refresh(proj.dir,!!ctx.pilot);
+        if(isolated){
+          latest=creaseBase(proj.dir,cfg);
+          proj.dir=x3PlanningCopy(proj.dir,latest,'crease-planning');
+        }else latest=refresh(proj.dir,!!ctx.pilot);
         if(proj.repo===PROJECTS.x3) proj.dir=x3PlanningCopy(proj.dir,latest);
       } catch (e) {
         if (ctx.pilot && !(e.temporaryFetch && ctx.defer?.('temporary Git outage'))) ctx.pilot.paused='check Git access, branch and local changes';
@@ -1344,7 +1366,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const prompt = kind === 'look' ? [
       'The owner asked a question about this project from their phone. Answer it by reading the project files.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
-      projectNote(proj.repo), past,
+      isolated?isolatedNote:projectNote(proj.repo), past,
       ctx.live ? `Live state right now (read-only snapshot Jarvis took a moment ago):\n${ctx.live}\nUse it for anything about the current state; the files only describe the design.` : '',
       'Do not change anything. Answer plainly in under 250 words, naming the files you relied on.',
       'End with one line starting "Suggested next step:" if there is an obvious one.',
@@ -1352,7 +1374,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     ].filter(Boolean).join('\n') : [
       'You are planning a change for the owner, who will approve it from their phone.',
       'Read any AGENTS.md, CLAUDE.md and README first and follow their rules.',
-      projectNote(proj.repo), past,
+      isolated?isolatedNote:projectNote(proj.repo), past,
       'If the request is open-ended (for example "what is next" or "keep going"), first read the project\'s status, plan,',
       'handoff and work-order documents and recent commits, say in two lines where the project stands, then plan the single most',
       'valuable next step that can be done safely without the owner at the keyboard.',
@@ -1449,7 +1471,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const lines = [`**${t.id}** · ${NAME_OF[t.repo] || t.repo} · ${t.status}${t.agent ? ` · ${NAMES[t.agent] || t.agent}` : ''}`, `Request: ${short(t.request, 200)}`];
     if (t.created) lines.push(`Asked ${ago(t.created)} ago${t.approved ? `, approved ${ago(t.approved)} ago` : ''}${t.finished ? `, ended ${ago(t.finished)} ago` : ''}`);
     if (t.error) lines.push(`Stopped because: ${short(t.error, 400)}`);
-    const machine = machineFor(t.repo, cfg);
+    const machine = taskMachine(t, cfg);
     if (!machine && ['working', 'failed', 'interrupted', 'cancelled', 'done'].includes(t.status)) {
       const wt = path.join(WORK_DIR, t.id);
       if (fs.existsSync(wt)) {
@@ -1521,7 +1543,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     // Review and verification evidence belongs to one worktree attempt.
     for(const key of ['checkResults','checkedHead','checkedTree','repair','review','reviewRequired','prepared','finished','doneBy']) delete t[key];
-    const machine = machineFor(t.repo, cfg);
+    const machine = taskMachine(t, cfg);
     if (machine) {
       // The worker on that machine makes the separate copy (branch jarvis/<id>), runs the agent and commits there.
       t.status = 'working'; t.approvedBy = author; t.approved = new Date().toISOString(); save();
@@ -1568,8 +1590,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     await reply(`**${t.id}** approved. Working in a separate copy on branch \`${branch}\`. This can take a while.`);
     try {
       fs.mkdirSync(WORK_DIR, { recursive: true });
-      const refreshed=refresh(src,!!ctx.pilot);
-      if (ctx.pilot && (!ctx.allowed() || refreshed!==t.plannedOn)) throw Error('Project changed since planning. Review required.');
+      const refreshed=t.isolatedCrease?creaseBase(src,cfg):refresh(src,!!ctx.pilot);
+      if ((ctx.pilot && !ctx.allowed()) || ((ctx.pilot||t.isolatedCrease)&&refreshed!==t.plannedOn)) throw Error('Project changed since planning. Review required.');
       function checkBuildSetup(dir){
         if(!ctx.pilot || !ctx.editable)return;
         const gaps=projectSetup(ctx.pilot.name,dir);
@@ -1595,7 +1617,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           save();
         }
       }
-      t.base = t.repo===PROJECTS.x3 ? refreshed : git(src, ['rev-parse', 'HEAD']);
+      t.base = t.isolatedCrease || t.repo===PROJECTS.x3 ? refreshed : git(src, ['rev-parse', 'HEAD']);
       git(src, ['worktree', 'add', '-b', branch, wt, t.base]);
       if(ctx.pilot?.name!=='retro')checkBuildSetup(wt);
       const prompt = [
@@ -1605,7 +1627,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         'Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
         executionGuidance(t),
-        projectNote(t.repo),
+        t.isolatedCrease?isolatedNote:projectNote(t.repo),
         (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
         flow.referenced(t,Object.values(state.tasks),t.plan),
@@ -1759,8 +1781,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'push' && /^T\d+$/i.test(String(rest[0] || ''))) {
     const t = state.tasks[String(rest[0]).toUpperCase()];
     if (!t) return reply('No such task. Send `tasks` to see them.');
-    if (machineFor(t.repo, cfg)?.base44) return reply(`${t.id} lives in the Bridges TEST copy on Base44; there's nothing to push. A founder copies a change they like into the live app.`);
-    if (machineFor(t.repo, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
+    if (taskMachine(t, cfg)?.base44) return reply(`${t.id} lives in the Bridges TEST copy on Base44; there's nothing to push. A founder copies a change they like into the live app.`);
+    if (taskMachine(t, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
     if (t.status !== 'done') return reply(`${t.id} is ${t.status}; only a finished task can be pushed.`);
     const token = (cfg.JARVIS_PUSH_TOKEN || '').trim();
     const src = path.join(PROJECTS_DIR, t.repo), wt = path.join(WORK_DIR, t.id), branch = `jarvis/${t.id}`;
@@ -1784,6 +1806,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         'push', '--quiet', 'origin', `${pushHead}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
       t.pushed = new Date().toISOString(); save();
       const url = remoteWebUrl(src);
+      if(t.isolatedCrease)return reply('Pushed '+branch+'. Review on GitHub against master.'+(url?' <'+url+'/compare/master...'+branch+'>':''));
       return reply(`Pushed **${t.id}** to branch \`${branch}\` (${commits} commit${commits === '1' ? '' : 's'}); main is untouched.\nNext: \`merge ${t.id}\`${t.repo === 'bridges-app' ? ' is done by a founder on GitHub' : ''}.${url ? ` To read the changes on GitHub: <${url}/compare/main...${branch}?expand=1>` : ''}`);
     } catch (e) {
       const msg = String(e.stderr || e.message).replace(/x-access-token:[^@\s]*/g, 'x-access-token:***').replace(token || '\u0000', '***').slice(0, 300);
@@ -1838,6 +1861,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const pr = await gh(cfg, 'GET', `${slug}/pulls/${num}`);
       if (pr.merged) return reply(`PR #${num} on ${slug} is already merged.`);
       if (pr.state !== 'open') return reply(`PR #${num} on ${slug} is ${pr.state}, not open.`);
+      if(repo===PROJECTS.crease)return reply('Review Crease PRs against master on GitHub. Jarvis will reconcile merged task branches.');
       if (pr.base?.ref !== 'main') return reply(`PR #${num} goes into ${pr.base?.ref}, not main. I only merge into main.`);
       if (pr.head?.repo?.full_name?.toLowerCase() !== slug.toLowerCase()) return reply(`PR #${num} comes from another repository (${pr.head?.repo?.full_name || 'unknown'}). Merge that one on GitHub after a look.`);
       const sha = pr.head.sha;
@@ -1888,6 +1912,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!t) return reply('No such task. Send `tasks` to see them.');
     if (t.repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app). I only push its branches.');
     if (t.merged) return reply(`${t.id} is already merged.`);
+    if(t.repo===PROJECTS.crease)return reply('Review and merge Crease into master on GitHub. I will check the result during reconciliation.');
     if (t.status === 'planned') return reply(`${t.id} is still a plan; nothing has been built, so there's nothing to merge. \`approve ${t.id}\` builds it.`);
     if (t.status === 'answered') return reply(`${t.id} was a question, so it changed nothing and there's nothing to merge.`);
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`;
@@ -2016,7 +2041,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
     if (!t) return reply('Usage: `discard <id>`');
     if (running && running.id === t.id) return reply(`${t.id} is running; \`cancel ${t.id}\` first.`);
-    const machine = machineFor(t.repo, cfg);
+    const machine = taskMachine(t, cfg);
     if (machine && machine.base44) { // nothing to clean up on Base44; the checkpoints stay in its version history
       try { fs.rmSync(path.join(BRIDGES_TEST_DIR, t.id), { recursive: true, force: true }); } catch {}
       t.status = 'discarded'; save();
@@ -2323,7 +2348,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
       return true;
     }
     const t = ready[0] || null;
-    if (!t || machineFor(t.repo, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
+    if (!t || taskMachine(t, cfg)) { await reply(t ? `${t.id} is on the PA PC: \`push ${NAME_OF[t.repo] || t.repo}\`.` : 'Nothing finished to push. `tasks` lists recent work; `push T<n>` pushes one.'); return true; }
     await handle(`push ${t.id}`, author, cfg, reply, ctx); return true;
   }
   // "for sixes use codex astra 6 on medium" / "use codex for sixes plans" -> the `use` setting.
@@ -2502,7 +2527,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     if (!t) { await reply(`Which task do you mean? ${recentTasksText(4,channel).split('\n').map(l => l.split(':')[0]).join(', ')}`); return; }
     if (c.intent === 'task') { await handle(`details ${t.id}`, author, cfg, reply, ctx); return; }
     // Undo never happens on its own: say exactly what undoing means for that task and the command that does it.
-    const where = machineFor(t.repo, cfg);
+    const where = taskMachine(t, cfg);
     if (t.pushed) await reply(`${t.id} is on GitHub as branch \`jarvis/${t.id}\`. If it's not merged yet, close it there and send \`discard ${t.id}\`. If it's merged, say "plan ${NAME_OF[t.repo]}: revert ${t.id}" and I'll plan the revert.`);
     else if (where && where.base44 && t.status === 'done') await reply(`${t.id} changed the Bridges TEST copy. To undo it, open the TEST app in Base44 → version history → restore "Jarvis ${t.id}: before". The live app was never changed.`);
     else if (where && t.status === 'done') await reply(`${t.id} changed your ${NAME_OF[t.repo]} working folder on the PA PC. Undoing it restores the folder to its backup from before the task (your other edits made after it would be lost too). To do that, send \`plan ${NAME_OF[t.repo]} restore the working folder to the backup from before ${t.id}\`, or run the undo line from its "done" message at the PA PC.`);
