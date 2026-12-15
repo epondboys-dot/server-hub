@@ -19,6 +19,8 @@ test('96 synthetic routes exercise all projects and reject extra actions, wrong 
       assert.equal(score(c,JSON.stringify(result)),false);
     }
     assert.equal(score(c,'malformed'),false);
+    for(const extra of [{corrects_previous:true},{revise:true},{clarify:'Which?'},{same_as:'T5'}])
+      assert.equal(score(c,JSON.stringify({...JSON.parse(answer(c)),...extra})),false);
   }
 });
 test('idle screen resumes, checks local digests, drops raw outputs and never calls the paid judge',async t=>{

@@ -42,7 +42,7 @@ function candidates(phrases, model, heldOut) {
     const meta = {key:'phrase:'+p.text.trim().toLowerCase(),kind:'route'};
     if (heldOut({meta})) continue;
     const route = {intent,action,project};
-    const key = digest([model,meta.key,route]);
+    const key = digest([require('./model-screen').suite,model,meta.key,route]);
     rows.set(key,{key,corrected:p.source==='correction',route,meta,text:p.text});
   }
   return rows;
