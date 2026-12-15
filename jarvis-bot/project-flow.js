@@ -5,6 +5,7 @@ const evidence=require('./repair-evidence');
 
 // Check names are data in the approved plan. Only Jarvis maps them to executables.
 const labels = {
+  creaseLint:'Ruff',creaseTypes:'mypy',creaseTests:'Mac pytest',
   unit:'unit tests', build:'production build', browser:'WebKit', firefox:'Firefox',
   hub:'Jarvis tests', x3:'X3 unit tests', sixes:'PA PC editor build', crease:'PA PC tests',
   patch:'patch check',layout:'desktop and phone layout'
@@ -25,7 +26,8 @@ function propose(task) {
   if (limits.some(line=>/\b(?:tests?|checks?|verification|builds?|testing|building)\b/i.test(line) &&
         !/\b(?:firefox|webkit|browsers?)\b/i.test(line))) return null;
   if (/\b(?:only|just)\b.{0,24}\b(?:test|build|check|docs?|documentation)\b/i.test(request)) return null;
-  const checks = [...profiles[task.repo]];
+  const checks = task.repo==='the-crease' && task.isolatedCrease && task.machine==='jarvis'?
+    ['creaseLint','creaseTypes','creaseTests']:[...profiles[task.repo]];
   let installFirefox = false;
   if (task.repo==='retro-game-platform') {
     if (excludes(/\b(?:browsers?|webkit)\b/i)) checks.splice(checks.indexOf('browser'),1);
@@ -55,6 +57,10 @@ function report(task) {
 
 // Retain only numeric summaries, including when the runner exits nonzero.
 function counts(key,raw) {
+  if(key==='creaseTests'){
+    const m=/^(\d+) passed(?:, (\d+) skipped)? in [\d.]+s(?: \([\d:]+\))?$/.exec(String(raw).trim().split('\n').at(-1));
+    return m?{total:Number(m[1])+Number(m[2]||0),skipped:Number(m[2]||0),expectedFailures:0}:{};
+  }
   if(!['hub','x3','unit','browser','firefox'].includes(key))return {};
   const text=String(raw).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').replace(/\r/g,'\n');
   const n=re=>Number([...text.matchAll(re)].at(-1)?.[1] || 0);
@@ -78,6 +84,10 @@ function counts(key,raw) {
 }
 
 function testEvidence(key,raw) {
+  if(key==='creaseTests'){
+    const {total,skipped}=counts(key,raw);
+    return total>0&&!skipped?{status:'passed',passed:total,skipped}:{status:'unverified',reason:'incomplete pytest run'};
+  }
   if(key==='layout')return require('./layout-check').evidence(raw);
   if(!['hub','x3','unit','browser','firefox'].includes(key))return null;
   const text=String(raw).replace(/\x1b\[[0-9;]*[a-zA-Z]/g,'').replace(/\r/g,'\n');

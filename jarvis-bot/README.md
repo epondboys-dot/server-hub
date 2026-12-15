@@ -1,5 +1,16 @@
 # Jarvis Discord bot
 
+### Crease on the Mac
+
+“Start autopilot for Crease on the Mac: improve queue reliability” explicitly selects a detached planning checkout at origin/master, then a task worktree for local changes, Ruff, mypy, pytest and independent review. Worktrees isolate Git changes only. A fresh owner confirmation is required. Ordinary Crease goals still plan on the PA PC. Neither PA changes nor unmerged PRs are included on the Mac. Review any overlap with active work first. Publish with `push T<n>` and review on GitHub against master. No automatic Crease publication or merge.
+
+After updating Hub, run the following on the Mac as the admin account. Setup leaves an existing dirty or non-master checkout for inspection. It requires GitHub read access as jarvis. Confirm the scripts are present in the updated checkout first.
+
+```bash
+/opt/homebrew/bin/brew install python@3.12 ffmpeg
+sudo -H -u jarvis bash /Users/jarvis/projects/server-hub/jarvis-crease/setup-isolated.sh
+```
+
 ### Optional external monitoring and personal calendar
 
 Create separate Healthchecks.io checks and an independent notification destination. Keep the UUID portion of each private ping URL in the bot settings only. Use a ten-minute period with twenty minutes of grace for HC_BOT (Discord connected and polling), HC_OLLAMA (API and both model probes), HC_PA (worker Codex response), HC_DESK (active desk service) and HC_BACKUP (healthy Time Machine reading). HC_MORNING signals a complete morning post once per day, allow at least an hour of grace. Pings contain no body. Missing signals can mean disabled polling, stale backups, service or network failure. Check “brain status” for configuration and verify receipt on the monitoring site. Leave unused IDs unset.
