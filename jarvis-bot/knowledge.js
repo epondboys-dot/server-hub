@@ -329,7 +329,7 @@ async function refreshIndex(d, cards, log, progress,model,rebuild) {
   for (const [id, r] of Object.entries(taskState.specialistRatings || {})) {
     // Owner corrections already have secrets redacted. Retain their safe
     // context in local search without passing them to training collection.
-    if(!mayLearn(r) || /bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)/i.test(r.note))continue;
+    if(!mayLearn(r) || require('./training').restrictedProject(r.note))continue;
     const ownerNote = mask(`Owner marked the earlier answer ${r.rating}. Owner's verification: ${r.note}`);
     feedback.push({ project: r.repo, source: `Owner review of specialist ${r.specialist} (answer ${id})`,
       ratedAt: Date.parse(r.ratedAt) || 0, ownerNote, text: ownerNote });
@@ -465,6 +465,7 @@ Teach one reusable report or project route at a time. A correction cannot overwr
 An empty or inconsistent Hub test report blocks installation. X3 checks need at least one real pass after skips and expected failures. Inspect discovery and the runner summary before attempting a repair.
 The Mac console answers “What passed?”, “What failed?” and “What happened to T42?” from visible HQ records. Choose Overview for all projects. A project selection limits follow-ups. Use Discord details for older records.
 Router practice and the held-out comparison reject extra steps, revisions or task references on single-step phrases. When scoring changes, rerun bakeoff fast before recommending a switch.
+Keep restricted project names and aliases such as gym, X three and BTB out of voice and main learning. Use the appropriate project channel and typed requests. Separate project learning settings still apply.
 Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal has one repair per cycle shared between tests and review. A corrected commit gets fresh checks and can receive a second paid review.
 Proposed next steps need fresh planning. A saved plan waiting for idle time resumes automatically when eligible. Interrupted agent runs require review.
 In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. These are historical observations. Use the recorded suite and age when explaining them.

@@ -73,11 +73,19 @@ function fromTask(t) {
   return out;
 }
 
+// Project names and aliases can arrive as speech, command tokens or filenames.
+// Normalize for the exclusion check only. Never rewrite the owner's message.
+function restrictedProject(value) {
+  const text=String(value||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'');
+  return /bridges|bridgemetric|(?:^|[^a-z0-9])(?:btb|b[\s.-]+t[\s.-]+b|brilliance|gym|(?:x|ex)[\s_\u2010-\u2015-]*(?:3|three))(?:[^a-z0-9]|$)/i.test(text);
+}
 function mayLearn(row) {
   // Bridges and X3 never go into Jarvis's MAIN training space (owner rule for Bridges, Dec 4/7). Since Dec 8 they learn
   // in their own separate spaces instead (collectSegments below).
-  return row && row.training !== 'never' && row.training !== 'off' && row.training !== false && (!row.profile || row.profile==='owner') && !/^(?:bridges|x3)(?:-|$)/i.test(row.repo || '') &&
-    !/bridges|(?:^|[^a-z0-9])x3(?:[^a-z0-9]|$)|\[masked\]/i.test(mask([row.text,row.request,row.route?.project,row.route?.action].join(' ')));
+  if(!row || row.training==='never' || row.training==='off' || row.training===false ||
+     row.profile && row.profile!=='owner')return false;
+  const text=[row.repo,row.text,row.request,row.originalMessage,row.route?.project,row.route?.action].join(' ');
+  return !restrictedProject(text) && !/\[masked\]/i.test(mask(text));
 }
 function collect() {
   let state = {};
@@ -86,10 +94,28 @@ function collect() {
     if (!state?.tasks || typeof state.tasks !== 'object' || Array.isArray(state.tasks)) throw Error('Invalid task history');
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const old = new Map();
-  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { const e = JSON.parse(l); if (e.meta.kind !== 'route' && e.meta.kind !== 'spelling' && mayLearn(e.meta)) old.set(e.meta.key, e); } catch {} }
+  for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) {
+    try {
+      const e=JSON.parse(l);
+      if(['route','spelling'].includes(e.meta.kind) || !mayLearn(e.meta))continue;
+      if(e.meta.kind==='plan' && typeof e.messages?.[1]?.content==='string')
+        e.messages[1].content=withoutProjectHint(e.messages[1].content);
+      if(!restrictedProject(JSON.stringify(e)) && e.messages.every(m=>!restrictedProject(m.content)))old.set(e.meta.key,e);
+    } catch {}
+  }
   const fresh = [];
   for (const t of Object.values(state.tasks || {})) {
-    if (mayLearn(t)) fresh.push(...fromTask(t));
+    if (mayLearn(t)) {
+      for(const row of fromTask(t)){
+        // The standard routing hint enumerates every project, even on unrelated plans.
+        const user=row.kind==='plan'?withoutProjectHint(row.user):row.user;
+        if(restrictedProject(user) || restrictedProject(row.assistant) || restrictedProject(JSON.stringify(row.meta))){
+          old.delete(row.key);
+          continue;
+        }
+        fresh.push({...row,user});
+      }
+    }
     else for (const kind of ['look','do','plan']) old.delete(t.id+':'+kind);
   }
   // Rebuild route rows from current memory so edits and withdrawals take effect.
@@ -168,6 +194,10 @@ function collectSegments(state) {
   return out;
 }
 
+function withoutProjectHint(text){
+  return text.replace(/^If what the owner asks for clearly lives in a different project than this one \([^\n]*\), reply with only one line: "WRONG PROJECT: <name> - <why, in a few words>" and nothing else\.$/gm,'');
+}
+
 function summary(list) {
   if (!list) { list = []; for (const l of String(readOr(FILE, '')).split('\n').filter(Boolean)) { try { list.push(JSON.parse(l)); } catch {} } }
   const by = (f) => list.reduce((a, e) => { const k = f(e); a[k] = (a[k] || 0) + 1; return a; }, {});
@@ -176,4 +206,4 @@ function summary(list) {
     withDiff: list.filter(e => e.meta.hasDiff).length, file: FILE };
 }
 
-module.exports = { mayLearn, collect, summary, savePrompt, saveDiff, mask, DIR, configure, collectSegments, SEGMENT_DIR };
+module.exports = { mayLearn, restrictedProject, withoutProjectHint, collect, summary, savePrompt, saveDiff, mask, DIR, configure, collectSegments, SEGMENT_DIR };

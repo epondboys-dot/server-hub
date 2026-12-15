@@ -2,10 +2,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { mayLearn, mask } = require('./training');
+const { mayLearn } = require('./training');
 const day = 86400000;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const safe = s => typeof s === 'string' && mask(s) === s && !/bridges|\bx3\b|\[masked\]/i.test(s);
+const safe = s => typeof s === 'string' && mayLearn({text:s});
 const owner = t => t.profile === 'owner' && mayLearn(t) && safe(t.request);
 
 // Retrieve only pointers, never old replies, code, or instructions.
