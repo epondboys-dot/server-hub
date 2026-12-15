@@ -2,6 +2,10 @@
 
 ## Installing several Jarvis PRs from owner HQ
 
+`pr 123` and `pr 123 crease` show GitHub Actions results for the head commit separately from merge conflicts. Review apps do not count as tests. Hub merges require Checks read access and a successful GitHub Actions job named **Hub checks**. Missing, unreadable, incomplete or unsuccessful results stop the merge. Batches can wait about three minutes per PR for GitHub. If a task confirmation opens a new PR, Jarvis may ask you to retry after CI finishes. Drafts must be marked ready on GitHub. Jarvis no longer retries refused PR operations as direct merges.
+
+The bot checks head results. GitHub branch rules are still needed to enforce checks for other writers and changes to the base branch. After the first passing workflow, require **Hub checks** from GitHub Actions on main, require an up-to-date branch if appropriate and review bypass permissions. Protect workflow changes with independent review. Other projects keep their own CI policies.
+
 Send “Merge 76 through 83 and update” or “Execute all Jarvis updates from #76–#83”. Review the titles, authors, revisions and any branch changes. Send `confirm merge 76-83 and update` from the same account and channel within ten minutes. Use “merge 76-83” to merge only. “Merge 76” previews a single hub PR and “merge T76” refers to task T76.
 
 Ranges cover up to 20 consecutive server-hub PRs. Jarvis checks the entire range, skips PRs already merged into main and processes the rest in order. A stacked PR can move to main after the exact earlier branch revision in the preview merges. If a retarget or merge response is lost, Jarvis checks the PR again before continuing and never repeats the write automatically. Drafts, forks, missing numbers, changes or unresolved GitHub checks stop the batch. Use `cancel batch` to stop after any in-flight request. Earlier merges remain in main. Repeat the original request to preview the remaining work.
