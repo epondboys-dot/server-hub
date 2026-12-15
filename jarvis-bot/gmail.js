@@ -4,8 +4,29 @@ const crypto=require('node:crypto'),http=require('node:http');
 const {mask}=require('./training');
 const accounts={personal:'epondboys@gmail.com',bridges:'bridges.to.brilliance01@gmail.com'};
 const root=path.join(os.homedir(),'hub/secrets');
-function scopesFor(drive) {
-  return ['gmail.readonly','gmail.compose',...(drive?['drive.readonly']:[])].map(s=>'https://www.googleapis.com/auth/'+s);
+function scopesFor(drive,calendar=false) {
+  return ['gmail.readonly','gmail.compose',...(drive?['drive.readonly']:[]),...(calendar?['calendar.freebusy']:[])].map(s=>'https://www.googleapis.com/auth/'+s);
+}
+async function availability(access,request=json,now=Date.now()){
+  const end=now+24*3600000;
+  const result=await request('https://www.googleapis.com/calendar/v3/freeBusy',{
+    method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},
+    body:JSON.stringify({timeMin:new Date(now).toISOString(),timeMax:new Date(end).toISOString(),items:[{id:'primary'}]})});
+  const cal=result?.calendars?.primary;
+  if(!Array.isArray(cal?.busy)||cal.errors?.length||result.error)throw Error('Calendar unavailable');
+  const times=cal.busy.map(b=>{
+    const a=Date.parse(b.start),z=Date.parse(b.end);
+    if(!(a<z&&z>now&&a<end))throw Error('Invalid calendar interval');
+    return [Math.max(now,a),Math.min(end,z)];
+  }).sort(([a],[b])=>a-b);
+  const stamp=t=>'<t:'+Math.floor(t/1000)+':t>';
+  return 'Personal calendar · next 24 hours · '+(times.length?times.length+' busy blocks\n'+
+    times.slice(0,8).map(([a,z])=>stamp(a)+'–'+stamp(z)).join(', ')+(times.length>8?' (first eight)':''):'no busy blocks reported');
+}
+async function calendar(){
+  const access=await accessFor('personal');
+  await verified('personal',access);
+  return availability(access);
 }
 const base='https://gmail.googleapis.com/gmail/v1/users/me/';
 const summaries=new Map();
@@ -134,8 +155,9 @@ async function command(text,scope,cfg,{open=connect,write=compose,label=null}={}
   return account+' draft saved for review. <https://mail.google.com/mail/u/?authuser='+encodeURIComponent(accounts[account])+'#drafts?compose='+encodeURIComponent(result.message.id)+'>';
 }
 async function authorize(account,option) {
-  if (option && option!=='--drive') throw Error();
-  const scopes=scopesFor(option==='--drive');
+  const withCalendar=option==='--drive-calendar'&&account==='personal';
+  if (option && option!=='--drive'&&!withCalendar) throw Error();
+  const scopes=scopesFor(!!option,withCalendar);
   if (!Object.hasOwn(accounts,account)) throw Error();
   const client=read('gmail-desktop').installed;
   const verifier=crypto.randomBytes(48).toString('base64url'),state=crypto.randomUUID();
@@ -158,11 +180,12 @@ async function authorize(account,option) {
     await verified(account,auth.access_token);
     if (!auth.refresh_token || !scopes.every(s=>auth.scope?.split(' ').includes(s))) throw Error();
     if (option) await require('./google-drive').verifiedDrive(auth.access_token,accounts[account]);
+    if(withCalendar)await availability(auth.access_token);
     const dest=path.join(root,'gmail-'+account+'.json'),tmp=dest+'.'+crypto.randomUUID();
     fs.writeFileSync(tmp,JSON.stringify({refresh_token:auth.refresh_token}),{mode:0o600,flag:'wx'});
     fs.renameSync(tmp,dest);
-    console.log('Verified '+account+' Gmail'+(option?' and read-only Drive':'')+'.');
+    console.log('Verified '+account+' Gmail'+(option?' and read-only Drive':'')+(withCalendar?' and calendar availability':'')+'.');
   } finally {server.close();}
 }
 if (require.main===module) authorize(process.argv[2],process.argv[3]).catch(()=>{console.error('Gmail setup failed. Check account, consent and permissions.');process.exitCode=1;});
-module.exports={entities,command,verified,scopesFor,driveConnection,connect,clean,answerDocument:(cfg,data)=>compose(cfg,data,true)};
+module.exports={entities,command,verified,scopesFor,driveConnection,connect,clean,calendar,availability,answerDocument:(cfg,data)=>compose(cfg,data,true)};

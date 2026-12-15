@@ -56,6 +56,7 @@ async function report({cfg,jobs,tasks,lastHealth,version,recovery,now=Date.now()
   return ['Jarvis brain · '+(/^[a-f0-9]{7,64}$/.test(version)?version.slice(0,7):'unknown version')+' · uptime '+Math.floor(process.uptime()/60)+'m',
     ...readings,
     'Health polling · '+healthStatus(cfg,lastHealth,now),
+    'External monitoring · '+(require('./operations-watch').configured(cfg)<0?'invalid or duplicate IDs, disabled':require('./operations-watch').configured(cfg)+' configured, delivery unverified'),
     indexStatus(process.env.KB_DIR?path.join(process.env.KB_DIR,'kb.sqlite'):path.join(home,'hub','knowledge','kb.sqlite'),now),
     ...(recovery?['Startup index check · '+recovery]:[]),
     'Practice · '+(!practice?'off':'plans '+(since===null?'awaiting comparison':Number.isFinite(since)?'armed':'paused, invalid start record')+
