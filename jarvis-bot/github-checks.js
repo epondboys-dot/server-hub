@@ -22,7 +22,7 @@ async function inspect(request,slug,sha) {
     const ok=!counts.pending&&!counts.failed&&counts.passed>0&&
       (!hub||(required.length===1&&required[0].status==='completed'&&required[0].conclusion==='success'));
     const summary=Object.entries(counts).filter(([,n])=>n).map(([k,n])=>n+' '+k).join(', ');
-    return {ok,pending:counts.pending>0&&!counts.failed,label:'GitHub Actions · '+summary+(hub&&required.length!==1?' · missing or ambiguous Hub checks':'')};
+    return {ok,failed:counts.failed>0,pending:counts.pending>0&&!counts.failed,label:'GitHub Actions · '+summary+(hub&&required.length!==1?' · missing or ambiguous Hub checks':'')};
   }catch{return unknown;}
 }
 module.exports={inspect};

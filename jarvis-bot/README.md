@@ -1,5 +1,7 @@
 # Jarvis Discord bot
 
+Owner HQ supports “Check my projects” and “What is broken in Crease?”. The morning report includes the same read-only scan unless `PROJECT_SCAN=off`. It checks GitHub branch heads, recent open draft and dependency PRs, the installed Hub revision and outstanding owner task failures. It suggests a goal for preview without starting work. Bridges is excluded from this cross-project scan. Missing access is reported separately from failed checks. Revision equality alone cannot establish runtime health.
+
 ## Installing several Jarvis PRs from owner HQ
 
 `pr 123` and `pr 123 crease` show GitHub Actions results for the head commit separately from merge conflicts. Review apps do not count as tests. Hub merges require Checks read access and a successful GitHub Actions job named **Hub checks**. Missing, unreadable, incomplete or unsuccessful results stop the merge. Batches can wait about three minutes per PR for GitHub. If a task confirmation opens a new PR, Jarvis may ask you to retry after CI finishes. Drafts must be marked ready on GitHub. Jarvis no longer retries refused PR operations as direct merges.
