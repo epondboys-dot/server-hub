@@ -175,10 +175,14 @@ bot_last_exit() {
     $1=="last exit code" && c=="" {c=$2}
     $1=="last terminating signal" && s=="" {s=$2}
     END {o=""; if (c!="") o="exit code " c; if (s!="") o=o (o?", ":"") "signal " s; print o}')
-  said=$(tail -c +$(( ${3:-0} + 1 )) "$2" 2>/dev/null |
-    awk '/ Jarvis online as / {up=1; next} up && /Jarvis exiting: / {sub(/.*Jarvis exiting: /, ""); print; exit}' |
-    tr -cd 'A-Za-z0-9 ()._:-' | cut -c1-120)
+  said=$(bot_exit_said "$2" "$3")
   echo "Last bot exit: launchd reports ${how:-no exit}; the bot logged ${said:-no reason (a system kill such as low memory leaves none)}."
+}
+# The new bot's own "Jarvis exiting:" reason (bot log, log size before the install), or nothing.
+bot_exit_said() {
+  tail -c +$(( ${2:-0} + 1 )) "$1" 2>/dev/null |
+    awk '/ Jarvis online as / {up=1; next} up && /Jarvis exiting: / {sub(/.*Jarvis exiting: /, ""); print; exit}' |
+    tr -cd 'A-Za-z0-9 ()._:-' | cut -c1-120
 }
 
 # Sourcing exposes helpers for isolated shell regression tests.
@@ -288,6 +292,13 @@ update_hub() {
     local BOTLOG=$JH/Library/Logs/jarvis-bot.log LOGSIZE; LOGSIZE=$(wc -c < "$BOTLOG" 2>/dev/null | tr -d ' ') || LOGSIZE=0
     if HUB_UPDATER=1 HUB_VERSION="$NEW" bash "$ST/sh/jarvis-bot/install.sh"; then
       sleep 20; local p1; p1=$(bot_running); sleep 25; local p2; p2=$(bot_running)
+      # Dec 15 (owner): setup-brain.sh restarted the bot during this check and a good update was rolled back.
+      # A bot that was asked to stop (it logged SIGTERM) and is running again gets one more 45 s check; a crash still rolls back.
+      if [ -n "$p2" ] && [ "$p1" != "$p2" ] && [ "$(bot_exit_said "$BOTLOG" "$LOGSIZE")" = "received SIGTERM" ]; then
+        note "Something restarted the bot during the check (it logged received SIGTERM); checking the restarted bot."
+        sleep 45; local p3; p3=$(bot_running)
+        if [ -n "$p3" ] && [ "$p3" = "$p2" ]; then p1=$p2; fi
+      fi
       if [ -n "$p1" ] && [ "$p1" = "$p2" ]; then
         note "Jarvis updated ${OLD:0:7} -> ${NEW:0:7}:"; while read -r l; do note "  - $l"; done < <(g -C "$SRC" log --format='%s' "${OLD}..${NEW}" 2>/dev/null | head -8 | cut -c1-120)
         rm -f "$OUTD/bad-hub-version"
