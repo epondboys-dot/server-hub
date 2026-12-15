@@ -238,6 +238,8 @@ The daily model watch separates published library tags from proposed Ollama supp
 
 The router screen now covers 96 synthetic requests across eight projects. It checks both steps of ordered routes, keeps runtime failures separate and archives superseded suites. Automatic discovery skips cached or expired listings. Owner examples remain the evidence for promotion.
 
+Owner phrase memory accepts single reusable routes. Both turns must qualify before an inferred correction is saved. Explicit teaching takes precedence and stale actions return to classification.
+
 ## Project check evidence
 
 Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.
