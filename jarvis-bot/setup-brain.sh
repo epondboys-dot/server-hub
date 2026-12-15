@@ -38,3 +38,4 @@ sudo -H -u jarvis "$node" -e '
   fs.renameSync(tmp,file);' "$domain"
 launchctl kickstart -k system/com.pondboys.jarvis-bot
 echo 'After Jarvis returns, ask “Open my brain” in owner HQ.'
+echo 'Your Tailscale access policy must allow your devices to reach this Mac on tcp:8443 (see jarvis-ollama/tailscale-policy.hujson).'
