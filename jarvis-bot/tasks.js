@@ -1401,7 +1401,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.workflow = flow.propose(t);
       save();
       if (kind === 'look') return reply(`**${id}** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\nTell me what you'd like done next and I'll plan it.`);
-      return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\n${flow.preview(t.workflow)}\nSay ${ctx.ownerProfile ? `“go ahead with the ${NAME_OF[t.repo] || t.repo} plan”` : `“approve ${id}”`} or tell me what to change.`);
+      // Dec 15 (owner): older plans for the same project made "go ahead with the retro plan" ambiguous, so the
+      // suggestion Jarvis just gave was refused. Name the older ones and how to clear them.
+      const older = Object.values(state.tasks).filter(x => x.id !== id && x.channel === t.channel && x.repo === t.repo && !x.dismissed && !x.queued && x.status === 'planned').sort((a, b) => a.n - b.n).map(x => x.id);
+      const stale = older.length ? `\nOlder ${NAME_OF[t.repo] || t.repo} plans still waiting: ${older.join(', ')}. \`dismiss ${older.join(' ')}\` clears them (nothing is deleted).` : '';
+      return reply(`**${id} plan** (${proj.repo}, ${NAMES[agent]})\n${t.plan}\n\n${flow.preview(t.workflow)}\nSay ${ctx.ownerProfile ? `“go ahead with the ${NAME_OF[t.repo] || t.repo} plan”` : `“approve ${id}”`} or tell me what to change.${stale}`);
     } catch (e) {
       if (t.status === 'superseded') return; // stopped because the owner corrected the project
       if (t.cancelRequested || e.cancelled) { t.status = 'cancelled'; t.finished = new Date().toISOString(); save(); return reply(`**${t.id}** stopped. Nothing else was started.`); }
@@ -1851,6 +1855,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (!t) return reply('No such task. Send `tasks` to see them.');
     if (t.repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app). I only push its branches.');
     if (t.merged) return reply(`${t.id} is already merged.`);
+    if (t.status === 'planned') return reply(`${t.id} is still a plan; nothing has been built, so there's nothing to merge. \`approve ${t.id}\` builds it.`);
+    if (t.status === 'answered') return reply(`${t.id} was a question, so it changed nothing and there's nothing to merge.`);
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`;
     const head = async () => {
       const ref = await gh(cfg, 'GET', `${slug}/git/ref/heads/${branch}`);
@@ -1955,7 +1961,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const open = t => t.channel === (ctx.channel || 'dm') && !t.queued && !t.merged && !t.dismissed && !['working', 'planning'].includes(t.status);
     const ids = oldMode
       ? Object.values(state.tasks).filter(t => open(t) && Date.now() - lastTouched(t) > days * 864e5 && lastTouched(t) > 0).map(t => t.id)
-      : rest.map(x => String(x).toUpperCase().replace(/[,.]$/, '')).filter(x => /^T\d+$/.test(x));
+      : flow.mentionedIds(rest.join(' ')).filter(x => /^T\d+$/.test(x));
     if (!ids.length && oldMode) {
       const waiting = Object.values(state.tasks).filter(open).sort((a, b) => a.n - b.n);
       const age = t => Math.floor((Date.now() - lastTouched(t)) / 864e5);
@@ -2178,6 +2184,19 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (ctx.ownerProfile && namedApproval && Object.hasOwn(PROJECTS,namedApproval[1].toLowerCase())) {
     const repo=PROJECTS[namedApproval[1].toLowerCase()];
     const matching=plansWaiting().filter(t=>t.repo===repo && t.profile==='owner');
+    // Dec 15 (owner): Jarvis posted a Retro plan ending "say go ahead with the retro plan", then refused that exact
+    // phrase because seven older Retro plans were still waiting. The newest plan posted in this channel, for this
+    // project and under six hours old, is the one the suggestion meant; the older ones stay waiting and are named.
+    // Plans made close together stay ambiguous (owner, Nov 29): the older ones must predate it by 30 minutes or more.
+    const newest=latestTask(channel,['planned']);
+    const settled=newest && matching.length>1 && matching.slice(0,-1).every(t=>Date.parse(newest.created)-Date.parse(t.created)>=30*60000);
+    if (settled && newest.repo===repo && newest.profile==='owner' && matching.at(-1).id===newest.id && !newest.autopilot) {
+      state.focus[channel]=repo;
+      const older=matching.filter(t=>t.id!==newest.id).map(t=>t.id);
+      await reply(`Going with **${newest.id}**, the ${NAME_OF[repo]||repo} plan I just posted. Older ${NAME_OF[repo]||repo} plans still waiting: ${older.join(', ')}. \`dismiss ${older.join(' ')}\` clears them (nothing is deleted).`);
+      await handle('approve '+newest.id,author,cfg,reply,ctx);
+      return true;
+    }
     if (matching.length!==1 || !(Date.now()-Date.parse(matching[0].created)<6*3600*1000)) {
       await reply(matching.length ? 'Please confirm the task number for '+whichOf(matching)+'.' : 'There is no pending plan for that project.');
       return true;
@@ -2185,6 +2204,30 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     state.focus[channel]=repo;
     await handle('approve '+matching[0].id,author,cfg,reply,ctx);
     return true;
+  }
+  // Dec 15 (owner): "Confirm t68-t74 and t76" went to the router, which read "confirm" as merge and planned the rest
+  // as new Retro work. Approval words with task numbers are about those tasks: approve a single waiting plan, and for
+  // several list them instead of starting several paid builds of overlapping work.
+  const namedTasks = ctx.ownerProfile && /^(?:confirm|approve|go ahead with|go with|run|build|yes|ok)\b/i.test(t0) && !/\bmerge\b|\bpr\b/i.test(t0)
+    ? flow.mentionedIds(t0).map(id => state.tasks[id]).filter(x => x && x.channel === channel && x.profile === 'owner') : [];
+  if (namedTasks.length) {
+    const waiting = namedTasks.filter(x => x.status === 'planned' && !x.dismissed && !x.queued);
+    const notPlans = namedTasks.filter(x => !waiting.includes(x)).map(x => `${x.id} is ${x.dismissed ? 'dismissed' : x.merged ? 'merged' : x.status}`);
+    if (waiting.length === 1) {
+      if (notPlans.length) await reply(notPlans.join('; ') + '.');
+      await handle('approve ' + waiting[0].id, author, cfg, reply, ctx);
+      return true;
+    }
+    if (waiting.length > 1) {
+      const age = x => { const h = Math.floor((Date.now() - Date.parse(x.created)) / 3600000); return h < 1 ? 'under an hour' : h < 48 ? h + ' h' : Math.floor(h / 24) + ' d'; };
+      const newest = waiting.at(-1);
+      await reply([`Those are ${waiting.length} separate plans. Approving all of them would run ${waiting.length} builds one after another, each a paid agent run, and plans for the same project can overlap:`,
+        ...waiting.map(x => `- **${x.id}** (${NAME_OF[x.repo] || x.repo}, ${age(x)} old): ${short(x.request, 90)}`),
+        ...(notPlans.length ? [notPlans.join('; ') + '.'] : []),
+        `Say \`approve ${newest.id}\` for the newest, or approve others one at a time. \`dismiss ${waiting.filter(x => x !== newest).map(x => x.id).join(' ')}\` clears the rest (nothing is deleted).`].join('\n'));
+      return true;
+    }
+    if (namedTasks.length === flow.mentionedIds(t0).length) { await reply(notPlans.join('; ') + '. Nothing there is waiting for approval.'); return true; }
   }
   if (APPROVE_RE.test(t0) && plansWaiting().length > 1) {
     await reply(`Which one: ${whichOf(plansWaiting())}? Say \`approve T<n>\`.`);
