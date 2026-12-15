@@ -1,5 +1,7 @@
 # Jarvis Discord bot
 
+For a new owner HQ goal only, try “Start autopilot for X3 with draft PRs: improve scheduling reliability”. Review and confirm the preview. X3, Hub (public) and Retro support this single-project option. A clean, independently reviewed single commit on the current main base can be pushed to a new task branch with a draft PR. This needs GitHub Contents and Pull requests write access. Drafts can trigger hosted checks. The bot uses a generic title and body. The code itself goes to GitHub. File filters cannot guarantee the absence of sensitive data. Use only for work suitable for publication. Repairs with multiple commits, delayed review retries and ambiguous publication results need manual inspection. Renewals drop draft permission. Pausing cannot recall an already submitted write. Owners mark drafts ready and retain merge control.
+
 Owner HQ supports “Check my projects” and “What is broken in Crease?”. The morning report includes the same read-only scan unless `PROJECT_SCAN=off`. It checks GitHub branch heads, recent open draft and dependency PRs, the installed Hub revision and outstanding owner task failures. It suggests a goal for preview without starting work. Bridges is excluded from this cross-project scan. Missing access is reported separately from failed checks. Revision equality alone cannot establish runtime health.
 
 ## Installing several Jarvis PRs from owner HQ

@@ -177,6 +177,24 @@ function holdBackground() {
 const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
 function backgroundWork(cfg,channel,owners,notify) {
   return autopilot.tick({channel,owners,notify,idle:pilotIdle,
+    publish:(job,task,live)=>exclusive('draft '+task.id,async()=>{},async()=>{
+      const wt=path.join(WORK_DIR,task.id);
+      return require('./verified-draft').publish({job,task,save,owner:cfg.GITHUB_OWNER||'epondboys-dot',
+        allowed:()=>live()&&!queue.length&&!idleWaiters.length&&Date.now()>=backgroundHoldUntil,
+        git:args=>git(wt,args),request:(method,url,body)=>gh(cfg,method,url,body),
+        push:async(slug,branch,sha)=>{
+          const dest='https://github.com/'+slug+'.git';
+          const token=githubToken(cfg);
+          if(!token||!live()||git(wt,['ls-remote','--get-url',dest])!==dest)throw Error();
+          const env={...process.env,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_COUNT:'2',
+            GIT_CONFIG_KEY_0:'credential.helper',GIT_CONFIG_VALUE_0:'',
+            GIT_CONFIG_KEY_1:'http.https://github.com/.extraheader',
+            GIT_CONFIG_VALUE_1:'Authorization: Basic '+Buffer.from('x-access-token:'+token).toString('base64')};
+          execFileSync('git',['-C',wt,'push','--no-follow-tags','--recurse-submodules=no',
+            '--force-with-lease=refs/heads/'+branch+':',dest,sha+':refs/heads/'+branch],
+            {env,timeout:60000,stdio:'ignore'});
+        }});
+    }),
     agentsReady:only=>(only?[only]:['claude','codex']).some(agent=>restingUntil(agent)<=Date.now()),
     recheck:(t,allowed)=>exclusive('review '+t.id,async()=>{},async()=>{
       const wt=path.join(WORK_DIR,t.id);
@@ -1605,7 +1623,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         if(ctx.pilot && git(wt,['branch','--show-current'])!==branch) throw Error('Unexpected worktree branch.');
         if (!git(wt, ['status', '--porcelain'])) return;
         git(wt, ['add', '-A']);
-        git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m', `Jarvis ${t.id}: ${short(t.request, 60)}`]);
+        git(wt, ['-c', 'user.name=Jarvis', '-c', 'user.email=jarvis@localhost', 'commit', '-q', '-m',
+          ctx.pilot?.drafts?'Jarvis '+t.id+' reviewed change':`Jarvis ${t.id}: ${short(t.request, 60)}`]);
       }
       commitWork();
       function assertCheckedTree(head) {
