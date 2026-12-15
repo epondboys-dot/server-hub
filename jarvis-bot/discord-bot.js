@@ -236,6 +236,7 @@ const HELP = [
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
+  '- Owner HQ · “How are my agents improving?” compares verified results and shows which specialists are needed.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
@@ -446,6 +447,10 @@ client.on(Events.MessageCreate, async msg => {
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {
+    if(/^(?:agent outcomes|agent performance|how are (?:my |the )?agents (?:doing|improving)|which agents do you need)[?!.]*$/i.test(text)){
+      const s=require('./specialists');
+      return send(msg.channel,s.report(s.analyze(tasks.allTasks(),channelId)));
+    }
     const page=require('./pocket').dashboardRequest(text);
     if(/^(?:calendar|when am i busy|show my calendar)[?!.]*$/i.test(text.trim()))
       return withTyping(msg.channel,async()=>send(msg.channel,await require('./gmail').calendar().catch(()=>'Personal calendar unavailable. Check the Calendar API and personal availability consent.')));
