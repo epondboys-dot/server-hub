@@ -235,6 +235,7 @@ const HELP = [
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
+  '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
   '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
   '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',
@@ -460,6 +461,8 @@ client.on(Events.MessageCreate, async msg => {
       tasks.stopBakeoff();
       return send(msg.channel,'Stop requested for any active model comparison or practice run.');
     }
+    const scan=/^(?:check (?:all |my )?projects|what(?:'s| is) broken|project checks|find (?:a )?problems?)(?: (?:in|on|for) ([a-z0-9-]+))?[?!.]*$/i.exec(text.trim());
+    if(scan)return withTyping(msg.channel,async()=>send(msg.channel,await tasks.projectScan(cfg,channelId,installedVersion(),scan[1]?.toLowerCase())));
     const action=require('./hub-batch').parse(text);
     if(action) {
       if(action.single) return onText(msg,(action.confirm?'confirm ':'')+'merge pr '+action.first);
@@ -880,7 +883,7 @@ async function postX3(kind) {
 
 async function morning(day) {
   const {text,partial}=await require('./morning').compose(day,{
-    cfg,tasks,jobs,channelId,needsYou,statusText,
+    cfg,tasks,jobs,channelId,needsYou,statusText,version:installedVersion(),
     health:async()=>{lastHealth=await collectHealth();return lastHealth;}
   });
   const home=await homeChannel();

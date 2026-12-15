@@ -3,7 +3,7 @@ const path=require('node:path'),os=require('node:os');
 
 // Isolate independent sources. A failed section must not suppress the other
 // readings, leak an exception to chat or look like a successful full report.
-async function compose(day,{cfg,tasks,jobs,channelId,needsYou,statusText,health,
+async function compose(day,{cfg,tasks,jobs,channelId,needsYou,statusText,health,version,
   bakeoff=require('./model-bakeoff'),screen=require('./model-screen'),watch=require('./model-watch')}){
   const parts=['**Good morning. Daily briefing '+day+'**'];
   const unavailable=[];
@@ -18,6 +18,7 @@ async function compose(day,{cfg,tasks,jobs,channelId,needsYou,statusText,health,
   const reading=await attempt('fresh machine health',health);
   await attempt('GitHub merge reconciliation',()=>tasks.reconcileMerged(cfg,true,{reportGaps:true}));
   await include('daily tasks',()=>tasks.dailyDigest());
+  if(tasks.projectScan && cfg.PROJECT_SCAN!=='off')await include('project checks',()=>tasks.projectScan(cfg,channelId,version));
   await include('machine status',()=>statusText(reading));
   await include('schedule records',()=>{
     const issues=jobs.issues();
