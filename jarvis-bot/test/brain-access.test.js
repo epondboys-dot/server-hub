@@ -2,7 +2,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
 const brain=require('../brain-access');
 
-test('private brain requires the primary owner in HQ and a tailnet DNS name',async()=>{
+test('every configured owner account can open the brain; the view follows whoever opened it',async t=>{
+  let service;const viewers=[];
+  const domain='jarvis.example.ts.net';
+  const b=brain.create({owners:['bdev','h4mma'],channel:'hq',domain,port:0,
+    read:async viewer=>{viewers.push(viewer);return {projects:[]};},
+    start:async opts=>{service=await require('../local-console').start(opts);await opts.read();return service;}});
+  t.after(()=>service?.close());
+  assert.equal(await b.command('open my brain','stranger','hq'),null);
+  assert.equal(await b.command('open my brain','h4mma','elsewhere'),null);
+  assert.match(await b.command('Open my brain','h4mma','hq'),/Open the \[Jarvis brain\]/);
+  assert.deepEqual(viewers,['h4mma']);
+  assert.match(await b.command('pair brain 0123456789','bdev','hq'),/No matching request/);
+  assert.match(await b.command('close brain','bdev','hq'),/closed/);
+});
+
+test('private brain requires an owner in HQ and a tailnet DNS name',async()=>{
   const b=brain.create({owner:'me',channel:'hq',domain:'jarvis.example.ts.net/redirect'});
   assert.equal(await b.command('open my brain','other','hq'),null);
   assert.equal(await b.command('open my brain','me','elsewhere'),null);

@@ -426,7 +426,7 @@ The morning report can catch up for 15 minutes after its configured Eastern time
 
 **Review** in the private HQ dashboard gathers recorded decisions with check evidence and a task details shortcut. Promised checks without results are flagged across priorities, project reports, agent context, the morning digest and publishing previews. A missing result is different from a failed run. Verify it before publishing.
 
-The [private visual brain](../docs/JARVIS_MOBILE.md) shows project status and agent outcomes. After one-time Mac setup the first owner can ask “Open my brain” in HQ, then pair a phone or computer. “Close brain” ends all sessions. The standalone Mac console still works over loopback. Both refresh every 15 seconds and accept read-only status questions by text or reviewed local voice transcript. Authorize work in Discord.
+The [private visual brain](../docs/JARVIS_MOBILE.md) shows project status and agent outcomes. After one-time Mac setup any configured owner account can ask “Open my brain” in HQ, then pair a phone or computer. “Close brain” ends all sessions. The standalone Mac console still works over loopback. Both refresh every 15 seconds and accept read-only status questions by text or reviewed local voice transcript. Authorize work in Discord.
 
 Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
 
