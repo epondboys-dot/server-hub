@@ -390,8 +390,13 @@ async function gh(cfg, method, url, body) {
   return j;
 }
 function projectScan(cfg,channel,version,only) {
+  const token=githubToken(cfg);
   return require('./project-manager').scan({channel,version,only,owner:cfg.GITHUB_OWNER||'epondboys-dot',
-    tasks:Object.values(state.tasks),request:(method,url)=>gh(cfg,method,url)});
+    x3:()=>require('./x3-status').collect(),retroHost:cfg.RETRO_SITE_HOST,
+    tasks:Object.values(state.tasks),request:async(method,url)=>{
+      if(!token)throw Error('GitHub unavailable');
+      return gh({JARVIS_PUSH_TOKEN:token},method,url);
+    }});
 }
 function prChecks(cfg,slug,sha) {
   return require('./github-checks').inspect((method,url)=>gh(cfg,method,url),slug,sha);

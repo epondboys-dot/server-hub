@@ -3,6 +3,24 @@ const {scan}=require('../project-manager');
 const test=require('node:test'),assert=require('node:assert/strict');
 const sha='b'.repeat(40);
 const args={owner:'org',channel:'hq',version:sha,tasks:[]};
+test('a passing draft on a failing branch is inspected before proposing duplicate work',async()=>{
+  const next='a'.repeat(40);
+  const result=await scan({...args,only:'crease',request:async(_,url)=>{
+    if(url.includes('pulls?'))return [{number:1,draft:true,base:{ref:'master'},head:{repo:{full_name:'org/the-crease'},sha:next}}];
+    if(url.includes('git/ref/'))return {object:{sha}};
+    const draft=url.includes(next);
+    return {total_count:1,check_runs:[{app:{slug:'github-actions'},head_sha:draft?next:sha,status:'completed',conclusion:draft?'success':'failure'}]};
+  }});
+  assert.match(result,/Review existing draft first · pr 1 crease/);
+  assert.doesNotMatch(result,/start autopilot/);
+});
+test('X3 runtime failures surface only counts and a synthetic-test proposal',async()=>{
+  const result=await scan({...args,only:'x3',request:async()=>{throw Error('secret');},
+    x3:()=>({installed:true,running:true,errors:[{text:'private'}]})});
+  assert.match(result,/1 recent errors/);
+  assert.match(result,/start autopilot for x3: .*synthetic/);
+  assert.doesNotMatch(result,/private|secret/);
+});
 test('morning scan uses branch heads, marks drafts and points to a real failing project without using private content',async()=>{
   const calls=[];
   const result=await scan({...args,request:async(method,path)=>{

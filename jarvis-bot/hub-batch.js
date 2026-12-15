@@ -140,7 +140,7 @@ function create({request,slug,now=Date.now,wait=ms=>new Promise(resolve=>setTime
             if(ci.ok) { ready=true; break; }
             if(!ci.pending || retry===36) { stage=ci.label; throw Error('CI'); }
           }
-          if(retry===36 || pr.mergeable_state==='unstable') break;
+          if(retry===36) break;
           await wait(5000);
           proceed();
           pr=await read(current);
