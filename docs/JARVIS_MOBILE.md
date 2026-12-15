@@ -17,6 +17,8 @@ This page refreshes saved HQ records every 15 seconds while visible. The time sh
 
 ## Using HQ from Discord
 
+Tap **Review** for the first outstanding decision per project, or up to four from a selected project. The private response reads current HQ records without interrupting a watch. Check the evidence and use the suggested details request in HQ for the full task. Review never starts, approves or publishes work. A missing planned check and a patch-only check do not establish that behavior was tested.
+
 Type “Show my X3 dashboard” or “Open dashboard for Retro” in HQ to start on one project. Tap **What changed?** for a separate private timeline without stopping a watch. The overview combines all HQ projects. Project views narrow the list to one. Each shows at most 12 dated milestones in the last seven days, newest first. These are timestamps from current plan records, so retries can replace earlier times and deleted or dismissed plans are absent. A recorded merge alone cannot confirm deployment.
 
 In the offline HTML copy you can filter each timeline by task number, project or event. **Read updates** speaks only visible events using a local English voice if available. The filter runs on the device. **Save copy** includes the timelines for every HQ project even when you start on one project. Keep the file private.

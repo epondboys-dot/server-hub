@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const {verified,reviewGap}=require('./repair-evidence');
+const {verified,reviewGap,missingChecks}=require('./repair-evidence');
 const {shortlist}=require('./next-step');
 const {labels}=require('./project-flow');
 const names={x3:'X3',hub:'Hub',retro:'Retro',trading:'Trading',bridges:'Bridges',
@@ -26,12 +26,15 @@ function taskRow(t,advice,now,waiting=false){
   const state=t.merged?'Merged':t.queued?'Queued':['working','building'].includes(t.status)?'Building':
     t.status==='planning'?'Planning':waiting?(t.status==='planned'?'Plan saved':'Review retry pending'):t.status==='planned'?'Plan ready':
     ['failed','interrupted'].includes(t.status)?'Stopped':t.empty?'No edits':
-    checks.some(c=>c.status!=='passed')?'Check issue':reviewGap(t)?'Review needed':
+    checks.some(c=>c.status!=='passed')?'Check issue':missingChecks(t).length?'Missing results':reviewGap(t)?'Review needed':
     t.pushed || t.status==='pushed'?'Pushed':verified(t)&&t.workflow.checks.some(k=>k!=='patch')?'Checks passed':'Verify behavior';
   const detail=checks.filter(c=>Object.hasOwn(labels,c.key)).map(c=>labels[c.key]+' '+
     (['passed','failed','running'].includes(c.status)?c.status:'unverified')+
     (Number.isSafeInteger(c.passed)&&c.passed>0?' ('+c.passed+' passed)':'')).slice(0,6);
-  if(t.reviewRequired || t.review)detail.push(reviewGap(t)?'Review outstanding':'Review clear');
+  const missing=missingChecks(t);
+  if(missing.length)detail.push('Missing results for '+missing.slice(0,6).map(k=>Object.hasOwn(labels,k)?labels[k]:'unknown check').join(', '));
+  if(t.reviewRequired || t.review || reviewGap(t))detail.push(reviewGap(t)?'Review outstanding':'Review clear');
+  if(t.workflow?.checks?.length && t.workflow.checks.every(k=>k==='patch'))detail.push('Patch only. Behavior unverified.');
   if(typeof t.checkedHead==='string' && /^[a-f0-9]{40}$/.test(t.checkedHead))detail.push('Checked '+t.checkedHead.slice(0,7));
   if(t.merged && t.checkedHead && t.checkedHead!==t.mergedHead)detail.push('Merged revision unverified');
   if(age>=0 && age<now)detail.push(age<3600000?'Updated within the hour':'Updated '+Math.floor(age/3600000)+'h ago');
@@ -76,6 +79,7 @@ function snapshot(tasks,channel,user,now=Date.now(),history=false){
     const visible=picks.slice(0,4);
     if(active.length && !visible.includes(active[0]))visible[3]=active[0];
     const items=visible.map(p=>taskRow(p.task,p.advice,now,p.priority===5));
+    const decisions=picks.filter(p=>p.priority<5).slice(0,4).map(p=>taskRow(p.task,p.advice,now));
     const merged=scoped.filter(t=>t.merged).sort((a,b)=>Date.parse(b.merged)-Date.parse(a.merged))[0];
     if(merged)items.push(taskRow(merged,'Last recorded merge. Deployment unverified.',now));
     const phase=goal?.phase || 'No personal goal';
@@ -110,13 +114,15 @@ function snapshot(tasks,channel,user,now=Date.now(),history=false){
         passed.filter(t=>t.merged).length+' verified and merged. Counts exclude patch-only checks.']);
     }
     return {key,name,priority:lead?.priority??(goalAdvice?3:active.length || phase==='Running'?5:6),
-      events:history?timeline(scoped,name,now):[],status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
+      decisions,events:history?timeline(scoped,name,now):[],status:lead?items[0][1]:phase,view:[phase,headline,brief,...items]};
   });
   const budget=used+'/'+limit+' paid autopilot attempts in 24h';
   const ranked=projects.slice().sort((a,b)=>a.priority-b.priority);
   const attention=ranked.filter(p=>p.priority<5);
   const pending=ranked.find(p=>p.priority===5);
   const summary={key:'all',name:'Overview',events:projects.flatMap(p=>p.events).sort((a,b)=>b[0]-a[0]).slice(0,12),
+    decisions:attention.map(p=>p.decisions.length?
+      [p.name+' · '+p.decisions[0][0],...p.decisions[0].slice(1)]:[p.name,p.status,p.view[2]]),
     view:['Owner HQ',attention.length?
     attention.length+' project'+(attention.length===1?'':'s')+' to review':pending?'Work in progress or queued':'No recent decisions',
     attention.length || pending?ranked[0].view[1]+'. '+ranked[0].view[2]:'No recent open plans need your review. Check individual goal states.',
@@ -143,7 +149,8 @@ function render(data,selected='all',until=0){
     ]},
     {type:1,components:[
       {type:2,style:2,label:until?'Stop watching':'Watch for 5 min',custom_id:prefix+(until?'stop:':'watch:')+page.key},
-      {type:2,style:2,label:'What changed?',custom_id:prefix+'history:'+page.key}
+      {type:2,style:2,label:'What changed?',custom_id:prefix+'history:'+page.key},
+      {type:2,style:2,label:'Review',custom_id:prefix+'review:'+page.key}
     ]}
   ]};
 }
@@ -250,17 +257,29 @@ function create(tasks,channel,owners,speak=require('./briefing-audio').synthesiz
       const [verb,key,...extra]=action.split(':');
       const select=action==='select' && i.isStringSelectMenu?.() && i.values?.length===1;
       const selected=select?i.values[0]:key;
-      if((!select && (!i.isButton?.() || !['save','refresh','audio','watch','stop','history'].includes(verb) || extra.length)) ||
+      if((!select && (!i.isButton?.() || !['save','refresh','audio','watch','stop','history','review'].includes(verb) || extra.length)) ||
         typeof selected!=='string' || (selected!=='all' && !Object.hasOwn(names,selected))){
         await deny('Open a new dashboard in HQ.');
         return true;
       }
-      if(!['audio','save','history'].includes(verb)){
+      if(!['audio','save','history','review'].includes(verb)){
         await changeView(i,selected,verb==='watch');
         return true;
       }
-      const data=snapshot(tasks,channel,i.user.id,Date.now(),verb!=='audio');
-      if(verb==='history'){
+      const data=snapshot(tasks,channel,i.user.id,Date.now(),verb==='save'||verb==='history');
+      if(verb==='review'){
+        const page=data.projects.find(p=>p.key===selected);
+        const fields=page.decisions.map(([name,state,why])=>{
+          const id=name.match(/\bT\d+$/)?.[0];
+          return {name:name+' · '+state,value:why.slice(0,580)+(id?'\nInspect in HQ with `details '+id+'`.':'')};
+        });
+        if(!fields.length && page.priority<5)fields.push({name:page.status,value:page.view[2]});
+        await i.reply({flags:64,allowedMentions:mentions,embeds:[{
+          title:page.name+' · Review',timestamp:new Date(data.now).toISOString(),color:0x53d8bd,
+          description:fields.length?(selected==='all'?'First decision per project. Select a project for more.':'Up to four recent decisions.'):'No recent decisions here.',
+          fields,footer:{text:'Read only · Saved checks cannot confirm the current branch or deployment'}
+        }]});
+      }else if(verb==='history'){
         const page=data.projects.find(p=>p.key===selected);
         const lines=page.events.map(([time,name,id,label])=>
           '<t:'+Math.floor(time/1000)+':R> · **'+name+' '+id+'** · '+label);

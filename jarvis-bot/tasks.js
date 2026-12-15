@@ -815,7 +815,7 @@ function executionGuidance(t) {
 }
 
 function completionTitle(t) {
-  const state=t.checkResults.some(r=>r.status!=='passed') ? 'needs attention' : t.empty ? 'checks complete, no edits' : 'checks complete';
+  const state=evidence.missingChecks(t).length || t.checkResults.some(r=>r.status!=='passed') ? 'needs attention' : t.empty ? 'checks complete, no edits' : 'checks complete';
   return '**'+t.id+' '+(NAME_OF[t.repo] || t.repo)+' - '+state+'**';
 }
 
@@ -1430,7 +1430,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       } else lines.push('No copy is left on Jarvis.');
     }
     if (t.plan && !t.summary) lines.push(`${t.kind === 'look' ? 'Answer' : 'Plan'}: ${short(t.plan, 700)}`);
-    if (t.checkResults?.length) {
+    if (t.checkResults?.length || evidence.missingChecks(t).length) {
       lines.push(flow.report(t));
       const advice=require('./check-diagnostics').advice(t.checkResults);
       if(advice) lines.push(advice);
@@ -1657,7 +1657,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       t.status = 'done'; t.finished = new Date().toISOString(); save();
       // Bridges (owner, Nov 27): Jarvis pushes the finished work to ITS OWN branch on the nonprofit's repo for a founder
       // to review and merge. Only refs/heads/jarvis/T<n> is ever pushed, never main (main is the live app).
-      if (t.workflow && (!t.files.length || t.checkResults.some(r=>r.status!=='passed'))) {
+      if (t.workflow && (!t.files.length || evidence.missingChecks(t).length || t.checkResults.some(r=>r.status!=='passed'))) {
         t.empty=!t.files.length;
         save();
         return reply([completionTitle(t),flow.report(t),t.summary].join('\n'));
@@ -2430,7 +2430,9 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
   if (merged.length) lines.push(`- Merged: ${merged.map(name).join(', ')}`);
   const by = st => finished.filter(t => st.includes(t.status));
   const needsReview=t=>evidence.reviewGap(t);
-  const done=by(['done']).filter(t=>!needsReview(t) && !t.checkResults?.some(r=>r.status!=='passed'));
+  const done=by(['done']).filter(t=>!needsReview(t) && !evidence.missingChecks(t).length && !t.checkResults?.some(r=>r.status!=='passed'));
+  for(const t of by(['done']).filter(t=>evidence.missingChecks(t).length))
+    lines.push('- '+name(t)+' · missing check results · `details '+t.id+'`');
   for(const t of by(['done']).filter(needsReview)) lines.push('- '+name(t)+' · review '+needsReview(t)+' · `details '+t.id+'`');
   if (done.length) lines.push(`- Finished: ${done.map(t => `${name(t)}${t.empty ? ' (changed nothing)' : t.pushed ? ' (pushed)' : ''}`).join(', ')}`);
   for (const t of by(['done'])) if (t.checkResults?.length) lines.push('- '+t.id+' '+flow.report(t));
@@ -2440,7 +2442,7 @@ function dailyDigest(sinceMs = Date.now() - 864e5) {
     (t.status === 'planned' || (t.status === 'done' && !t.empty && !t.merged)));
   if (waiting.length) {
     const w = waiting.sort((a, b) => b.n - a.n), shown = w.slice(0, 6).map(t => {
-      if(needsReview(t) || t.checkResults?.some(r=>r.status!=='passed')) return t.id+' needs attention';
+      if(t.status==='done' && (needsReview(t) || evidence.missingChecks(t).length || t.checkResults?.some(r=>r.status!=='passed'))) return t.id+' needs attention';
       return `${t.id} ${t.status === 'planned' ? 'plan' : t.pushed ? 'to merge' : 'to review'}`;
     });
     lines.push(`- Waiting on you: ${waiting.length} (${shown.join(', ')}${w.length > 6 ? `, +${w.length - 6} more` : ''}). \`what needs me?\` lists them; \`dismiss T<n> …\` clears ones you've dealt with.`);
@@ -2484,6 +2486,7 @@ function attention(channel, page) {
     let action;
     if (t.status === 'planned') action = `plan ready · \`approve ${t.id}\``;
     else if (t.status === 'failed' || t.status === 'interrupted' || t.status === 'cancelled') action = `${t.status} · \`details ${t.id}\``;
+    else if (evidence.missingChecks(t).length) action='missing check results · `details '+t.id+'`';
     else if (t.status==='done' && t.checkResults?.some(r=>r.status!=='passed')) action='needs attention · '+flow.report(t);
     else if (t.status==='done' && evidence.reviewGap(t)) action='review '+evidence.reviewGap(t)+' · `details '+t.id+'`';
     else if (t.status === 'done' && !t.empty) {

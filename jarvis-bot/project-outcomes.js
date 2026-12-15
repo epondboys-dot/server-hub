@@ -138,10 +138,14 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
       .map(value=>Date.parse(value || '') || 0)))/DAY)}))
     .filter(t=>t.days>=3 && t.days<14).sort((a,b)=>b.days-a.days);
   if(stalled.length) issues.push(stalled.length+' waiting 3+ days, oldest '+stalled[0].id+' ('+stalled[0].days+'d)');
-  const latest=finished.filter(t=>t.checkResults?.length).at(-1);
+  const latest=finished.findLast(t=>t.checkResults?.length || evidence.missingChecks(t).length);
+  if(latest && evidence.missingChecks(latest).length){
+    const missing=evidence.missingChecks(latest).map(k=>Object.hasOwn(labels,k)?labels[k]:'unknown check');
+    issues.push(latest.id+' · missing results for '+missing.join(', '));
+  }
   if(latest?.checkedHead && latest.merged && latest.mergedHead!==latest.checkedHead)
     issues.push(latest.id+' · merged revision '+(latest.mergedHead?'differs from tested revision':'unconfirmed'));
-  if(latest)for(const r of latest.checkResults) {
+  if(latest)for(const r of latest.checkResults || []) {
     if(Object.hasOwn(labels,r.key) && r.status==='unverified' && r.reason==='test coverage changed')
       issues.push(labels[r.key]+' · '+latest.id+(r.baseline?' vs '+r.baseline:r.retry?' retry':' repair')+' needs review · compare test discovery, skips and expected failures');
     if(!Object.hasOwn(labels,r.key)||!Number.isSafeInteger(r.passed)||r.status!=='passed')continue;
@@ -160,7 +164,8 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
     const days=Math.floor((now-Date.parse(latest.finished))/DAY);
     let result='unverified';
     if(verified(latest)) result='passed';
-    else if(latest.checkResults.some(r=>r.status==='failed')) result='failed';
+    else if(latest.checkResults?.some(r=>r.status==='failed')) result='failed';
+    else if(evidence.missingChecks(latest).length)result='missing results';
     else if(evidence.reviewGap(latest)) result='review needed';
     const checks=latest.workflow?.checks?.filter(key=>Object.hasOwn(labels,key)).map(key=>labels[key]).join(', ');
     lines.push(['Last checks '+latest.id,result,checks,days?days+'d ago':'within 24h'].filter(Boolean).join(' · '));

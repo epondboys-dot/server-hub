@@ -1,6 +1,7 @@
 'use strict';
 const {mask} = require('./training');
 const diagnostics=require('./check-diagnostics');
+const evidence=require('./repair-evidence');
 
 // Check names are data in the approved plan. Only Jarvis maps them to executables.
 const labels = {
@@ -46,9 +47,10 @@ function preview(flow) {
 }
 
 function report(task) {
-  if (!task.checkResults?.length) return '';
-  return 'Jarvis checks: '+task.checkResults.map(r=>labels[r.key]+' '+r.status+
-    (r.reason?' ('+r.reason+')':'')+(r.detail?' · '+r.detail:'')+(r.retry?' · retried after '+r.retry:'')).join(' · ')+'.';
+  const results=(task.checkResults||[]).map(r=>labels[r.key]+' '+r.status+
+    (r.reason?' ('+r.reason+')':'')+(r.detail?' · '+r.detail:'')+(r.retry?' · retried after '+r.retry:''));
+  for(const k of evidence.missingChecks(task))results.push((Object.hasOwn(labels,k)?labels[k]:'unknown check')+' missing result');
+  return results.length?'Jarvis checks: '+results.join(' · ')+'.':'';
 }
 
 // Retain only numeric summaries, including when the runner exits nonzero.
@@ -182,13 +184,14 @@ function context(task,tasks) {
   if (!rows.length) return '';
   const facts=rows.map(t=>{
     const result=String(t.summary || t.error || '');
-    const blocked=t.empty || t.status!=='done' || t.checkResults?.some(r=>r.status==='failed');
+    const blocked=t.empty || t.status!=='done' || evidence.missingChecks(t).length || evidence.reviewGap(t) ||
+      t.checkResults?.some(r=>r.status!=='passed');
     const topics=blocked ? ['firefox','webkit','playwright','dependencies','permissions','timeout','build','tests']
       .filter(word=>result.toLowerCase().includes(word)) : [];
     const recovered=t.merged && require('./repair-evidence').recovered(t)
       ? t.repair.before.filter(r=>r.status==='failed').map(r=>labels[r.key]).join(', ') : '';
     return [t.id,t.empty?'no changes':t.status,t.request && 'asked: '+JSON.stringify(mask(String(t.request)).replace(/\s+/g,' ').trim().slice(0,120)),
-      topics.join(', '),report(t),
+      topics.join(', '),report(t),evidence.reviewGap(t) && 'Review outstanding',
       recovered && 'Merged after repair and retest of '+recovered,
       t.prepared?.filter(engine=>['webkit','firefox'].includes(engine)).map(engine=>'Provisioned '+engine).join(', ')
     ].filter(Boolean).join(' ');

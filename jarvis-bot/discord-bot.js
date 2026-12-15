@@ -231,7 +231,7 @@ async function send(target, text, files = [], controls = {}) {
 }
 
 const HELP = [
-  '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Open dashboard, then What changed? for recent milestones. Watch changes for five minutes, hear a briefing or save a copy.',
+  '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.',
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',

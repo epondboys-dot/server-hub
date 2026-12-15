@@ -83,6 +83,23 @@ test('the daily digest reports merged, finished, stopped and waiting work', () =
   assert.match(tasks.dailyDigest(), /No agent work/);
 });
 
+test('missing promised checks prevent a merge suggestion in the digest, priorities and attention',()=>{
+  const s=state(),now=new Date().toISOString();
+  const t={id:'T61',n:61,kind:'plan',repo:'retro-game-platform',channel:'hq',status:'done',
+    created:now,finished:now,pushed:now,workflow:{checks:['unit','browser']},checkResults:[{key:'unit',status:'passed'}]};
+  s.tasks={T61:t};
+  try{
+    assert.match(attention('hq',1),/missing check results/);
+    assert.match(tasks.dailyDigest(),/T61 needs attention/);
+    assert.doesNotMatch(tasks.dailyDigest(),/to merge|Finished: T61/);
+    assert.match(require('../repair-evidence').warning(t,'abc'),/no recorded result/);
+    assert.match(require('../project-flow').context({id:'T62',repo:t.repo,profile:'owner',channel:'hq'},[t]),/WebKit missing result/);
+    assert.equal(require('../next-step').shortlist([t])[0].priority,0);
+    t.checkResults.push({key:'browser',status:'passed'});
+    assert.match(tasks.dailyDigest(),/T61 to merge/);
+  }finally{s.tasks={};}
+});
+
 test('logs keep only recent days', () => {
   const f = path.join(home, 'log.jsonl');
   const old = new Date(Date.now() - 90 * 864e5).toISOString(), now = new Date().toISOString();

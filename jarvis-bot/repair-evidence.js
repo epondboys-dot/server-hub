@@ -2,6 +2,7 @@
 const revision=value=>typeof value==='string' && /^[a-f0-9]{40}$/.test(value);
 
 function reviewGap(t) {
+  if(t.goalReview && t.status==='done' && !t.empty && !t.reviewRequired)return 'goal evidence missing';
   if(!t.reviewRequired && !t.review)return '';
   if(t.review?.result!=='clear')return t.review?.result || 'missing';
   if(t.checkedHead && t.review.head!==t.checkedHead)return 'outdated';
@@ -9,6 +10,12 @@ function reviewGap(t) {
       !['claude','codex'].includes(t.doneBy) || t.review.agent!==(t.doneBy==='claude'?'codex':'claude')))
     return 'goal evidence missing';
   return '';
+}
+// Only a completed plan can be missing promised results. A plan awaiting
+// approval or a run still in progress has no obligation to report them yet.
+function missingChecks(t){
+  if(!['done','pushed'].includes(t.status) || t.empty || !Array.isArray(t.workflow?.checks))return [];
+  return t.workflow.checks.filter(k=>!t.checkResults?.some(r=>r.key===k));
 }
 function verified(t) {
   if(t.status!=='done' || t.empty || !t.workflow?.checks?.length || reviewGap(t) ||
@@ -49,10 +56,11 @@ function references(task,history) {
 }
 
 function warning(t,head) {
+  if(missingChecks(t).length)return 'Warning · a planned check has no recorded result. Verify before publishing.\n';
   if(!t.checkedHead)return '';
   if(t.checkedHead!==head)return 'Warning · this branch changed since testing. The recorded checks do not cover this revision.\n';
   if(!verified(t))return 'Warning · this revision lacks a complete passing check and review record.\n';
   return '';
 }
 
-module.exports={verified,changed,recovered,references,warning,reviewGap};
+module.exports={verified,changed,recovered,references,warning,reviewGap,missingChecks};
