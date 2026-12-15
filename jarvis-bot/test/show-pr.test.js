@@ -13,10 +13,11 @@ function github(t) {
   const response = (status, data) => ({ ok: status < 300, status, json: async () => data });
   t.mock.method(global, 'fetch', async (url, { method }) => {
     calls.push({ url, method: method || 'GET' });
+    if(url.includes('/check-runs?'))return response(200,{total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:'c'.repeat(40),status:'completed',conclusion:'success'}]});
     if (url.includes('/pulls?state=open')) return response(200, [{ number: 68, title: 'Show the first Sixes compiler errors', user: { login: 'epondboys-dot' } }, { number: 67, title: 'docs: model plan', user: { login: 'epondboys-dot' }, draft: true }]);
     if (url.endsWith('/pulls/68')) return response(200, { number: 68, state: 'open', merged: false, title: 'Show the first Sixes compiler errors and PA log path in Discord',
       user: { login: 'epondboys-dot' }, mergeable: true, additions: 27, deletions: 2, changed_files: 3, body: 'Preserve worker diagnostics across SSH and Discord truncation.\n\n🤖 Generated with [Claude Code](x)',
-      base: { ref: 'main' }, head: { ref: 'codex/sixes-build-errors', sha: 'c'.repeat(40) } });
+      mergeable_state:'clean',base: { ref: 'main' }, head: { repo:{full_name:'org/server-hub'},ref: 'codex/sixes-build-errors', sha: 'c'.repeat(40) } });
     if (url.includes('/pulls/68/files')) return response(200, [{ filename: 'jarvis-bot/build-failure.js', additions: 12, deletions: 0 }]);
     throw Error('Unexpected call: ' + url);
   });
@@ -31,6 +32,7 @@ test('pr / pull pr / show pr show a pull request read-only; prs lists open ones'
     const r = await send(c);
     assert.match(r, /\*\*PR #68\*\*: Show the first Sixes compiler errors/);
     assert.match(r, /Preserve worker diagnostics/);
+    assert.match(r,/GitHub Actions .*1 passed/);
     assert.doesNotMatch(r, /Generated with/);
     assert.match(r, /build-failure\.js \(\+12\/-0\)/);
     assert.match(r, /Merges cleanly\. To merge: `merge pr 68`/);

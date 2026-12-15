@@ -42,8 +42,9 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   let sha='a'.repeat(40);
   const api=t.mock.method(global,'fetch',async(url,{method})=>{
     requests.push(method+' '+url);
+    if(url.includes('/check-runs?'))return {ok:true,json:async()=>({total_count:1,check_runs:[{name:'Hub checks',app:{slug:'github-actions'},head_sha:sha,status:'completed',conclusion:'success'}]})};
     return {ok:true,json:async()=>url.includes('/files?')?[]:{
-      state:'open',base:{ref:'main'},title:'Dashboard',head:{repo:{full_name:'epondboys-dot/server-hub'},sha,ref:'demo'}
+      state:'open',mergeable:true,mergeable_state:'clean',base:{ref:'main'},title:'Dashboard',head:{repo:{full_name:'epondboys-dot/server-hub'},sha,ref:'demo'}
     }};
   });
   const merge=content=>message({guild:{},channelId:hq,author:{id:owner,username:'tester'},mentions:{has:()=>false},
@@ -58,8 +59,10 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   sha='b'.repeat(40);
   await merge('confirm merge116');
   assert.match(messages[1],/changed since your preview/);
-  assert.equal(requests.length,5);
-  assert.ok(requests.every(r=>r.startsWith('GET https://api.github.com/repos/epondboys-dot/server-hub/pulls/116')));
+  const prefix='GET https://api.github.com/repos/epondboys-dot/server-hub/';
+  assert.equal(requests.length,7);
+  assert.equal(requests.filter(r=>r.startsWith(prefix+'pulls/116')).length,5);
+  assert.equal(requests.filter(r=>r.startsWith(prefix+'commits/'+'a'.repeat(40)+'/check-runs?')).length,2);
   api.mock.restore();
   messages.length=0;
   await ask(owner,hq);
