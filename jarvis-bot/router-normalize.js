@@ -17,6 +17,24 @@ function similar(a,b){
   for(const w of A)if(B.has(w))both++;
   return both/(A.size+B.size-both)>=0.6;
 }
+// Dec 15 (second screen run): the router also invents unrelated next steps ("add a regression test to x3" came back
+// with the X3 status, the X3 schedule and the desk report) and tags task questions with a project. A next step must
+// be grounded in the owner's words: its request, its action name or its task ID.
+const STOP=new Set(('the a an and then to for of in on at is are was were be been what why how this that with from into about '+
+  'please can could would you me my our it its do does did there here some any all just also as by or but if so up out').split(' '));
+const content=s=>words(s).split(' ').filter(w=>w.length>=3&&!STOP.has(w));
+const near=(a,b)=>a===b||(a.length>=4&&b.length>=4&&a.slice(0,4)===b.slice(0,4));
+function grounded(step,text){
+  const said=content(text),has=w=>said.some(x=>near(x,w));
+  const req=content(step.request);
+  if(req.length&&req.filter(has).length/req.length>=0.5)return true;
+  if(step.task&&new RegExp('\\b'+step.task+'\\b','i').test(text))return true;
+  if(step.action&&String(step.action).split('_').some(p=>p.length>=3&&has(p)))return true;
+  return !req.length&&!step.task&&!step.action;
+}
+// Questions about a task, undo and merge use the task ID; a project on them changes nothing.
+const TASKLIKE=new Set(['task','undo','merge']);
+const plain=s=>TASKLIKE.has(s.intent)&&s.project?{...s,project:null}:s;
 const key=s=>[s.intent,s.action||null,s.project||null,s.task||null];
 const same=(a,b)=>key(a).every((v,i)=>v===key(b)[i]);
 const repeat=(a,b)=>same(a,b)&&similar(a.request,b.request);
@@ -24,7 +42,8 @@ const repeat=(a,b)=>same(a,b)&&similar(a.request,b.request);
 // main and then hold {intent, action, project, task, request}, with "none" already turned into null.
 function shape(main,then,text,flag=false){
   const said=String(text||'').trim();
-  const steps=(then||[]).filter(s=>s&&s.intent&&s.intent!=='chat');
+  main=plain(main);
+  const steps=(then||[]).filter(s=>s&&s.intent&&s.intent!=='chat').map(plain).filter(s=>grounded(s,said));
   const orderMatters=flag===true||ORDER.test(said);
   // "No thanks", "Please do not merge anything": nothing to run.
   if(main.intent==='chat'&&REFUSAL.test(said))return {main,then:[],orderMatters:false};
@@ -40,4 +59,4 @@ function shape(main,then,text,flag=false){
   if(rest.length&&!MULTI.test(said)&&rest.every(s=>s.intent===main.intent&&(s.project||null)===(main.project||null)))rest=[];
   return {main,then:rest,orderMatters};
 }
-module.exports={shape,similar,ORDER,MULTI,REFUSAL};
+module.exports={shape,similar,grounded,ORDER,MULTI,REFUSAL};
