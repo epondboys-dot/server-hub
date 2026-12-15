@@ -287,7 +287,8 @@ async function health(cfg) {
 
 async function screen(cfg,explicit=[],manual=false,dir=hub()){
   const signal=cfg.benchmarkSignal;
-  return routerScreen.screen(cfg,{dir,manual,explicit,signal,
+  const mode=explicit[0]==='misses'?'misses':'screen';
+  return routerScreen[mode](cfg,{dir,manual,explicit,tag:explicit[1],signal,
     inventory:async()=>(await (await request(cfg,'tags')).json()).models,
     infer:async(name,c)=>{
       const context={...cfg,syntheticFocus:c.focus,benchmarkThinking:false,
