@@ -80,6 +80,8 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000}={}
       const signal=AbortSignal.any([abort.signal,lifetime.signal]);
       const text=safeTranscript(await transcribe(Buffer.concat(chunks),{short:true,signal}));
       if(text.length>240)return send(422);
+      await read(); // A setting can change while Whisper is running.
+      if(signal.aborted || closed || Date.now()>=expires)return send(401);
       return send(200,JSON.stringify({text}),'application/json');
     }catch{return send(422);}
     finally{busy=false;}

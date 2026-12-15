@@ -3,6 +3,64 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {reader,start}=require('../local-console');
 
+function views(){
+  const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
+  const code=html.slice(html.indexOf('function questionView('),html.indexOf('function paint('));
+  return new Function(code+';return {questionView,answerView}')();
+}
+
+test('dashboard questions keep follow-ups scoped and distinguish the Bridges test copy',async t=>{
+  const {read}=fixture(t),data=await read();
+  const {questionView}=views();
+  for(const p of data.projects.slice(1)){
+    assert.deepEqual(questionView('How is '+p.name+' doing?',data.projects,'all'),[p.key,'status']);
+    assert.deepEqual(questionView('What changed for '+p.name+'?',data.projects,'hub'),[p.key,'changes']);
+    assert.deepEqual(questionView(p.name+' checks',data.projects,'all'),[p.key,'checks']);
+    assert.deepEqual(questionView('What failed?',data.projects,p.key),[p.key,'failed']);
+  }
+  for(const [q,key,mode] of [['checks for bridges test copy','bridges-test','checks'],
+    ['What happened to T42?','retro','T42'],['How’s the trading desk doing?','trading','status'],
+    ['Please show me T 1 for Hub','hub','T1'],['What passed?','retro','passed'],
+    ['what needs my attention','retro','review'],['overview','all','status']])
+    assert.deepEqual(questionView(q,data.projects,'retro'),[key,mode],q);
+  for(const q of ['approve T1','merge T1','checks for X3 and Hub','run checks','restart','T1 then T2'])
+    assert.equal(questionView(q,data.projects,'retro'),undefined);
+});
+
+test('overview answers use scoped check evidence and task IDs even after a merge',async t=>{
+  const {read,state,file}=fixture(t);
+  const {answerView}=views();
+  const base={...state.tasks.T1,status:'done',finished:new Date().toISOString(),workflow:{checks:['hub']},
+    checkResults:[{key:'hub',status:'passed',passed:5}],checkedHead:'a'.repeat(40)};
+  state.tasks.T1=base;
+  state.tasks.T4={...base,id:'T4',merged:base.finished,mergedHead:'b'.repeat(40)};
+  state.tasks.T5={...base,id:'T5',repo:'retro-game-platform',checkResults:[]};
+  fs.writeFileSync(file,JSON.stringify(state));
+  const data=await read();
+  const ask=(key,q)=>answerView(data,key,q)[1];
+  assert.match(ask('all','passed'),/Hub · T1/);
+  assert.doesNotMatch(ask('all','passed'),/T4|T5/);
+  assert.match(ask('all','failed'),/T4/);
+  assert.match(ask('all','failed'),/T5/);
+  assert.match(ask('hub','T4'),/Merged revision unverified/);
+  assert.match(ask('retro','T4'),/No visible/);
+  assert.match(ask('all','T2'),/No visible/);
+  assert.doesNotMatch(ask('all','checks'),/PRIVATE|T2|T3/);
+});
+
+test('voice drops a completed transcript after owner configuration changes',async t=>{
+  const {read,config}=fixture(t);
+  const {origin,key,close}=await start({read,transcribe:async()=>{
+    fs.writeFileSync(config,'OWNER_DISCORD_ID='+'3'.repeat(18)+'\nJARVIS_CHANNEL_ID='+'1'.repeat(18));
+    return 'What happened for Hub?';
+  }});
+  t.after(close);
+  const response=await fetch(origin+'/voice',{method:'POST',body:'clip',headers:{
+    Authorization:'Bearer '+key,Origin:origin,'Content-Type':'audio/webm'}});
+  assert.equal(response.status,422);
+  assert.equal(await response.text(),'');
+});
+
 function fixture(t){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-console-'));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
