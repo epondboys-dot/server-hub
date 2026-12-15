@@ -14,23 +14,24 @@ function reader(home=os.homedir()){
     const cfg=loadEnv(settings,{required:true});
     const user=cfg.OWNER_DISCORD_ID?.split(',')[0].trim(),channel=cfg.JARVIS_CHANNEL_ID;
     if(![user,channel].every(id=>/^\d{17,20}$/.test(id)))throw Error('Configure an owner and HQ channel first');
-    return {user,channel,budget:cfg.AUTOPILOT_DAILY_CALLS};
+    return {user,channel,budget:cfg.AUTOPILOT_DAILY_CALLS,appId:cfg.BRIDGES_TEST_APP_ID};
   }
   const initial=scope();
   return async()=>{
-    const {user,channel,budget}=scope();
+    const {user,channel,budget,appId}=scope();
     if(channel!==initial.channel || user!==initial.user)throw Error('Scope changed');
     const state=JSON.parse(await fs.readFile(path.join(home,'hub/tasks/tasks.json'),'utf8'));
     if(!state?.tasks || typeof state.tasks!=='object' || Array.isArray(state.tasks))throw Error('No records');
     const pilot=require('./autopilot').create({state,projects:PROJECTS,isStale,savedOnly:true,save:()=>{throw Error('Read only');}});
     pilot.configureBudget(budget);
     const data=snapshot({projectAliases:NAME_OF,allTasks:()=>Object.values(state.tasks),autopilot:pilot},channel,user,Date.now(),true);
+    require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,null,appId,home);
     return {...data,agents:require('./specialists').analyze(Object.values(state.tasks),channel)};
   };
 }
 
 const maxAudio=2*1024*1024;
-async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000,remote}={}){
+async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote}={}){
   const page=await fs.readFile(path.join(__dirname,'local-console.html'));
   const key=randomBytes(18).toString('base64url');
   const expires=Date.now()+ttl;
@@ -42,7 +43,7 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000,rem
       if(res.destroyed || res.writableEnded)return;
       res.writeHead(status,{
         'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store',
-        'Content-Security-Policy':"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src blob:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
         'Permissions-Policy':'microphone=(self), camera=(), geolocation=()',
         'Cross-Origin-Resource-Policy':'same-origin'
@@ -71,6 +72,22 @@ async function start({read=reader(),transcribe=transcribeBuffer,ttl=30*60000,rem
       }
       if(!current().active)return send(403);
     }else if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
+    const file=/^\/library\/([a-z0-9-]+)\/([a-f0-9]{64})$/.exec(req.url);
+    if(req.method==='GET'&&file){
+      const data=await read();
+      if(closed||Date.now()>=expires||remote&&!current()?.active)return send(401);
+      if(!data.projects.find(p=>p.key===file[1])?.library?.some(item=>item.id===file[2]))return send(404);
+      const asset=require('./brain-library').library(file[1],home,file[2]);
+      if(asset.fd===undefined)return send(404);
+      const stream=require('node:fs').createReadStream(null,{fd:asset.fd,end:asset.size-1});
+      res.writeHead(200,{'Content-Type':asset.type,'Content-Length':asset.size,'Cache-Control':'no-store',
+        'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
+      res.once('close',()=>stream.destroy());
+      stream.on('error',()=>res.destroy()).on('data',()=>{
+        if(closed||Date.now()>=expires||remote&&!current()?.active)res.destroy();
+      }).pipe(res);
+      return;
+    }
     if(req.method==='GET' && req.url==='/snapshot'){
       const data=await read();
       if(Date.now()>=expires||closed||remote&&!current()?.active)return send(401);

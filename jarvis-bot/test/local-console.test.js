@@ -5,7 +5,7 @@ const {reader,start}=require('../local-console');
 
 function views(){
   const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
-  const code=html.slice(html.indexOf('function questionView('),html.indexOf('function paint('));
+  const code=html.slice(html.indexOf('function questionView('),html.indexOf('const regions='));
   return new Function(code+';return {questionView,answerView}')();
 }
 

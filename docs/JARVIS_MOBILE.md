@@ -1,5 +1,20 @@
 # Jarvis on a phone
 
+## Neural map and project artifacts
+
+Select a region to zoom in, then tap its file or worker shortcut. Pinch or use + and −, drag to pan, and tap Overview to reset. The project tabs are keyboard accessible. The active region filters files, workers, unresolved checks, saved helpers, recommendations and history. Ask “X3 tutorials” or “Hub workers” in the question box. Bridges links to its separate TEST region and the configured Base44 editor preview when BRIDGES_TEST_APP_ID is valid. Opening Base44 requires your own login. The dashboard cannot edit or deploy it.
+
+Pulses represent tracked processes sampled every 15 seconds. Reduced motion disables them. Brief work can fall between samples. The standalone reader has no live worker feed. Failed and unverified refer to visible unmerged task evidence. Neither monitors production uptime. Newly drafted local agents show as building during the HQ draft call. Automatic helpers are assembled synchronously and appear as built.
+
+To publish a file, put a reviewed, non-sensitive copy in `/Users/jarvis/hub/brain-library/<project>/` on the Mac, readable by jarvis. Use x3, hub, retro, trading, bridges, bridges-test, sixes or crease. For example, with a reviewed file in your Mac account, run
+
+```sh
+sudo install -d -o jarvis -g staff -m 700 /Users/jarvis/hub/brain-library /Users/jarvis/hub/brain-library/x3
+sudo install -o jarvis -g staff -m 600 "$HOME/Tutorial.mp4" /Users/jarvis/hub/brain-library/x3/Tutorial.mp4
+```
+
+Only publish files intended for all paired HQ tabs. No client, athlete, staff, credential or other sensitive material. Contents are not automatically redacted. Use simple names with letters, numbers, spaces, underscores or dashes. The first 100 directory entries are considered, excluding links and subdirectories. MP4 and WebM up to 128 MiB load in full before playback. PNG, JPG, WebP, TXT, Markdown and downloadable PDF files are limited to 8 MiB. Remove a file from this folder to unpublish it. Already loaded or downloaded copies can remain on devices. Lock clears the viewer. No automatic import from chats or project folders.
+
 ## Private brain on your devices
 
 After updating, connect your devices and the Mac mini to your private Tailscale network. Restrict access to TCP 8443 on Jarvis to your devices. Use signed-in user devices so [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can supply an identity. When the bot is idle run once on the Mac mini

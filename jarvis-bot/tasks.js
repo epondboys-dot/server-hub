@@ -220,7 +220,7 @@ async function prepareLocalPlan(t,cfg,dir,helper) {
   const controller=new AbortController();
   const child={exitCode:null,kill:()=>controller.abort()};
   const started=Date.now();
-  running={id:t.id,child};
+  running={id:t.id,child,label:'Local planner'};
   let result;
   try {
     const files=git(dir,['ls-tree','-r','--name-only',t.plannedOn]).split('\n');
@@ -563,7 +563,8 @@ function rateSpecialist(text) {
     `Recorded ${ratings[id].rating} for ${ratings[id].specialist} on ${ratings[id].repo}. Its next question can use your note. Run \`learn\` to refresh project knowledge.`;
 }
 
-async function localSpecialist(text, cfg, reply) {
+let buildingHelper;
+async function localSpecialist(text, cfg, reply, channel) {
   if (/^local agent (?:rate|unrate)\b/i.test(text.trim())) return reply(rateSpecialist(text.trim()));
   const match = /^local agent\s+(draft|list|show|ask|use|reset|results)\s+(\S+)(?:\s+([a-z][a-z0-9-]{0,31}))?(?:\s+([\s\S]+))?$/i.exec(text.trim());
   if (!match) return reply(SPECIALIST_HELP);
@@ -600,16 +601,18 @@ async function localSpecialist(text, cfg, reply) {
     if (!card) return reply(`Run \`learn\` to write a skill card for ${proj.repo}, then draft the agent again.`);
     await reply(`Drafting ${name} from the ${proj.repo} skill card with local Ollama.`);
     try {
+      buildingHelper={repo:proj.repo,channel};
       const checks = await localAgent.draftChecklist(localCfg, proj.repo, request, card);
       const entry = { repo: proj.repo, name, job: request, checks };
       (state.specialists ||= []).push(entry);
       try { save(); } catch (e) { state.specialists.pop(); throw e; }
       return reply(`${describe(entry)}\nTry it with \`local agent ask ${match[2]} ${name} <question>\`.`);
     } catch (e) { return reply(`Draft stopped: ${plainError(e, 'Ollama on Jarvis')}.`); }
+    finally{buildingHelper=null;}
   });
 }
 
-async function localQuestion(text, cfg, reply) {
+async function localQuestion(text, cfg, reply, channel) {
   if (/^local research\b/i.test(text.trim())) {
     if (/^local research results$/i.test(text.trim())) return reply(researchCheck.summary(state.researchCheck));
     if (!/^local research check$/i.test(text.trim())) return reply('Use `local research check` or `local research results`.');
@@ -625,7 +628,7 @@ async function localQuestion(text, cfg, reply) {
       return reply(researchCheck.summary(result));
     });
   }
-  if (/^local agent\b/i.test(text.trim())) return localSpecialist(text, cfg, reply);
+  if (/^local agent\b/i.test(text.trim())) return localSpecialist(text, cfg, reply, channel);
   if (/^local results$/i.test(text.trim())) {
     const runs = readUsage(Date.now() - 7 * 864e5).filter(r => r.localOnly);
     const count = outcome => runs.filter(r => r.outcome === outcome).length;
@@ -916,7 +919,7 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
         if (signal==='SIGTERM' && !force) force=setTimeout(()=>control.kill('SIGKILL'),5000);
       }
     } : child;
-    if (track) running = { id, child:control };
+    if (track) running = { id, child:control,label:check?'Project checks':bin==='/usr/bin/ssh'?'PA worker':label };
     let out = '', err = '';
     child.stdout.on('data', d => { out = check ? (out+d).slice(-3000) : out+d; });
     child.stderr.on('data', d => { err = check ? (err+d).slice(-3000) : err+d; });
@@ -1404,7 +1407,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         const started = Date.now();
         const controller=new AbortController();
         const child={exitCode:null,kill:()=>controller.abort()};
-        running={id,child};
+        running={id,child,label:'Local research'};
         let r;
         try {
           const researchCfg = localResearchConfig(cfg);
@@ -2782,5 +2785,6 @@ function allocateChannelId() {
   return id;
 }
 module.exports = { automaticHelpers:()=>require('./specialists').inventory(state.specialists||[]),
+  brainView:(data,channel,appId)=>require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper),
   projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
