@@ -95,3 +95,56 @@ test('archive earlier suites, count malformed replies as misses and discard chan
   await assert.rejects(run(61000),/revision changed/);
   assert.match(summary(data),/0\/1 passed/);
 });
+
+// Dec 15 (owner): explain why routes fail, keep raw answers out of the saved file.
+test('miss reasons mirror the score exactly',()=>{
+  const {explain}=require('../model-screen');
+  const variants=c=>{
+    const good=JSON.parse(answer(c));
+    return [answer(c),'nope','```json\n'+answer(c)+'\n```','null','[]',
+      JSON.stringify({...good,intent:good.intent==='work'?'look':'work'}),
+      JSON.stringify({...good,project:'none'}),JSON.stringify({...good,extra:1}),
+      JSON.stringify({...good,clarify:'Which project?'}),JSON.stringify({...good,clarify:''}),
+      JSON.stringify({...good,revise:true}),JSON.stringify({...good,corrects_previous:true}),
+      JSON.stringify({...good,same_as:'T5'}),JSON.stringify({...good,task:'T888'}),JSON.stringify({...good,then:'x'}),
+      JSON.stringify({...good,then:[{intent:'chat',action:null,project:null}]}),JSON.stringify({...good,order_matters:false}),
+      JSON.stringify({...good,urgent:'yes'}),JSON.stringify({intent:good.intent,project:good.project}),
+      ...(c.next?[JSON.stringify({...good,then:[{...good.then[0],intent:'chat'}]}),JSON.stringify({...good,then:[]})]:[])];
+  };
+  for(const c of cases)for(const raw of variants(c)){
+    const why=explain(c,raw);
+    assert.equal(why===null,score(c,raw),c.text+' · '+raw+' · '+why);
+  }
+  const change=cases.find(c=>c.group==='change');
+  assert.equal(explain(change,JSON.stringify({...change.expected,intent:'look'})),'intent look (want work)');
+  assert.equal(explain(change,'```json\n{}\n```'),'JSON inside a code fence');
+  assert.equal(explain(change,JSON.stringify({...change.expected,clarify:'Which?'})),'asked to clarify');
+  assert.equal(explain(change,JSON.stringify({...change.expected,confidence:0.9})),'extra field confidence');
+  const ordered=cases.find(c=>c.next);
+  const other=ordered.next.project==='hub'?'x3':'hub';
+  assert.equal(explain(ordered,JSON.stringify({...JSON.parse(answer(ordered)),then:[{...ordered.next,project:other}]})),
+    'second step: project '+other+' (want '+(ordered.next.project??'none')+')');
+});
+test('bakeoff screen misses re-asks failed cases once and reports reasons with fresh answers',async()=>{
+  const data=path.join(dir,'misses'),digest='d'.repeat(64);
+  const inventory=async()=>[{name:'test:2',digest}];
+  let calls=0;
+  const wrong=c=>c.group==='change'?JSON.stringify({...c.expected,intent:'look'}):c.group==='refusal'?JSON.stringify({...c.expected,clarify:'Sure?'}):answer(c);
+  const infer=async(name,c)=>{calls++;assert.equal(name,'test:2');return wrong(c);};
+  const signal=new AbortController().signal;
+  assert.match(await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:2'},{dir:data,inventory,infer,signal}),/Finish the screen first/);
+  await screen({OLLAMA_FAST_MODEL:'test:2'},{dir:data,manual:true,explicit:[],inventory,infer,signal});
+  const saved=fs.readFileSync(path.join(data,'screen.json'),'utf8');
+  assert.match(saved,/intent look \(want work\)/);
+  assert.doesNotMatch(saved,/New message|Add a regression test|Sure\?/,'reasons only, no prompts or raw answers');
+  calls=0;
+  const report=await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:2'},{dir:data,inventory,infer,signal});
+  const missed=cases.filter(c=>['change','refusal'].includes(c.group)).length;
+  assert.equal(calls,2,'reasons already recorded: one fresh example per reason only');
+  assert.match(report,new RegExp('test:2@dddddddd · '+missed+' of 96 missed'));
+  assert.match(report,/Reasons: intent look \(want work\) ×\d+ · asked to clarify ×4/);
+  assert.match(report,/By group: change \d+\/\d+ · refusal 4\/4/);
+  assert.match(report,/“No thanks” → asked to clarify\n  `\{.*"clarify":"Sure\?"/);
+  assert.doesNotMatch(fs.readFileSync(path.join(data,'screen.json'),'utf8'),/Sure\?/);
+  assert.match(await require('../model-screen').misses({},{dir:data,tag:'missing:9',inventory,infer,signal}),/not installed locally/);
+});

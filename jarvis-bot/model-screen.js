@@ -52,6 +52,95 @@ function score(c,raw) {
   return c.next?Boolean(x.order_matters===true && x.then?.length===1 &&
     match(x.then[0],c.next,c.nextTask,schema.properties.then.items.properties)):!x.then?.length;
 }
+// Dec 15 (owner): the screen said Qwen 4 missed 72 of 96 routes; say why. Mirrors score() step by step.
+const fmt=v=>v==null?'none':String(v);
+function explainStep(v,e,task,fields){
+  if(!v||typeof v!=='object'||Array.isArray(v))return 'not an object';
+  for(const key of Object.keys(v)){
+    if(!Object.hasOwn(fields,key))return 'extra field '+key;
+    const type=fields[key].type;
+    if(type&&type!=='array'&&typeof v[key]!==type)return key+' is '+(v[key]===null?'null':typeof v[key]);
+  }
+  for(const k of ['intent','project','action']){
+    if(!Object.hasOwn(v,k))return 'missing '+k;
+    const got=v[k]==='none'?null:v[k];
+    if(got!==e[k])return k+' '+fmt(got)+' (want '+fmt(e[k])+')';
+  }
+  if(v.same_as&&v.same_as!=='none')return 'same_as '+v.same_as;
+  const t=v.task&&v.task!=='none'?v.task:null;
+  if(t!==(task||null))return 'task '+fmt(t)+' (want '+fmt(task||null)+')';
+  return null;
+}
+function explain(c,raw){
+  let x;
+  try{x=JSON.parse(raw);}catch{return /```/.test(String(raw))?'JSON inside a code fence':'not JSON';}
+  const first=explainStep(x,c.expected,c.task,schema.properties);
+  if(first)return first;
+  if(x.clarify)return 'asked to clarify';
+  if(x.revise)return 'marked as a revision';
+  if(x.corrects_previous)return 'marked as a correction';
+  if(x.then!==undefined&&!Array.isArray(x.then))return 'then is not a list';
+  if(c.next){
+    if(x.order_matters!==true)return 'order not marked';
+    if(x.then?.length!==1)return (x.then?.length||0)+' next steps (want 1)';
+    const second=explainStep(x.then[0],c.next,c.nextTask,schema.properties.then.items.properties);
+    return second&&'second step: '+second;
+  }
+  return x.then?.length?'added '+x.then.length+' next step'+(x.then.length===1?'':'s'):null;
+}
+const clip=raw=>String(raw??'').replace(/[\x00-\x1f`]+/g,' ').replace(/\s+/g,' ').trim().slice(0,150);
+function missReport(row,rechecked,raws=new Map()){
+  const missed=row.samples.map((s,i)=>({...s,c:cases[i]})).filter(s=>!s.ok&&!s.error);
+  const tally=(list,key)=>{const m=new Map();for(const x of list)m.set(key(x),(m.get(key(x))||0)+1);return [...m].sort((a,b)=>b[1]-a[1]);};
+  const reasons=tally(missed,s=>s.why||'not recorded yet');
+  const total=new Map(tally(cases,c=>c.group));
+  const examples=reasons.slice(0,6).map(([why])=>missed.find(s=>(s.why||'not recorded yet')===why))
+    .map(s=>'- '+s.c.group+' · “'+s.c.text+'”'+(s.c.focus!=='none'?' (focus '+s.c.focus+')':'')+' → '+(s.why||'?')+
+      (raws.has(s.c)?'\n  `'+raws.get(s.c)+'`':''));
+  return ['Router misses · '+row.name+'@'+row.digest.slice(0,8)+' · '+missed.length+' of '+row.samples.length+' missed'+
+      (row.samples.some(s=>s.error)?' · '+row.samples.filter(s=>s.error).length+' runtime errors':'')+(rechecked?' · rechecked '+rechecked:''),
+    'Reasons: '+reasons.slice(0,8).map(([why,n])=>why+' ×'+n).join(' · '),
+    'By group: '+tally(missed,s=>s.group).map(([g,n])=>g+' '+n+'/'+total.get(g)).join(' · '),
+    'Examples:',...examples,
+    'Synthetic screen only. Nothing was changed.'].join('\n');
+}
+// Re-ask the failed cases of one installed model, record why each failed, and report.
+async function misses(cfg,{dir=watch.directory(),tag,inventory,infer,signal}){
+  const data=watch.read(dir,file);
+  const canonical=n=>n.includes(':')?n:n+':latest';
+  const name=canonical(tag||cfg.OLLAMA_FAST_MODEL||cfg.OLLAMA_MODEL||'qwen3:30b');
+  if(!watch.valid(name))return 'Use an installed model tag, for example bakeoff screen misses qwen4:35b-a3b.';
+  const model=(await inventory()).find(t=>t.name===name&&/^(sha256:)?[a-f0-9]{64}$/.test(t.digest)&&!t.remote_host&&!t.remote_model);
+  if(!model)return name+' is not installed locally.';
+  const digest=model.digest.replace(/^sha256:/,'');
+  const row=data.suite===suite&&data.runs?.find(r=>r.name===name&&r.digest===digest);
+  if(!row||row.samples.length<cases.length)return 'Finish the screen first: bakeoff screen'+(tag?' '+tag:'')+'.';
+  // Raw answers stay in memory for this report; the saved screen keeps only the reason.
+  const raws=new Map();
+  async function ask(i){
+    signal.throwIfAborted();
+    const c=cases[i],s=row.samples[i],start=performance.now();
+    let raw;
+    try{raw=await infer(model.name,c);}catch{signal.throwIfAborted();return false;}
+    const current=(await inventory()).find(m=>m.name===name);
+    if(current?.digest!==model.digest)throw Error('Model revision changed');
+    const ok=score(c,raw);
+    s.ok=ok;s.ms=Math.round(performance.now()-start);
+    if(ok)delete s.why;else{s.why=explain(c,raw)||'other';raws.set(c,clip(raw));}
+    watch.save(dir,file,data);
+    return true;
+  }
+  let rechecked=0;
+  for(const [i,s] of row.samples.entries())if(!s.ok&&!s.error&&!s.why&&await ask(i))rechecked++;
+  // One fresh answer per leading reason, so the report shows what the model actually said.
+  const counts=new Map();
+  for(const s of row.samples)if(!s.ok&&!s.error)counts.set(s.why,(counts.get(s.why)||0)+1);
+  for(const [why] of [...counts].sort((a,b)=>b[1]-a[1]).slice(0,6)){
+    const i=row.samples.findIndex(s=>!s.ok&&!s.error&&s.why===why);
+    if(i>=0&&!raws.has(cases[i]))await ask(i);
+  }
+  return missReport(row,rechecked,raws);
+}
 function summary(dir=watch.directory(),selected){
   const data=watch.read(dir,file);
   if(data.suite!==suite || !data.runs?.length)return 'Router screen · no results for current suite.';
@@ -102,12 +191,13 @@ async function screen(cfg,{dir=watch.directory(),now=Date.now(),explicit=[],manu
     do {
       signal.throwIfAborted();
       const c=cases[row.samples.length],start=performance.now();
-      let ok=false,error=false;
-      try {ok=score(c,await infer(model.name,c));} catch {signal.throwIfAborted();error=true;}
+      let ok=false,error=false,raw;
+      try {raw=await infer(model.name,c);ok=score(c,raw);} catch {signal.throwIfAborted();error=true;}
       signal.throwIfAborted();
       const current=(await inventory()).find(m=>m.name===model.name);
       if(current?.digest!==model.digest || current.remote_host || current.remote_model)throw Error('Model revision changed');
-      row.samples.push({group:c.group,ok,error,ms:Math.round(performance.now()-start)});
+      row.samples.push({group:c.group,ok,error,ms:Math.round(performance.now()-start),
+        ...(!ok&&!error&&{why:explain(c,raw)||'other'})});
       row.stopped=row.samples.length>=3 && row.samples.slice(-3).every(s=>s.error);
       data.last=now;
       watch.save(dir,file,data);
@@ -118,4 +208,4 @@ async function screen(cfg,{dir=watch.directory(),now=Date.now(),explicit=[],manu
   data.last=now;
   watch.save(dir,file,data);
 }
-module.exports={screen,summary,cases,score,suite};
+module.exports={screen,summary,misses,explain,cases,score,suite};
