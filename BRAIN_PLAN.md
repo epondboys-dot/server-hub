@@ -236,6 +236,8 @@ Idle router screening is separate from learning. Every tested installation diges
 
 The daily model watch separates published library tags from proposed Ollama support. Compare observed revisions locally before switching. A listing alone grants no permission to install weights.
 
+The router screen now covers 96 synthetic requests across eight projects. It checks both steps of ordered routes, keeps runtime failures separate and archives superseded suites. Automatic discovery skips cached or expired listings. Owner examples remain the evidence for promotion.
+
 ## Project check evidence
 
 Keep test counts alongside task outcomes. Flag changes from the latest verified merge for inspection. Scope historical task context to one project and channel.

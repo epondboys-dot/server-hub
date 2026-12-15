@@ -27,5 +27,10 @@ test('public source checks are bounded, cached and never turn proposals into dow
   const failed=await w.refresh(cfg,{dir,now:180000000,fetchText:async()=>{throw Error('hidden');}});
   assert.match(w.report(failed),/Incomplete scan/);
   assert.deepEqual(failed.catalog[0].hash,hash);
+  assert.equal(failed.catalog[0].observedAt,90000000);
+  assert.match(w.report(failed),/111111111111 · cached/);
+  const fresh=await w.refresh({...cfg,MODEL_WATCH_FAMILIES:'toy2,toy3'},{dir,now:180000001,fetchText});
+  assert.ok(calls.some(url=>url.endsWith('/toy3/tags')));
+  assert.equal(fresh.catalog[0].observedAt,fresh.checked);
   assert.equal(await w.refresh({MODEL_WATCH:'off'},{dir,fetchText}),null);
 });
