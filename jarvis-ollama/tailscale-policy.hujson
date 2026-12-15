@@ -9,6 +9,7 @@
 // - Bridges founders: add their Tailscale login emails to group:bridges. They can SSH to Jarvis only, where
 //   add-founder.sh gives each one a standard account that sees the Bridges code and nothing else.
 // - Jarvis can SSH into tradingserver (the Discord bot's desk commands and updates).
+// - Your own untagged devices can reach each other (autogroup:self); that never includes the tagged servers.
 // - tradingserver can reach nothing; nothing else is allowed.
 {
   "groups": {
@@ -31,7 +32,10 @@
     // Bridges founders -> Jarvis, SSH only (their own restricted Mac accounts). Added Nov 27, 2026.
     {"src": ["group:bridges"], "dst": ["tag:hub"], "ip": ["tcp:22"]},
     // Jarvis -> tradingserver, SSH only
-    {"src": ["tag:hub"], "dst": ["tag:trading"], "ip": ["tcp:22"]}
+    {"src": ["tag:hub"], "dst": ["tag:trading"], "ip": ["tcp:22"]},
+    // Each member's own untagged devices -> each other (e.g. fl-pc <-> iPhone). Tagged servers are not included.
+    // Already in the live policy; recorded here Dec 15, 2026 so a paste of this file keeps it.
+    {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]}
   ],
 
   "tests": [
