@@ -276,6 +276,8 @@ const HELP = [
   '- `think <anything>`: talk it through with the strongest Claude model (it can read all the projects, changes nothing). Plain "help me think about…" / "what should I focus on?" goes there too. Screenshots you attach are passed to the agents.',
   '- `dismiss T3 T8 …`: you\'ve dealt with these, so they leave `what needs me?` and the summary (nothing is deleted; `restore T3` undoes). `dismiss old` does every task untouched for 7+ days. Tasks merged on GitHub by hand are noticed automatically.',
   '- `summary` (or "what happened today?"): the last day\'s finished, merged and stopped tasks, what waits on you, agent runs. The 7:30 morning post now includes it plus fresh machine health.',
+  '- `x3 docs` (or `docs retro`, `x3 docs athlete`): the project\'s published files from the brain library, attached here, plus its Google Drive links.',
+  '- `heat`: Jarvis\'s heat level (checked every minute). Warm holds background work, hot also holds new Autopilot builds, an emergency stops local AI, voice and builds on the Mac until you send `heat resume` (Discord only).',
   '- `health` (or "how hot is everything?"): temperatures, disk space, drive health, memory, GPU, UPS and who is online for every machine. Jarvis checks every 10 minutes and posts only problems. `health help` for setup.',
   '- **Per project:** `use sixes codex model astra 6 medium effort` (or "for sixes use codex astra 6 on medium"); `use retro plans codex low effort` + `use retro builds claude high effort` to split; `use sixes default` clears. `models` shows all. Words in a request still win.',
   '- `merge T<n>` shows what a pushed task changes; `confirm merge T<n>` merges it into main (Bridges is always merged by a founder).',
@@ -304,12 +306,38 @@ async function homeChannel() {
   return u.createDM();
 }
 
+// Dec 16 (owner): heat safety (heat-guard.js). Checks every minute; warm holds background work, hot also holds new
+// Autopilot builds and tells HQ, emergency stops local AI, voice and builds on the Mac until the owner resumes.
+const heat=require('./heat-guard');
+async function heatChanged({from,to,level,hold,why,reading}){
+  const home=await homeChannel().catch(()=>null);
+  const post=text=>home?send(home,text).catch(()=>{}):null;
+  const temps=`CPU ${heat.degF(reading.cpu)}, GPU ${heat.degF(reading.gpu)}`;
+  if(to===3&&from<3){
+    const aborted=heat.abortLocal(),stopped=tasks.heatStop();
+    knowledge.stopReindex();
+    try{require('./voice-agent').shared().restart();}catch{}
+    const models=await heat.unloadModels(cfg.OLLAMA_URL||'http://127.0.0.1:11434');
+    const ping=`🔴 ${owners.map(id=>'<@'+id+'>').join(' ')} **Heat emergency on Jarvis** (${temps}; ${why}).`;
+    if(home)await home.send({content:ping.slice(0,1900),allowedMentions:{users:owners}}).catch(()=>{});
+    return post(`🔴 **Heat emergency on Jarvis** (${temps}; ${why}).
+`+
+      `Stopped: ${[stopped?'the running build '+stopped:null,aborted?aborted+' local AI request'+(aborted>1?'s':''):null,models.length?'unloaded '+models.join(', '):null,'voice'].filter(Boolean).join(', ')}. `+
+      `New work waits. Check that the Mac's vents are clear and the room isn't hot. When it has cooled, send \`heat resume\` here.`);
+  }
+  if(hold&&from===3&&level<3)return post(`🟠 Jarvis has cooled to **${heat.LEVELS[level]}** (${temps}). The emergency hold stays until you send \`heat resume\`.`);
+  if(to===2&&from<2)return post(`🟠 **Jarvis is running hot** (${temps}; ${why}). Background work and new Autopilot builds wait until it cools; your own requests still run. \`heat\` for details.`);
+  if(from>=2&&to<2)return post(`🟢 Jarvis has cooled (${temps}). Autopilot builds can start again.`);
+}
+const heatGuard=heat.setShared(heat.create({cfg,onChange:heatChanged}));
+if(cfg.HEAT_GUARD!=='off'){heat.guardFetch(heatGuard,cfg.OLLAMA_URL||'http://127.0.0.1:11434');heatGuard.start();}
+
 client.once(Events.ClientReady, async c => {
   brain.boot().catch(()=>{});
   // Load the voice models in the background so the first brain question or spoken reply is fast.
   setTimeout(()=>require('./voice-agent').shared().warm(),30000).unref?.();
   setTimeout(()=>{require('./brain-drive').shared().refresh(cfg,{force:true}).catch(()=>{});require('./supabase-status').shared().check(cfg).catch(()=>{});},20000).unref?.();
-  knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel()}).catch(error=>{
+  knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel() && !heat.blocks('background')}).catch(error=>{
     if(error.name!=='AbortError')console.error('Search index refresh stopped. Check learn status. Previous index retained.');
   });
   setTimeout(() => announceResult().catch(() => {}), 5000);
@@ -838,6 +866,40 @@ async function onText(msg, text) {
       await tasks.reconcileMerged(cfg).catch(() => 0);
       return send(msg.channel, [tasks.dailyDigest(), health.oneLine(lastHealth) || ''].filter(Boolean).join('\n'));
     }
+    // Dec 16 (owner): heat safety. `heat` shows the level; `heat resume` clears an emergency hold, from Discord only.
+    if (/^(?:heat|heat status|how hot is jarvis\??|jarvis heat)$/.test(cmd)) return send(msg.channel, heatGuard.text());
+    if (cmd === 'heat resume') {
+      if (msg.brain) return send(msg.channel, 'Resuming after a heat emergency needs Discord: send `heat resume` in HQ #general.');
+      const r = heatGuard.resume();
+      if (r.ok) tasks.heatRelease();
+      return send(msg.channel, r.text);
+    }
+    // Dec 16 (owner): pull up a project's published files (its brain library on the Mac) in Discord: "x3 docs",
+    // "docs x3", "x3 docs athlete" (only names containing "athlete"). Drive files are listed as links.
+    const docs=/^(?:(?:docs|artifacts)\s+(?:for\s+)?([a-z0-9-]+)|([a-z0-9-]+)\s+(?:docs|artifacts|files))(?:\s+(.{1,60}))?$/.exec(cmd);
+    const docsKey=docs&&Object.values(require('./project-catalog').NAME_OF).find(k=>k===(docs[1]||docs[2]));
+    if (docsKey) {
+      const lib=require('./brain-library'),want=(docs[3]||'').trim();
+      const items=lib.library(docsKey).filter(i=>!want||i.name.toLowerCase().includes(want));
+      const drive=require('./brain-drive').shared().files(docsKey).filter(i=>!want||i.name.toLowerCase().includes(want));
+      if(!items.length&&!drive.length)return send(msg.channel,`No published ${docsKey} files${want?` matching "${want}"`:''} yet. They live in the brain library on the Mac (~/hub/brain-library/${docsKey}) and the "Jarvis Brain" Drive folder.`);
+      const files=[];
+      for(const i of items){
+        const a=lib.library(docsKey,undefined,i.id);
+        if(a.fd===undefined)continue;
+        try{files.push({name:i.name,data:require('node:fs').readFileSync(a.fd),size:i.size});}finally{require('node:fs').closeSync(a.fd);}
+      }
+      const head=`📁 **${docsKey} files**${want?` matching "${want}"`:''}: ${items.length} on Jarvis${drive.length?`, ${drive.length} in Google Drive`:''}. Also in the brain → Artifacts.`+
+        (drive.length?'\n'+drive.map(d=>`- [${d.name}](${d.url})`).join('\n'):'');
+      await send(msg.channel,head);
+      // Discord takes about 10 MB a message: batch the files under 9 MB.
+      for(let batch=[],size=0,k=0;k<=files.length;k++){
+        const f=files[k];
+        if(batch.length&&(!f||size+f.size>9e6||batch.length===10)){await msg.channel.send({files:batch.map(b=>new AttachmentBuilder(b.data,{name:b.name})),allowedMentions:{parse:[]}}).catch(e=>send(msg.channel,'Could not attach: '+String(e.message).slice(0,120)));batch=[];size=0;}
+        if(f){batch.push(f);size+=f.size;}
+      }
+      return;
+    }
     if (cmd === 'health help') return send(msg.channel, health.HELP);
     if (cmd === 'recovery check') {
       lastHealth = await collectHealth();
@@ -998,7 +1060,7 @@ setInterval(async () => {
     if(changed.length)await send(await homeChannel(),require('./supabase-status').shared().text(changed));
   }).catch(e=>console.error('supabase status:',e.message));
   // The agent workplace, at most every 6 hours and only when Jarvis is idle: proposals and promotion news only.
-  if(!tasks.busyLabel()&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
+  if(!tasks.busyLabel()&&!heat.blocks('background')&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
     globalThis.__workplaceTick=Date.now();
     (async()=>{
       const w=workshop(),all=w.lessons(tasks.allTasks());
@@ -1014,7 +1076,7 @@ setInterval(async () => {
 
 // No agent calls until an owner has confirmed a standing goal in this home.
 setInterval(async()=>{
-  if (!channelId || !client.isReady() || busy || !tasks.autopilot.summary()) return;
+  if (!channelId || !client.isReady() || busy || !tasks.autopilot.summary() || heat.blocks('autopilot')) return;
   const hour=Number(clock(new Date()).hm.slice(0,2));
   if (hour<5) return; // leave the nightly backups and updater a clear window
   try {

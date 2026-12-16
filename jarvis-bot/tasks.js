@@ -144,15 +144,18 @@ function dropWaiting(index=0,count=queue.length){
   setImmediate(flushIdle);
   return removed.map(item=>item.label);
 }
+// Dec 16 (owner): after a heat emergency nothing new starts until the owner sends `heat resume` (heat-guard.js).
+const heatHeld = () => require('./heat-guard').blocks('builds');
 async function exclusive(label, reply, fn, onDrop) {
-  if (busy()) {
+  if (busy() || heatHeld()) {
     queue.push({ label, reply, fn, onDrop });
+    if (!busy()) return reply(`Holding ${label}: Jarvis is cooling down after a heat emergency. It starts by itself when you send \`heat resume\` in HQ (\`clear queue\` drops waiting jobs).`);
     return reply(`Queued (#${queue.length}) behind ${busy()}. I'll start it by myself when that finishes (\`clear queue\` drops waiting jobs).`);
   }
   active = label;
   try { return await fn(); } finally {
     active = null;
-    const next = queue.shift();
+    const next = heatHeld() ? null : queue.shift();
     if (!next) setImmediate(flushIdle);
     if (next) exclusive(next.label, next.reply, next.fn,next.onDrop).catch(e => next.reply(`Queued job failed: ${plainError(e)}`));
   }
@@ -176,7 +179,26 @@ function holdBackground() {
   const job=autopilot.active();
   if(job) { job.paused='interrupted for update'; stopCycle(job); save(); }
 }
-const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil;
+const pilotIdle=()=>!busy() && !queue.length && !idleWaiters.length && Date.now()>=backgroundHoldUntil && !require('./heat-guard').blocks('autopilot');
+// Heat emergency: stop Autopilot's cycle and the build running on this Mac (PA PC builds don't heat it and keep going).
+function heatStop() {
+  const job=autopilot.active();
+  if(job){job.paused='heat emergency';stopCycle(job);save();}
+  practiceGeneration++;
+  try{require('./model-bakeoff').stop();}catch{}
+  if(!running||running.label==='PA worker')return null;
+  const id=running.id;
+  if(state.tasks[id]){state.tasks[id].cancelRequested=new Date().toISOString();state.tasks[id].heatStopped=true;save();}
+  try{running.child.kill('SIGTERM');}catch{}
+  return id;
+}
+// `heat resume`: start the first held job.
+function heatRelease() {
+  if(busy()||heatHeld()||!queue.length)return null;
+  const next=queue.shift();
+  exclusive(next.label,next.reply,next.fn,next.onDrop).catch(e=>next.reply(`Queued job failed: ${plainError(e)}`));
+  return next.label;
+}
 function backgroundWork(cfg,channel,owners,notify) {
   return autopilot.tick({channel,owners,notify,idle:pilotIdle,
     publish:(job,task,live)=>exclusive('draft '+task.id,async()=>{},async()=>{
@@ -2801,7 +2823,7 @@ async function judgePlan(cfg, example, candidate) {
 let practiceGeneration=0;
 const retryPracticeAt=new Map();
 async function practiceWhenIdle(cfg) {
-  if (cfg.BAKEOFF_BACKGROUND==='off' || !pilotIdle()) return;
+  if (cfg.BAKEOFF_BACKGROUND==='off' || !pilotIdle() || require('./heat-guard').blocks('background')) return;
   const generation=practiceGeneration;
   return exclusive("local practice", async()=>{}, async () => {
     const bench = require('./model-bakeoff');
@@ -2843,5 +2865,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

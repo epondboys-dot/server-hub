@@ -19,10 +19,13 @@ function run(bin, args, timeoutMs = 20000) {
 const parseHealth = text => { const m = /@@health (\{.*\})/.exec(text || ''); try { return m ? JSON.parse(m[1]) : null; } catch { return null; } };
 const firstBin = list => list.find(p => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } });
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+const heatLimits = cfg => require('./heat-guard').limits(cfg);
 // Thresholds. Overridable in the settings file, e.g. HEALTH_GPU_WARN=80.
 const T = cfg => ({
-  gpuWarn: +cfg.HEALTH_GPU_WARN || 83, gpuBad: +cfg.HEALTH_GPU_BAD || 90,
-  cpuWarn: +cfg.HEALTH_CPU_WARN || 85, cpuBad: +cfg.HEALTH_CPU_BAD || 95,
+  // Dec 16: Jarvis's own CPU/GPU colours follow the heat guard's warm and hot limits (heat-guard.js), which also does
+  // the alerting for them; 83°C was a normal local-AI reading and alerted for nothing.
+  gpuWarn: +cfg.HEALTH_GPU_WARN || heatLimits(cfg).warmC, gpuBad: +cfg.HEALTH_GPU_BAD || heatLimits(cfg).hotC,
+  cpuWarn: +cfg.HEALTH_CPU_WARN || heatLimits(cfg).warmC, cpuBad: +cfg.HEALTH_CPU_BAD || heatLimits(cfg).hotC,
   diskTempWarn: +cfg.HEALTH_DISK_TEMP_WARN || 60,
   diskFreeWarnPct: +cfg.HEALTH_DISK_FREE_WARN_PCT || 10, diskFreeBadPct: +cfg.HEALTH_DISK_FREE_BAD_PCT || 5,
   memFreeWarnPct: +cfg.HEALTH_MEM_FREE_WARN_PCT || 8,
@@ -60,6 +63,8 @@ async function jarvisReadings(cfg, t) {
   const th = await run('/usr/bin/pmset', ['-g', 'therm']);
   const lvl = /thermal warning level\s*=\s*(\d+)/i.exec(th.out), perf = /performance warning level\s*=\s*(\d+)/i.exec(th.out);
   const hot = (lvl && +lvl[1] > 0) || (perf && +perf[1] > 0);
+  const guard = require('./heat-guard').shared();
+  if (guard) { const g = guard.status(); r.push({ key: 'jarvis.heat', label: 'Heat level', value: guard.line().replace(/^\S+ /, '') + (g.paused.length ? ` · paused: ${g.paused.join('; ')}` : '') + ' · checked every minute', level: g.effective === 'normal' ? OK : g.effective === 'warm' ? WARN : BAD }); }
   r.push({ key: 'jarvis.thermal', label: 'Heat throttling', value: hot ? `yes (macOS is slowing the chip: ${th.out.trim().split('\n').slice(-2).join('; ')})` : 'none', level: hot ? WARN : OK });
   // A UPS on USB shows up here once it's connected (owner's UPS is on the shopping list).
   // The UPS is listed by model name (e.g. "-CP1500PFCLCDa (id=…) 100%; AC attached"), not the word "UPS".
@@ -147,34 +152,51 @@ async function paPcReadings(cfg, t, workerOp) {
   const out = await workerOp('health', cfg, 60000);
   const j = parseHealth(out);
   if (!j) return { name: 'PA PC', online: false, readings: [], note: /skipped|refused|not set up|Not an allowed/i.test(out) ? (/Not an allowed/i.test(out) ? 'worker not updated yet (it updates itself after the next `update`)' : 'not reachable (asleep, off or offline?)') : 'no reading' };
+  return { name: 'PA PC', online: true, readings: pcReadings(j, t, 'pa') };
+}
+
+// The readings a Windows PC reports (PA PC worker `health`, FL PC push). PA-only fields simply aren't there for others.
+function pcReadings(j, t, P) {
   const r = [];
-  if (j.gpu) r.push({ key: 'pa.gpuTemp', label: `GPU temp (${j.gpu.name.replace(/^NVIDIA GeForce /, '')})`, value: `${degF(j.gpu.temp)}, ${j.gpu.util}% busy, ${Math.round(j.gpu.memUsed / 1024 * 10) / 10}/${Math.round(j.gpu.memTotal / 1024)} GB VRAM`, level: tempLevel(j.gpu.temp, t.gpuWarn, t.gpuBad), num: j.gpu.temp });
-  if (j.cpuLoad != null) r.push({ key: 'pa.load', label: 'CPU load', value: `${j.cpuLoad}%`, level: OK });
-  if (j.memFreeGB != null) { const fp = pct(j.memFreeGB, j.memTotalGB); r.push({ key: 'pa.mem', label: 'Memory free', value: `${j.memFreeGB} of ${j.memTotalGB} GB`, level: fp != null && fp < t.memFreeWarnPct ? WARN : OK }); }
-  for (const v of j.volumes || []) { const fp = pct(v.freeGB, v.sizeGB); r.push({ key: `pa.vol.${v.drive}`, label: `Drive ${v.drive.replace(/:$/, '')}`, value: `${v.freeGB} GB free of ${v.sizeGB} (${fp}%)`, level: diskLevel(fp, t) }); }
+  if (j.gpu) r.push({ key: P + '.gpuTemp', label: `GPU temp (${j.gpu.name.replace(/^NVIDIA GeForce /, '')})`, value: `${degF(j.gpu.temp)}, ${j.gpu.util}% busy, ${Math.round(j.gpu.memUsed / 1024 * 10) / 10}/${Math.round(j.gpu.memTotal / 1024)} GB VRAM`, level: tempLevel(j.gpu.temp, t.gpuWarn, t.gpuBad), num: j.gpu.temp });
+  if (j.cpuLoad != null) r.push({ key: P + '.load', label: 'CPU load', value: `${j.cpuLoad}%`, level: OK });
+  if (j.memFreeGB != null) { const fp = pct(j.memFreeGB, j.memTotalGB); r.push({ key: P + '.mem', label: 'Memory free', value: `${j.memFreeGB} of ${j.memTotalGB} GB`, level: fp != null && fp < t.memFreeWarnPct ? WARN : OK }); }
+  for (const v of j.volumes || []) { const fp = pct(v.freeGB, v.sizeGB); r.push({ key: `${P}.vol.${v.drive}`, label: `Drive ${v.drive.replace(/:$/, '')}`, value: `${v.freeGB} GB free of ${v.sizeGB} (${fp}%)`, level: diskLevel(fp, t) }); }
   for (const d of j.disks || []) {
     const bad = d.health && d.health !== 'Healthy';
     const hot = d.temp != null && d.temp >= t.diskTempWarn;
-    r.push({ key: `pa.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${degF(d.temp)}` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
+    r.push({ key: `${P}.disk.${d.name}`, label: `Drive health (${d.name})`, value: `${d.health || '?'}${d.temp != null ? `, ${degF(d.temp)}` : ''}${d.wear != null ? `, ${d.wear}% worn` : ''}`, level: bad ? BAD : hot || (d.wear != null && d.wear >= 80) ? WARN : OK });
   }
-  if (Array.isArray(j.board) && j.board.length) r.push({ key: 'pa.board', label: 'Board sensors', value: `${j.board.map(degF).join('/')} (motherboard, not the CPU)`, level: INFO });
+  if (Array.isArray(j.board) && j.board.length) r.push({ key: P + '.board', label: 'Board sensors', value: `${j.board.map(degF).join('/')} (motherboard, not the CPU)`, level: INFO });
   if ('desktopUser' in j) r.push(j.desktopUser
-    ? { key: 'pa.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
-    : { key: 'pa.desktop', label: 'Signed in', value: 'no desktop user reported; desktop-dependent Codex work is unavailable. Check automatic sign-in or verified remote desktop access.', level: WARN });
+    ? { key: P + '.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
+    : { key: P + '.desktop', label: 'Signed in', value: 'no desktop user reported; desktop-dependent Codex work is unavailable. Check automatic sign-in or verified remote desktop access.', level: WARN });
   if ('codexVersion' in j) {
     const v = String(j.codexVersion || ''), ver = (/(\d+\.\d+[\w.-]*)/.exec(v) || [])[1];
-    r.push(ver ? { key: 'pa.codex', label: 'Codex', value: `answering (${ver})`, level: OK }
-      : { key: 'pa.codex', label: 'Codex', value: `${v === 'missing' ? 'NOT FOUND' : v === 'HUNG' ? 'HUNG on startup' : `not starting (${v.slice(0, 80)})`}: Sixes and Crease plans will fail. Fix on the PA PC desktop: \`npm install -g @openai/codex\``, level: BAD });
+    r.push(ver ? { key: P + '.codex', label: 'Codex', value: `answering (${ver})`, level: OK }
+      : { key: P + '.codex', label: 'Codex', value: `${v === 'missing' ? 'NOT FOUND' : v === 'HUNG' ? 'HUNG on startup' : `not starting (${v.slice(0, 80)})`}: Sixes and Crease plans will fail. Fix on the PA PC desktop: \`npm install -g @openai/codex\``, level: BAD });
   }
   if ('codexRunner' in j) r.push(j.codexRunner
-    ? { key: 'pa.codexRunner', label: 'Codex runner', value: j.codexRunnerState === 'Disabled' ? 'DISABLED' : 'registered (file access not tested)', level: j.codexRunnerState === 'Disabled' ? BAD : INFO }
-    : { key: 'pa.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });
-  r.push({ key: 'pa.autologon', label: 'Automatic sign-in', value: j.autoLogonEnabled === true ? 'enabled (next boot not tested)' : j.autoLogonEnabled === false ? 'disabled' : 'not reported by this worker', level: j.autoLogonEnabled === false ? WARN : INFO });
-  r.push({ key: 'pa.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
-  if (j.rebootPending) r.push({ key: 'pa.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
-  if (j.uptimeHours != null) r.push({ key: 'pa.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
-  return { name: 'PA PC', online: true, readings: r };
+    ? { key: P + '.codexRunner', label: 'Codex runner', value: j.codexRunnerState === 'Disabled' ? 'DISABLED' : 'registered (file access not tested)', level: j.codexRunnerState === 'Disabled' ? BAD : INFO }
+    : { key: P + '.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });
+  if (P === 'pa') r.push({ key: P + '.autologon', label: 'Automatic sign-in', value: j.autoLogonEnabled === true ? 'enabled (next boot not tested)' : j.autoLogonEnabled === false ? 'disabled' : 'not reported by this worker', level: j.autoLogonEnabled === false ? WARN : INFO });
+  if (P === 'pa') r.push({ key: P + '.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
+  if (j.rebootPending) r.push({ key: P + '.reboot', label: 'Windows update', value: 'waiting for a restart', level: INFO });
+  if (j.uptimeHours != null) r.push({ key: P + '.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
+  return r;
 }
+
+// ---------- FL PC (pushes its own readings; nothing on it listens) ----------
+// fl-pc/jarvis-health-push.ps1 sends a reading every 10 minutes through health-intake.js. No report for 25 minutes
+// means it is asleep, off or offline, which is normal when the owner isn't in Florida.
+function flPcReadings(t, { latest = require('./health-intake').latest, now = Date.now() } = {}) {
+  const got = latest('fl-pc');
+  if (!got) return { name: 'FL PC', online: false, readings: [], note: 'not set up yet (see `health help`)' };
+  const age = now - got.at;
+  if (!(age < 25 * 60e3)) return { name: 'FL PC', online: false, readings: [], note: `off or asleep (normal: it isn't on all the time) · last report ${ago(new Date(got.at).toISOString())}` };
+  return { name: 'FL PC', online: true, readings: pcReadings(got.health, t, 'fl') };
+}
+
 
 // ---------- tradingserver (desk key `health`) ----------
 async function tradingReadings(cfg, t) {
@@ -210,7 +232,8 @@ async function collect(cfg, workerOp) {
   const t = T(cfg);
   const settle = async (p, name) => { try { return await p; } catch (e) { return { name, online: false, readings: [], note: `check failed: ${e.message.slice(0, 120)}` }; } };
   const [jarvis, pa, ts, peers] = await Promise.all([settle(jarvisReadings(cfg, t), 'Jarvis'), settle(paPcReadings(cfg, t, workerOp), 'PA PC'), settle(tradingReadings(cfg, t), 'tradingserver'), tailscalePeers(cfg).catch(() => null)]);
-  const machines = [jarvis, ts, pa];
+  const fl = (() => { try { return flPcReadings(t); } catch (e) { return { name: 'FL PC', online: false, readings: [], note: `check failed: ${e.message.slice(0, 120)}` }; } })();
+  const machines = [jarvis, ts, pa, fl];
   // tradingserver must always be up; the PA PC and FL PC may be off on purpose.
   if (!ts.online) ts.readings.push({ key: 'ts.offline', label: 'Not reachable:', value: ts.note || 'offline', level: BAD });
   const result = { at: new Date().toISOString(), machines, peers };
@@ -243,10 +266,13 @@ function oneLine(res) {
 // Alerts: a reading that turns warn/bad is posted once; it is posted again only if it is still wrong 6 hours later,
 // and "back to normal" is posted when it clears. Problems only: nothing is posted while everything is fine.
 const alerted = new Map(); // key -> { level, at }
+const HEAT_KEYS = new Set(['jarvis.cpuTemp', 'jarvis.gpuTemp', 'jarvis.thermal', 'jarvis.heat']);
 function alerts(res, cooldownMs = 6 * 3600 * 1000) {
   const out = [], seen = new Set();
   for (const m of res.machines) for (const r of m.readings) {
     if (r.level !== WARN && r.level !== BAD) continue;
+    // The heat guard posts Jarvis's own heat (hot and emergency only, owner Dec 16), so these never alert here.
+    if (HEAT_KEYS.has(r.key) && require('./heat-guard').shared()) continue;
     seen.add(r.key);
     const prev = alerted.get(r.key);
     if (!prev || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > cooldownMs) {
@@ -254,7 +280,9 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000) {
       out.push(`${ICON[r.level]} **${m.name}**: ${r.label} ${r.value}`);
     }
   }
-  for (const [k, v] of alerted) if (!seen.has(k)) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  // A PC that is off (the FL PC and PA PC aren't on all the time) has no readings: that is not "back to normal".
+  const away = new Set(res.machines.filter(m => !m.online).map(m => m.name));
+  for (const [k, v] of alerted) if (!seen.has(k) && ![...away].some(n => v.what.startsWith(n + ' '))) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
   return out;
 }
 const HELP = [
@@ -263,8 +291,9 @@ const HELP = [
   '- `recovery check`: fresh readings and recovery settings; does not restart anything or certify end-to-end recovery.',
   '- Jarvis (Mac): real temperatures need `macmon` once, from your admin account: `brew install macmon`. Without it Jarvis still sees heat throttling, memory, disk, Local AI.',
   '- tradingserver: one-time install of the updated desk script, at Jarvis from your admin account, after `update`: `sudo bash /Users/jarvis/projects/server-hub/desk-remote/setup-desk-remote.sh` (safe to rerun).',
+  '- FL PC: sends its own readings every 10 minutes (nothing on it listens). One-time setup on the FL PC: `powershell -ExecutionPolicy Bypass -File fl-pc\\setup-health-push.ps1` from the server-hub checkout, then add the line it prints to Jarvis\'s authorized_keys. Off or asleep shows as "no report", not a problem.',
   '- PA PC: updates itself after `update`. Real CPU temperature on Windows needs a sensor driver (e.g. LibreHardwareMonitor); GPU, drives and memory work without it.',
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { collect, format, oneLine, alerts, HELP, _test: { paPcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { collect, format, oneLine, alerts, HELP, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
