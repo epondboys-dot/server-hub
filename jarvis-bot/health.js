@@ -19,10 +19,13 @@ function run(bin, args, timeoutMs = 20000) {
 const parseHealth = text => { const m = /@@health (\{.*\})/.exec(text || ''); try { return m ? JSON.parse(m[1]) : null; } catch { return null; } };
 const firstBin = list => list.find(p => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } });
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+const heatLimits = cfg => require('./heat-guard').limits(cfg);
 // Thresholds. Overridable in the settings file, e.g. HEALTH_GPU_WARN=80.
 const T = cfg => ({
-  gpuWarn: +cfg.HEALTH_GPU_WARN || 83, gpuBad: +cfg.HEALTH_GPU_BAD || 90,
-  cpuWarn: +cfg.HEALTH_CPU_WARN || 85, cpuBad: +cfg.HEALTH_CPU_BAD || 95,
+  // Dec 16: Jarvis's own CPU/GPU colours follow the heat guard's warm and hot limits (heat-guard.js), which also does
+  // the alerting for them; 83°C was a normal local-AI reading and alerted for nothing.
+  gpuWarn: +cfg.HEALTH_GPU_WARN || heatLimits(cfg).warmC, gpuBad: +cfg.HEALTH_GPU_BAD || heatLimits(cfg).hotC,
+  cpuWarn: +cfg.HEALTH_CPU_WARN || heatLimits(cfg).warmC, cpuBad: +cfg.HEALTH_CPU_BAD || heatLimits(cfg).hotC,
   diskTempWarn: +cfg.HEALTH_DISK_TEMP_WARN || 60,
   diskFreeWarnPct: +cfg.HEALTH_DISK_FREE_WARN_PCT || 10, diskFreeBadPct: +cfg.HEALTH_DISK_FREE_BAD_PCT || 5,
   memFreeWarnPct: +cfg.HEALTH_MEM_FREE_WARN_PCT || 8,
@@ -60,6 +63,8 @@ async function jarvisReadings(cfg, t) {
   const th = await run('/usr/bin/pmset', ['-g', 'therm']);
   const lvl = /thermal warning level\s*=\s*(\d+)/i.exec(th.out), perf = /performance warning level\s*=\s*(\d+)/i.exec(th.out);
   const hot = (lvl && +lvl[1] > 0) || (perf && +perf[1] > 0);
+  const guard = require('./heat-guard').shared();
+  if (guard) { const g = guard.status(); r.push({ key: 'jarvis.heat', label: 'Heat level', value: guard.line().replace(/^\S+ /, '') + (g.paused.length ? ` · paused: ${g.paused.join('; ')}` : '') + ' · checked every minute', level: g.effective === 'normal' ? OK : g.effective === 'warm' ? WARN : BAD }); }
   r.push({ key: 'jarvis.thermal', label: 'Heat throttling', value: hot ? `yes (macOS is slowing the chip: ${th.out.trim().split('\n').slice(-2).join('; ')})` : 'none', level: hot ? WARN : OK });
   // A UPS on USB shows up here once it's connected (owner's UPS is on the shopping list).
   // The UPS is listed by model name (e.g. "-CP1500PFCLCDa (id=…) 100%; AC attached"), not the word "UPS".
@@ -243,10 +248,13 @@ function oneLine(res) {
 // Alerts: a reading that turns warn/bad is posted once; it is posted again only if it is still wrong 6 hours later,
 // and "back to normal" is posted when it clears. Problems only: nothing is posted while everything is fine.
 const alerted = new Map(); // key -> { level, at }
+const HEAT_KEYS = new Set(['jarvis.cpuTemp', 'jarvis.gpuTemp', 'jarvis.thermal', 'jarvis.heat']);
 function alerts(res, cooldownMs = 6 * 3600 * 1000) {
   const out = [], seen = new Set();
   for (const m of res.machines) for (const r of m.readings) {
     if (r.level !== WARN && r.level !== BAD) continue;
+    // The heat guard posts Jarvis's own heat (hot and emergency only, owner Dec 16), so these never alert here.
+    if (HEAT_KEYS.has(r.key) && require('./heat-guard').shared()) continue;
     seen.add(r.key);
     const prev = alerted.get(r.key);
     if (!prev || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > cooldownMs) {

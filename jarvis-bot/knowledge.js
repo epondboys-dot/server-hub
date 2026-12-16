@@ -638,7 +638,23 @@ if (require.main === module) {
       configure(settings);
       require('./training').configure(settings);
     }
-    if (cmd === 'learn') console.log(await learn({ cards: !rest.includes('--no-cards') }));
+    if (cmd === 'learn') {
+      // Dec 16 (owner): heat safety. The nightly run is background work: it waits (up to 45 min) while Jarvis is warm
+      // or hotter, and stops if Jarvis gets hot while it runs. SQLite rolls back the unfinished step; the previous
+      // index stays.
+      const heat = require('./heat-guard'), settings = require('./bot-settings').loadEnv(path.join(HOME,'.jarvis-bot.env'), {required:false});
+      const level = () => heat.currentLevel({ cfg: settings }).catch(() => 0);
+      for (let waited = 0; await level() >= 1; waited++) {
+        if (waited >= 45) { console.log('Skipped tonight: Jarvis stayed warm for 45 minutes (heat safety).'); return; }
+        await new Promise(r => setTimeout(r, 60000));
+      }
+      const watch = setInterval(async () => {
+        if (await level() >= 2) { console.log('Stopped: Jarvis got hot during learning (heat safety). The previous index is kept.'); process.exit(75); }
+      }, 60000);
+      watch.unref();
+      console.log(await learn({ cards: !rest.includes('--no-cards') }));
+      clearInterval(watch);
+    }
     else if (cmd === 'ask') console.log(await answer(rest.join(' ')));
     else if (cmd === 'stats') console.log(JSON.stringify(stats(), null, 2));
     else if (cmd === 'status') console.log(learnStatus());

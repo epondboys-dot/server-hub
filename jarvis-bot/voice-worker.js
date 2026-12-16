@@ -56,6 +56,8 @@ function create({name,command,args=[],env,readyMs=180000,spawnImpl=spawn,now=Dat
   function request(payload,{timeout=60000,signal}={}){
     const run=async()=>{
       if(signal?.aborted)throw Error('cancelled');
+      // Dec 16: a heat emergency stops voice until the owner resumes (heat-guard.js).
+      if(require('./heat-guard').blocks('voice'))throw Error(require('./heat-guard').COOLING);
       await start();
       const c=child,id=++seq;
       return new Promise((resolve,reject)=>{
