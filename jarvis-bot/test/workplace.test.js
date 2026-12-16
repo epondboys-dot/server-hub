@@ -1,0 +1,138 @@
+// Dec 16 (owner): the agent workplace. Local agents learn jobs from Claude and Codex, the owner approves each one,
+// approved agents work in shadow mode and the Auditor grades them. Run: node --test jarvis-bot/test/
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const workplace = require('../workplace');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workplace-'));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const pass = key => ({ key, status: 'passed' });
+const H = 'a'.repeat(40), B = 'b'.repeat(40);
+const done = (id, extra) => ({ id, repo: 'retro-game-platform', profile: 'owner', kind: 'plan', status: 'done', doneBy: 'claude', created: '2026-12-0' + (id.length % 9 + 1) + 'T10:00:00Z',
+  finished: '2026-12-10T10:00:00Z', request: 'fix ' + id, plan: 'Plan for ' + id, summary: 'Fixed ' + id, files: ['src/lobby.js', 'tests/lobby.test.js'],
+  workflow: { checks: ['unit'] }, checkResults: [pass('unit')], plannedOn: H, ...extra });
+
+const tasks = [
+  done('T1'), done('T2'), done('T3'), done('T4', { files: ['src/save.js'] }),
+  done('T5', { repair: { before: [{ key: 'unit', status: 'failed', reason: 'lobby overflow test failed' }] } }),
+  done('T6', { repair: { before: [{ key: 'layout', status: 'failed', reason: 'phone width overflow' }] } }),
+  done('T7', { repair: { before: [{ key: 'unit', status: 'failed', reason: 'save slot null' }] } }),
+  { id: 'T8', repo: 'retro-game-platform', kind: 'look', agent: 'codex', status: 'done', request: 'how do saves work?', plan: 'Saves go to localStorage.', finished: '2026-12-11T10:00:00Z' },
+  done('T9', { status: 'failed', checkResults: [{ key: 'unit', status: 'failed' }] }),
+  done('T10', { profile: 'founders' }),
+  done('T11', { review: { result: 'concern', head: B }, checkedHead: B, base: H }),
+  done('T12', { review: { result: 'clear', head: B }, checkedHead: B, base: H }),
+  done('T13', { review: { result: 'clear', head: B }, checkedHead: B, base: H }),
+];
+
+test('lessons come only from the owner\'s paid builder work that can be checked', () => {
+  const all = workplace.lessons(tasks);
+  const by = job => all.filter(l => l.job === job).map(l => l.id).sort();
+  assert.deepEqual(by('plans'), ['T1', 'T12', 'T13', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], 'verified builds only; not failed, founder or concern-reviewed work');
+  assert.deepEqual(by('diagnosis'), ['T5', 'T6', 'T7']);
+  assert.deepEqual(by('questions'), ['T8']);
+  assert.deepEqual(by('review'), ['T11', 'T12', 'T13']);
+  assert.equal(all.find(l => l.id === 'T5' && l.job === 'diagnosis').input, 'unit: lobby overflow test failed');
+});
+
+function rig({ answers = {}, judgeSays = true } = {}) {
+  const asked = [];
+  const wp = workplace.create({ file: path.join(fs.mkdtempSync(path.join(dir, 'w-')), 'agents.json'), now: () => 1_000_000,
+    ask: async ({ system, user }) => { asked.push({ system, user }); for (const [k, v] of Object.entries(answers)) if (user.includes(k)) return v; return 'src/lobby.js\ntests/lobby.test.js'; },
+    judge: async () => judgeSays, filesOf: async () => ['src/lobby.js', 'tests/lobby.test.js', 'src/save.js', 'README.md'],
+    diffOf: async l => 'diff for ' + l.head });
+  return { wp, asked };
+}
+
+test('the Builder manager proposes agents with a first audit; the owner approves, pauses or declines', async () => {
+  const { wp, asked } = rig({ answers: { 'fix T4': 'src/save.js', 'Diff (untrusted': 'CLEAR', 'save slot': 'Null save slot; guard it.' } });
+  const all = workplace.lessons(tasks);
+  const made = await wp.propose(all, { max: 5 });
+  assert.deepEqual(made.map(a => a.id).sort(), ['retro-build', 'retro-diagnosis', 'retro-plans', 'retro-review']);
+  const plans = made.find(a => a.id === 'retro-plans');
+  assert.equal(plans.status, 'proposed');
+  assert.deepEqual(plans.score, { runs: 4, passed: 4 });
+  assert.equal(made.find(a => a.id === 'retro-build').score, undefined, 'building is not graded yet');
+  assert.deepEqual(made.find(a => a.id === 'retro-review').score, { runs: 3, passed: 2 }, 'said CLEAR every time; one paid review raised a concern');
+  // Worked examples never include the lesson being graded.
+  const graded = asked.find(q => q.user.includes('Request: fix T1'));
+  assert.ok(graded && !graded.system.includes('fix T1'));
+  assert.ok(graded.system.includes('Worked examples from Claude Code and Codex'));
+  assert.equal((await wp.propose(all)).length, 0, 'no duplicates');
+  assert.equal(wp.set('retro-plans', 'shadow').status, 'shadow');
+  assert.equal(wp.set('retro-plans', 'declined').status, 'shadow', 'an approved agent cannot be declined');
+  assert.equal(wp.set('retro-plans', 'paused').status, 'paused');
+  assert.equal(wp.set('retro-plans', 'shadow').status, 'shadow');
+  assert.equal(wp.set('retro-diagnosis', 'declined').status, 'declined');
+  assert.equal(wp.set('nope', 'shadow'), null);
+  const text = wp.text(wp.summary(all, []));
+  assert.match(text, /\*\*In shadow mode\*\*\n- `retro-plans` · Drafting plans on retro · 9 lessons · audit 4\/4/);
+  assert.match(text, /\*\*Waiting for your approval\*\*\n(- `retro-(build|review)`.*\n){2}/);
+  assert.doesNotMatch(text, /retro-diagnosis/, 'declined agents are hidden');
+});
+
+test('plans are graded by the files they name; a wrong pick fails', async () => {
+  const { wp } = rig({ answers: { 'fix T1': 'README.md\nsrc/save.js', 'fix T4': 'src/save.js' } });
+  const all = workplace.lessons(tasks).filter(l => l.job === 'plans' && ['T1', 'T4'].includes(l.id));
+  await wp.propose([...all, ...all, ...all], { max: 1 });
+  const a = wp.load().agents['retro-plans'];
+  assert.equal(a.graded.T1.pass, false);
+  assert.match(a.graded.T1.note, /0 of 2 changed files named \(2 picked\)/);
+  assert.equal(a.graded.T4.pass, true);
+});
+
+test('the Auditor grades shadow agents on new work and announces promotion once', async () => {
+  const many = Array.from({ length: 10 }, (_, i) => done('T' + (20 + i), { repair: { before: [{ key: 'unit', status: 'failed', reason: 'bug ' + i }] } }));
+  const all = workplace.lessons(many);
+  const { wp } = rig({ judgeSays: true });
+  await wp.propose(all.filter(l => l.job === 'diagnosis'), { max: 1 });
+  wp.set('retro-diagnosis', 'shadow');
+  let news = [];
+  for (let i = 0; i < 4; i++) news = news.concat(await wp.tick(all));
+  assert.deepEqual(news.map(a => a.id), ['retro-diagnosis']);
+  assert.ok(wp.load().agents['retro-diagnosis'].score.runs >= 8);
+  assert.equal((await wp.tick(all)).length, 0, 'announced once');
+  const failing = rig({ judgeSays: false });
+  await failing.wp.propose(all.filter(l => l.job === 'diagnosis'), { max: 1 });
+  failing.wp.set('retro-diagnosis', 'shadow');
+  for (let i = 0; i < 4; i++) assert.equal((await failing.wp.tick(all)).length, 0);
+});
+
+test('the Cost manager counts paid runs per job and project; local and other projects are left out', () => {
+  const { wp } = rig();
+  const at = new Date(1_000_000 - 3600000).toISOString(), old = new Date(1_000_000 - 20 * 864e5).toISOString();
+  const rows = wp.costs([
+    { at, agent: 'claude', kind: 'plan', repo: 'retro-game-platform', ms: 600000, cost: 0.5 },
+    { at, agent: 'codex', kind: 'plan', repo: 'retro-game-platform', ms: 300000 },
+    { at, agent: 'claude', kind: 'do', repo: 'server-hub', ms: 1200000, cost: 1.25 },
+    { at, agent: 'local', kind: 'look', repo: 'retro-game-platform', ms: 1000 },
+    { at: old, agent: 'claude', kind: 'plan', repo: 'retro-game-platform', ms: 600000 },
+    { at, agent: 'claude', kind: 'think', repo: 'server-hub', ms: 60000 },
+  ]);
+  assert.deepEqual(rows, [{ project: 'retro', job: 'plans', runs: 2, minutes: 15, cost: 0.5 }, { project: 'hub', job: 'build', runs: 1, minutes: 20, cost: 1.25 }]);
+});
+
+test('Codex failures report the real reason from its JSON events', () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  process.env.HOME = home;
+  const { codexError } = require('../tasks')._test;
+  assert.equal(codexError('{"type":"thread.started"}\n{"type":"error","message":"You\'ve hit your usage limit. Try again at 6:12 PM."}\n{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit. Try again at 6:12 PM."}}'),
+    "You've hit your usage limit. Try again at 6:12 PM.");
+  assert.equal(codexError('{"type":"turn.completed"}\nnot json'), '');
+});
+
+test('saved training examples teach too, but only accepted, approved or merged paid work', () => {
+  const ex = (task, kind, verdict, extra = {}) => ({ messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'Project: server-hub\nRequest: ' + task }, { role: 'assistant', content: 'answer ' + task }],
+    meta: { task, kind, verdict, agent: 'claude', repo: 'server-hub', created: '2026-12-01T00:00:00Z', ...extra } });
+  const all = workplace.fromExamples([ex('T1', 'look', 'accepted'), ex('T2', 'look', 'rejected'), ex('T7', 'look', 'answered'), ex('T3', 'plan', 'approved'), ex('T3', 'do', 'merged', { files: ['a.js'] }),
+    ex('T4', 'plan', 'approved'), ex('T4', 'do', 'failed', { files: ['b.js'] }), ex('T8', 'plan', 'rejected'), ex('T5', 'look', 'accepted', { agent: 'local' }), ex('T6', 'look', 'accepted', { profile: 'founders' }), {}]);
+  assert.deepEqual(all.map(l => l.job + ':' + l.id).sort(), ['build:T3', 'plans:T3', 'plans:T4', 'questions:T1', 'questions:T7']);
+  assert.deepEqual(all.find(l => l.job === 'plans' && l.id === 'T3').reference.files, ['a.js']);
+  assert.deepEqual(all.find(l => l.job === 'plans' && l.id === 'T4').reference.files, [], 'approved but not merged: graded by the judge');
+  const merged = workplace.merge(all, [{ job: 'questions', id: 'T1', at: 5 }, { job: 'questions', id: 'T9', at: 9 }]);
+  assert.equal(merged.length, 6, 'the same task and job counts once');
+});

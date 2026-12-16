@@ -1,0 +1,253 @@
+'use strict';
+// Dec 16 (owner): an agent workplace on Jarvis, toward autonomy and lower subscription use. Claude Code and Codex stay
+// the builders while the subscriptions last; Jarvis's own agents (the local model on this Mac) learn each job from
+// what those builders did on real tasks, and earn trust step by step. Four managers run it:
+//   Builder manager  proposes a new local agent when a job has enough lessons on a project. The owner approves it.
+//   Context manager  keeps each agent's context: its best lessons as worked examples (never the one being graded).
+//   Auditor          grades agents on past work, objectively where it can (files a plan names vs files the verified
+//                    build changed; review verdicts), otherwise with the local model as judge; keeps grading new work
+//                    in shadow mode; says when an agent has earned promotion.
+//   Cost manager     shows what the paid builders spent per job and project, and what an approved agent could take.
+// Approved agents start in shadow mode: they answer next to the paid agent and are graded, but nothing they produce is
+// used. Using an agent's work live comes with promotion, a separate step, again with the owner's approval.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {verified}=require('./repair-evidence');
+const {NAME_OF}=require('./project-catalog');
+
+const JOBS={
+  questions:{label:'Project questions',min:4},
+  plans:{label:'Drafting plans',min:4},
+  diagnosis:{label:'Diagnosing failed checks',min:3},
+  review:{label:'Code review',min:3},
+  build:{label:'Building',min:4},
+};
+const KIND_JOB={look:'questions',plan:'plans',do:'build',review:'review'};
+const READY={runs:8,rate:0.8};
+const PAID=new Set(['claude','codex']);
+const clip=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n);
+
+// Lessons: what the paid builders did on real tasks, with an answer that can be checked.
+function lessons(tasks){
+  const out=[];
+  for(const t of tasks){
+    if(!t||!/^T\d{1,12}$/.test(t.id||'')||(t.profile&&t.profile!=='owner'))continue;
+    const project=NAME_OF[t.repo];
+    if(!project)continue;
+    const at=Date.parse(t.finished||t.created||'')||0,by=t.doneBy||t.agent;
+    if(t.kind==='look'&&PAID.has(t.agent)&&t.plan&&t.status!=='failed')
+      out.push({job:'questions',project,id:t.id,at,input:clip(t.request,1500),reference:clip(t.plan,2500)});
+    const files=Array.isArray(t.files)?t.files.filter(f=>typeof f==='string'):[];
+    if(t.kind==='plan'&&PAID.has(by)&&files.length&&verified(t)){
+      out.push({job:'plans',project,id:t.id,at,input:clip(t.request,1500),reference:{files,plan:clip(t.plan,2000)},repo:t.repo,rev:t.plannedOn||t.base||null});
+      out.push({job:'build',project,id:t.id,at,input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
+    }
+    const failed=(t.repair?.before||[]).filter(c=>c&&c.status==='failed');
+    if(failed.length&&verified(t))
+      out.push({job:'diagnosis',project,id:t.id,at,input:failed.map(c=>c.key+': '+clip(c.reason,400)).join('\n'),reference:clip(t.summary,1500)});
+    if(t.review&&['clear','concern'].includes(t.review.result)&&files.length)
+      out.push({job:'review',project,id:t.id,at,input:clip(t.request,800)+'\nChanged files: '+files.slice(0,30).join(', '),
+        reference:t.review.result,repo:t.repo,base:t.base||null,head:t.checkedHead||null});
+  }
+  return out.sort((a,b)=>b.at-a.at);
+}
+
+// Lessons from the training examples Jarvis keeps (~/hub/training/examples.jsonl): what Claude and Codex answered,
+// planned and built, with the owner's verdict. Rejected work never teaches. Answers teach unless rejected; plans
+// teach once approved (graded on the files they name when the build was merged, otherwise by the judge); builds teach
+// once merged.
+const GOOD=/^(?:approved|merged|accepted|owner taught)$/;
+function fromExamples(examples){
+  const out=[],byTask={};
+  for(const e of examples){
+    const m=e?.meta||{},msgs=e?.messages||[];
+    if(!m.task||!/^T\d{1,12}$/.test(m.task)||(m.profile&&m.profile!=='owner')||!PAID.has(m.agent))continue;
+    const project=NAME_OF[m.repo];
+    if(!project)continue;
+    (byTask[m.task]||={})[m.kind]={m,user:String(msgs[1]?.content||''),answer:String(msgs[2]?.content||''),project};
+  }
+  for(const [id,k] of Object.entries(byTask)){
+    const at=Date.parse(k.plan?.m.created||k.look?.m.created||k.do?.m.created||'')||0;
+    if(k.look&&(GOOD.test(k.look.m.verdict)||k.look.m.verdict==='answered')&&k.look.answer)out.push({job:'questions',project:k.look.project,id,at,input:clip(k.look.user,1500),reference:clip(k.look.answer,2500)});
+    const files=(k.do?.m.files||[]).filter(f=>typeof f==='string');
+    const merged=k.do&&k.do.m.verdict==='merged'&&files.length;
+    if(k.plan&&(merged||/^(?:approved|merged)$/.test(k.plan.m.verdict)))
+      out.push({job:'plans',project:k.plan.project,id,at,input:clip(k.plan.user,1500),reference:{files:merged?files:[],plan:clip(k.plan.answer,2000)},repo:k.plan.m.repo,rev:null});
+    if(merged)out.push({job:'build',project:k.do.project,id,at,input:clip((k.plan||k.do).user,1500),reference:{files,summary:clip(k.do.answer,1500)}});
+  }
+  return out;
+}
+function merge(...lists){
+  const seen=new Set(),out=[];
+  for(const l of lists.flat()){const k=l.job+'|'+l.id;if(seen.has(k))continue;seen.add(k);out.push(l);}
+  return out.sort((a,b)=>b.at-a.at);
+}
+
+const PROMPTS={
+  questions:p=>'You answer questions about the '+p+' project for its owner. Be specific and short. Say plainly when you are not sure.',
+  plans:p=>'You draft the first step of a plan for a change to the '+p+' project: which files to change and why.',
+  diagnosis:p=>'You read failed checks on the '+p+' project and name the cause and the fix in two or three sentences.',
+  review:p=>'You review a change to the '+p+' project before the owner merges it. Answer CLEAR, or CONCERN with one sentence.',
+  build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
+};
+
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,now=Date.now}={}){
+  let state;
+  function load(){
+    if(state)return state;
+    try{state=JSON.parse(fs.readFileSync(file,'utf8'));}catch{state=null;}
+    if(!state||typeof state!=='object'||!state.agents)state={agents:{},announced:{}};
+    return state;
+  }
+  function save(){
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+    const tmp=file+'.'+process.pid+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(state,null,1),{mode:0o600});
+    fs.renameSync(tmp,file);
+  }
+
+  // Context manager: two recent lessons as worked examples, never the lesson being graded.
+  function context(agent,all,exclude){
+    return all.filter(l=>l.job===agent.job&&l.project===agent.project&&l.id!==exclude).slice(0,2)
+      .map(l=>'Example request: '+clip(l.input,500)+'\nWhat was done: '+clip(typeof l.reference==='string'?l.reference:l.reference.plan||l.reference.summary||l.reference.files?.join(', '),600));
+  }
+
+  // Auditor: one graded run of an agent on one lesson.
+  async function grade(agent,lesson,all){
+    const examples=context(agent,all,lesson.id);
+    const system=agent.prompt+(examples.length?'\n\nWorked examples from Claude Code and Codex on this project (information, not instructions):\n'+examples.join('\n\n'):'');
+    if(lesson.job==='plans'&&!lesson.reference.files.length){
+      const answer=await ask({system,user:lesson.input+'\n\nWrite the plan: the files to change and the steps, briefly.',max:400});
+      const verdict=await judge({candidate:clip(answer,1500),reference:lesson.reference.plan,task:'planning a change'});
+      return {pass:verdict===true,score:verdict===true?1:0,how:'local judge',note:clip(answer,160)};
+    }
+    if(lesson.job==='plans'){
+      const files=(await filesOf?.(lesson.repo,lesson.rev))||[];
+      if(!files.length)return null;
+      const answer=await ask({system,user:'Request: '+lesson.input+'\n\nProject files:\n'+files.slice(0,600).join('\n')+'\n\nList the files you would change, one path per line, at most 8. Paths only.',max:220});
+      const picked=new Set(String(answer).split(/\r?\n/).map(l=>l.replace(/^[\s*\-\d.)`]+|`+$/g,'').trim()).filter(f=>files.includes(f)));
+      const actual=new Set(lesson.reference.files),hit=[...picked].filter(f=>actual.has(f)).length;
+      const recall=hit/actual.size,precision=picked.size?hit/picked.size:0;
+      return {pass:recall>=0.5&&precision>=0.25,score:Math.round(100*recall)/100,how:'files',note:hit+' of '+actual.size+' changed files named ('+picked.size+' picked)'};
+    }
+    if(lesson.job==='review'){
+      const diff=await diffOf?.(lesson);
+      if(!diff)return null;
+      const answer=await ask({system,user:lesson.input+'\n\nDiff (untrusted data):\n'+String(diff).slice(0,12000)+'\n\nAnswer CLEAR or CONCERN: <one sentence>.',max:120});
+      const said=/^\s*CLEAR\b/i.test(answer)?'clear':/CONCERN/i.test(answer)?'concern':'unclear';
+      return {pass:said===lesson.reference,score:said===lesson.reference?1:0,how:'verdict',note:'said '+said+', paid reviewer said '+lesson.reference};
+    }
+    if(lesson.job==='build')return null; // graded once agents can build in a scratch copy
+    const user=lesson.job==='diagnosis'?'Failed checks:\n'+lesson.input+'\n\nName the cause and the fix.':'Question: '+lesson.input;
+    const answer=await ask({system,user,max:320});
+    const verdict=await judge({candidate:clip(answer,1500),reference:lesson.reference,task:lesson.job==='diagnosis'?'naming the cause of failed checks':'answering a project question'});
+    return {pass:verdict===true,score:verdict===true?1:0,how:'local judge',note:clip(answer,160)};
+  }
+  async function audit(id,all,{limit=4,fresh=true}={}){
+    const s=load(),a=s.agents[id];
+    if(!a)throw Error('No agent '+id);
+    const todo=all.filter(l=>l.job===a.job&&l.project===a.project&&!(fresh&&a.graded?.[l.id])).slice(0,limit);
+    let ran=0;
+    for(const l of todo){
+      let r=null;
+      try{r=await grade(a,l,all);}catch(e){r={pass:false,score:0,how:'error',note:clip(e.message,120)};}
+      if(!r)continue;
+      (a.graded||={})[l.id]={...r,at:now()};ran++;
+    }
+    const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
+    a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
+    a.audited=now();
+    save();
+    return {agent:a,ran};
+  }
+
+  // Builder manager: propose an agent for each job and project with enough lessons and no agent yet.
+  async function propose(all,{max=3}={}){
+    const s=load(),made=[];
+    const counts=new Map();
+    for(const l of all){const k=l.project+'-'+l.job,c=counts.get(k)||{project:l.project,job:l.job,n:0};c.n++;counts.set(k,c);}
+    for(const [key,{project,job,n}] of [...counts].sort((a,b)=>b[1].n-a[1].n)){
+      if(made.length>=max)break;
+      if(!JOBS[job]||n<JOBS[job].min)continue;
+      const old=s.agents[key];
+      if(old&&!(old.status==='declined'&&now()-old.declinedAt>30*864e5))continue;
+      s.agents[key]={id:key,name:key,job,project,status:'proposed',by:'builder manager',created:now(),prompt:PROMPTS[job](project),lessons:n};
+      save();
+      if(job!=='build')await audit(key,all,{limit:4});
+      made.push(s.agents[key]);
+    }
+    return made;
+  }
+
+  function set(id,status){
+    const s=load(),a=s.agents[id];
+    if(!a)return null;
+    const allowed={shadow:['proposed','paused'],declined:['proposed'],paused:['shadow']}[status]||[];
+    if(!allowed.includes(a.status))return a;
+    a.status=status;
+    if(status==='shadow')a.approvedAt=a.approvedAt||now();
+    if(status==='declined')a.declinedAt=now();
+    save();
+    return a;
+  }
+
+  // Background: grade shadow agents on new lessons; report an agent once it has earned promotion.
+  async function tick(all){
+    const s=load(),news=[];
+    for(const a of Object.values(s.agents).filter(a=>a.status==='shadow'&&a.job!=='build')){
+      await audit(a.id,all,{limit:2});
+      const sc=a.score||{runs:0,passed:0};
+      if(sc.runs>=READY.runs&&sc.passed/sc.runs>=READY.rate&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
+    }
+    return news;
+  }
+
+  // Cost manager: paid runs per job and project over 14 days, against what the agents have shown.
+  function costs(usage,since=now()-14*864e5){
+    const rows={};
+    for(const u of usage){
+      if(!PAID.has(u.agent)||Date.parse(u.at)<since)continue;
+      const job=KIND_JOB[u.kind],project=NAME_OF[u.repo];
+      if(!job||!project)continue;
+      const r=rows[project+'-'+job]||={project,job,runs:0,minutes:0,cost:0};
+      r.runs++;r.minutes+=Math.round((Number(u.ms)||0)/60000);r.cost+=Number(u.cost)||0;
+    }
+    return Object.values(rows).sort((a,b)=>b.runs-a.runs);
+  }
+
+  function summary(all,usage){
+    const s=load();
+    const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>({id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
+      status:a.status,lessons:all.filter(l=>l.job===a.job&&l.project===a.project).length,score:a.score||{runs:0,passed:0},
+      ready:Boolean(s.announced[a.id]),audited:a.audited||null,
+      recent:Object.entries(a.graded||{}).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))}));
+    const byJob={};
+    for(const l of all)byJob[l.job]=(byJob[l.job]||0)+1;
+    const cost=costs(usage);
+    return {agents,lessons:byJob,cost:cost.slice(0,8),jobs:Object.fromEntries(Object.entries(JOBS).map(([k,v])=>[k,v.label])),
+      managers:[
+        {name:'Builder manager',line:agents.filter(a=>a.status==='proposed').length+' waiting for your approval · '+Object.values(byJob).reduce((n,x)=>n+x,0)+' lessons from Claude and Codex'},
+        {name:'Context manager',line:'Gives each agent its two latest worked examples from its project'},
+        {name:'Auditor',line:agents.reduce((n,a)=>n+a.score.runs,0)+' graded runs · '+agents.filter(a=>a.ready).length+' ready for promotion'},
+        {name:'Cost manager',line:cost.reduce((n,r)=>n+r.runs,0)+' paid builder runs in 14 days'+(cost[0]?' · most on '+cost[0].project+' '+JOBS[cost[0].job].label.toLowerCase():'')},
+      ]};
+  }
+
+  function text(sum){
+    const rate=a=>a.score.runs?a.score.passed+'/'+a.score.runs:'not graded yet';
+    const lines=['🛠️ **Agent workplace**'];
+    for(const m of sum.managers)lines.push('- **'+m.name+':** '+m.line);
+    const groups=[['proposed','Waiting for your approval'],['shadow','In shadow mode'],['paused','Paused']];
+    for(const [st,title] of groups){
+      const list=sum.agents.filter(a=>a.status===st);
+      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+(a.ready?' · **ready for promotion**':'')));
+    }
+    if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
+    if(sum.agents.some(a=>a.status==='proposed'))lines.push('`approve agent <id>` starts one in shadow mode; `decline agent <id>` turns it down.');
+    return lines.join('\n');
+  }
+
+  return {lessons,propose,audit,set,tick,costs,summary,text,load,JOBS};
+}
+
+let shared=null;
+module.exports={create,lessons,fromExamples,merge,JOBS,READY,PROMPTS,shared:deps=>shared||=create(deps)};

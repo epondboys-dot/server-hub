@@ -471,6 +471,20 @@ The [private visual brain](../docs/JARVIS_MOBILE.md) is a full-screen 3D brain (
   - Google Docs, Slides, Sheets and PDFs from a **Jarvis Brain** folder in epondboys@gmail.com's Drive, with one subfolder per project (Retro, X3, Hub, Sixes, Crease, Trading). Bridges files come only from the Bridges account's `BRIDGES_DRIVE_FOLDER_ID`. Names and links are refreshed every 10 minutes (`brain-drive.js`); contents are never copied. Set `BRAIN_DRIVE_FOLDER_ID` to use another folder. “Brain drive” in HQ checks it.
   The visual cortex lists all projects' artifacts together. Files download from the brain; they are never run as pages.
 
+**Agent workplace** (Dec 16, `workplace.js`, `workplace-wiring.js`). The aim is more autonomy and less subscription use: Claude Code and Codex stay the builders, and Jarvis's own agents (the local model on this Mac) learn each job from what they did.
+- **Where lessons come from:** finished tasks plus `~/hub/training/examples.jsonl`. Answers teach unless you rejected them. Plans teach once approved. Builds teach once merged. Diagnoses come from repairs that passed, and reviews from the paid reviewer's verdicts.
+- **Builder manager:** proposes one agent per job and project once there are enough lessons. The jobs are project questions, plans, diagnosing failed checks, code review and building. Each proposal comes with a first audit. Approve it in Discord with `approve agent <id>`; the brain holds approvals for Discord. Decline it with `decline agent <id>`, and it isn't proposed again for 30 days.
+- **Context manager:** gives each agent its two latest worked examples from its project, never the one being graded.
+- **Auditor:** grades agents objectively where it can: the files a plan names against the files the merged build changed, and review verdicts against the paid reviewer. Otherwise the local model judges against the paid agent's answer.
+- **Shadow mode:** approved agents are graded on each new task Claude and Codex finish (checked at most every 6 hours, when Jarvis is idle). Nothing they produce is used. The Auditor posts once when an agent passes at least 8 of 10 graded runs. Using its work live is a separate step.
+- **Cost manager:** shows paid runs, minutes and subscription cost per job and project over 14 days.
+- **Not graded yet:** building. It needs a scratch-copy build harness, so for now it only collects lessons.
+- **Commands:** `workplace`, `workplace propose`, `approve|decline|pause|resume|audit agent <id>`. The brain's Agents region shows the Workplace section.
+
+**Brain mic pause** (Dec 16): the listening bar has a pause button. Paused time doesn't count toward the minute and never auto-sends. ▶ resumes, and the mic sends.
+
+**Codex errors** (Dec 16): failures now show Codex's own error from its JSON events, for example a usage limit. Before, they only showed "Reading additional input from stdin…". With the real error, Jarvis recognises a limit and switches to Claude.
+
 **File sweep** (Dec 16, `sweep.js`).
 - **What it lists:**
   - work files on the FL PC and the PA PC: documents, decks, sheets, media, design files and archives;
