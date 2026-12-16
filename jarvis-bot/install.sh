@@ -22,6 +22,19 @@ NODE=/opt/homebrew/opt/node@24/bin/node
 NPM=/opt/homebrew/opt/node@24/bin/npm
 
 say() { printf '\n=== %s\n' "$*"; }
+# Dec 16: start a launchd job reliably. Starting it right after stopping it can fail with "Bootstrap failed: 5:
+# Input/output error" while macOS is still letting go of the old copy; the 18:19 update rolled back on exactly that.
+# Wait for the old copy to go (up to 10 s), try three times 5 s apart, then fall back to kickstart if it is loaded
+# anyway. Fails only when the job still isn't loaded.
+restart_job() {  # <label> <plist>
+  local label=$1 plist=$2 i
+  launchctl bootout "system/$label" 2>/dev/null || true
+  for i in $(seq 1 10); do launchctl print "system/$label" >/dev/null 2>&1 || break; sleep 1; done
+  for i in 1 2 3; do launchctl bootstrap system "$plist" 2>/dev/null && return 0; sleep 5; done
+  if launchctl print "system/$label" >/dev/null 2>&1; then launchctl kickstart -k "system/$label" 2>/dev/null || true; return 0; fi
+  echo "    could not start $label: launchctl bootstrap kept failing"
+  return 1
+}
 die() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname)" = Darwin ] || die "This script is for macOS (Jarvis)."
@@ -122,8 +135,7 @@ cat > "$LEARN_PLIST" <<EOF
 </dict></plist>
 EOF
 chown root:wheel "$LEARN_PLIST"; chmod 644 "$LEARN_PLIST"; plutil -lint "$LEARN_PLIST" >/dev/null
-launchctl bootout system/com.pondboys.jarvis-learn 2>/dev/null || true
-launchctl bootstrap system "$LEARN_PLIST" && echo "    nightly learning scheduled (first run tonight, or send 'learn' in Discord)"
+restart_job com.pondboys.jarvis-learn "$LEARN_PLIST" && echo "    nightly learning scheduled (first run tonight, or send 'learn' in Discord)"
 
 say "4d. Test helpers for agents (installed with every update)"
 if [ -f "$SRC/../jarvis-retro/retro-test" ]; then
@@ -178,8 +190,7 @@ cat > "$UPD_PLIST" <<PLISTEOF
 PLISTEOF
 chown root:wheel "$UPD_PLIST"; chmod 644 "$UPD_PLIST"; plutil -lint "$UPD_PLIST" >/dev/null
 if [ -z "${HUB_UPDATER:-}" ]; then  # never reload the updater from inside its own run
-  launchctl bootout system/com.pondboys.hub-update 2>/dev/null || true
-  launchctl bootstrap system "$UPD_PLIST" && echo "    self-updates on (version ${VERSION:0:7}); admin account: $(grep ADMIN_USER "$LIB/updater.conf" 2>/dev/null | cut -d= -f2)"
+  restart_job com.pondboys.hub-update "$UPD_PLIST" && echo "    self-updates on (version ${VERSION:0:7}); admin account: $(grep ADMIN_USER "$LIB/updater.conf" 2>/dev/null | cut -d= -f2)"
 fi
 
 say "5. Start"
@@ -190,7 +201,7 @@ if grep -Eq '^DISCORD_BOT_TOKEN=paste|^DISCORD_BOT_TOKEN=$' "$ENV_FILE" || ! gre
   echo "Then rerun:     sudo bash $0"
   exit 0
 fi
-launchctl bootstrap system "$PLIST"
+restart_job "$LABEL" "$PLIST"
 sleep 5
 echo "Last log lines:"
 tail -n 5 "$LOG_DIR/jarvis-bot.log" 2>/dev/null || true
