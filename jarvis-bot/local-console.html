@@ -28,22 +28,25 @@ body{margin:0;overflow:hidden;background:#02060f;color:#e3f0ff;font:15px/1.45 -a
 .lab.node i{width:6px;height:6px}
 .lab.on{border-color:var(--tint);box-shadow:0 0 0 3px #ffffff22,0 0 26px var(--tint)}
 .lab[hidden]{display:none}
-header{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;pointer-events:none;
-  background:linear-gradient(#02060fe6,transparent)}
+header{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 14px) 10px calc(env(safe-area-inset-left) + 14px);pointer-events:none;
+  background:linear-gradient(#02060ff0,#02060f00);z-index:4}
+header:after{content:'';position:absolute;left:14px;right:14px;bottom:0;height:1px;background:linear-gradient(90deg,transparent,#6fe7ff2e 30%,#6fe7ff2e 70%,transparent)}
 header>*{pointer-events:auto}
 .brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
 .brand b{letter-spacing:5px;font-size:14px;color:#bfe6ff}
 .brand b:before{content:'◈';color:#7ee8ff;margin-right:8px;text-shadow:0 0 12px #49c9ff}
 #crumbs{display:flex;gap:4px;min-width:0;overflow:hidden;white-space:nowrap}
-#crumbs button{background:none;border:0;color:#9fc3e6;padding:4px 2px;font:500 13px/1 inherit;cursor:pointer;min-height:30px}
-#crumbs button:not(:last-child):after{content:' ›';color:#56708c}
+#crumbs button{background:none;border:0;color:#7fa6cc;padding:4px 2px;font:500 11.5px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;cursor:pointer;min-height:30px}
+#crumbs button:not(:last-child):after{content:'  /';color:#3e5c80}
 #crumbs button:last-child{color:#fff}
 .right{display:flex;align-items:center;gap:8px}
-#fresh{font-size:12px;color:#8fd9c4}
+#fresh{font:500 11px/1 ui-monospace,monospace;letter-spacing:.8px;text-transform:uppercase;color:#8fd9c4;display:flex;align-items:center;gap:6px}
+#fresh:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 #fresh.stale{color:#ffcc8d}
-#countdown{font-size:12px;color:#9fb6cf;font-variant-numeric:tabular-nums}
+#countdown{font:500 11px/1 ui-monospace,monospace;letter-spacing:.6px;color:#7f97b4;font-variant-numeric:tabular-nums}
 button,input{font:inherit;color:inherit}
-.btn,#lock,#back{background:#0b1730cc;border:1px solid #27406a;border-radius:12px;min-height:36px;padding:6px 12px;cursor:pointer;font-weight:600;font-size:13px}
+.btn,#lock,#back{background:#06122acc;border:1px solid #1f416b;border-radius:8px;min-height:36px;padding:6px 12px;cursor:pointer;font:600 11px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#bfe6ff}
+#back{font:400 20px/1 inherit;text-transform:none}
 #back{width:38px;padding:0;font-size:20px;line-height:1}
 :focus-visible{outline:2px solid #8be8ff;outline-offset:2px}
 .tag{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase;color:#7fe4ff}
@@ -59,46 +62,57 @@ button,input{font:inherit;color:inherit}
 .check{display:flex;gap:9px;align-items:flex-start;margin:12px 0 0;color:#b7cbe4;font-size:13px}
 .check input{margin-top:2px;width:18px;height:18px;accent-color:#6fe7ff}
 #error,#pairStatus{color:#ffcc8d;font-size:13px;margin:10px 0 0}
-#sheet{position:fixed;right:16px;top:calc(env(safe-area-inset-top) + 64px);bottom:120px;width:min(390px,38vw);overflow:auto;overscroll-behavior:contain;
-  background:#040c1dcc;border:1px solid #1f3a63;border-radius:20px;padding:18px 18px 22px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  box-shadow:0 10px 60px #0008;scrollbar-width:thin}
+#sheet{position:fixed;right:16px;top:calc(env(safe-area-inset-top) + 60px);bottom:16px;width:min(400px,36vw);overflow:auto;overscroll-behavior:contain;
+  --c:#6fe7ff;border:1px solid #17365a;border-radius:6px;padding:16px 18px 22px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  background:linear-gradient(var(--c),var(--c)) left top/16px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) left top/1.5px 16px no-repeat,
+    linear-gradient(var(--c),var(--c)) right top/16px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) right top/1.5px 16px no-repeat,
+    linear-gradient(var(--c),var(--c)) left bottom/16px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) left bottom/1.5px 16px no-repeat,
+    linear-gradient(var(--c),var(--c)) right bottom/16px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) right bottom/1.5px 16px no-repeat,
+    repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631d9,#030a18eb);
+  box-shadow:0 10px 60px #0008,inset 0 0 40px #1b6dff0d;scrollbar-width:thin;scrollbar-color:#24476f transparent;transition:transform .35s ease,opacity .35s ease}
+body.bare #sheet{transform:translateX(calc(100% + 28px));opacity:0;pointer-events:none}
+body[data-focus=chat] #bubble:not(.thinking),body[data-focus=chat] #heard{display:none}
 #grip{display:none}
 #sheet h1{font-size:22px;line-height:1.2;margin:8px 0;letter-spacing:-.3px}
-#sheet h2{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase;color:#7fe4ff;margin:18px 0 6px}
+#sheet h2{display:flex;align-items:center;gap:10px;font:600 10.5px/1.5 ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:#7fe4ff;margin:20px 0 4px}
+#sheet h2:after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#2a5a85,transparent)}
 #answer{color:#c9daf0;white-space:pre-line;overflow-wrap:anywhere;margin:6px 0 4px}
-.row{border-top:1px solid #1b3152;padding:9px 0}
+.row{border-top:1px solid #12294a;padding:9px 8px;margin:0 -8px;border-radius:6px}
 .row .line{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .row b{font-size:14px}.row small{color:#9fb6cf;font-size:12px;text-align:right}
 .row p{font-size:13px;color:#b5c9e2;margin:3px 0 0;overflow-wrap:anywhere}
 .row.issue small{color:#ff8fa5}
-.row.go{cursor:pointer}.row.go b:after{content:'  ›';color:#6fe7ff}
+.row.go{cursor:pointer;transition:background .15s}.row.go:hover{background:#0b1d3a99}.row.go b:after{content:'  ›';color:#6fe7ff}
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;font:600 10.5px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.5px;color:var(--tint);border:1px solid color-mix(in srgb,var(--tint) 50%,transparent)}
 .files button,.files a{display:block;width:100%;text-align:left;background:#0b1b36;border:1px solid #23406b;border-radius:11px;color:#9ff1ff;padding:9px 12px;margin:6px 0 0;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
 #viewer video,#viewer img{width:100%;max-height:46vh;object-fit:contain;border-radius:12px;margin-top:8px}
 #viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;font-size:12px;background:#020814;padding:10px;border-radius:10px}
 .nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
-.nav button{background:#0b1b36;border:1px solid #23406b;border-radius:999px;color:#9fdcff;padding:4px 11px;font:600 11.5px/1.5 inherit;cursor:pointer}
+.nav button{background:#081733;border:1px solid #1f416b;border-radius:5px;color:#9fdcff;padding:5px 10px;font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.8px;text-transform:uppercase;cursor:pointer}
+.nav button:hover{border-color:#4fb6d8;color:#dff8ff;box-shadow:0 0 12px #36c6ff33}
 .files small{display:block;font-weight:400;color:#8fb0cf;font-size:11.5px;margin-top:2px}
 h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-transform:uppercase;color:#7fb2d6;margin:12px 0 0}
 .where{font-size:12.5px;color:#a9c3de;margin:8px 0 0}
 .evidence p{margin:6px 0;font-size:13px;color:#cfe3f5}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:8px 0}
-.metrics b{display:block;font-size:24px;color:#9ff1ff}.metrics small{font-size:11px;color:#9fb6cf}
-.turn{margin:8px 0;padding:9px 12px;border-radius:14px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
-.turn.you{background:#10264a;margin-left:18%}
-.turn.jarvis{background:#071a2c;border:1px solid #1d4260}
+.metrics b{display:block;font:600 24px/1.2 ui-monospace,monospace;color:#9ff1ff;text-shadow:0 0 14px #36c6ff66}.metrics small{font-size:11px;color:#9fb6cf}
+.turn{margin:8px 0;padding:9px 12px;border-radius:8px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+.turn.you{background:#0d2448;border:1px solid #23508a;margin-left:18%;color:#e6f3ff}
+.turn.jarvis{background:linear-gradient(90deg,#6fe7ff 0 2px,transparent 2px),#061629;border:1px solid #173a5e}
 .turn code,#bubble code{font:12.5px ui-monospace,Menlo,monospace;background:#0c2440;padding:0 4px;border-radius:4px}
 #budget{display:block;color:#7f97b4;margin-top:16px;font-size:12px}
-#dock{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(640px,calc(100vw - 32px - min(390px,38vw) - 16px))}
-#bubble{margin:0 0 10px;padding:12px 15px;border-radius:16px;background:#051226e8;border:1px solid #21486e;color:#dff3ff;font-size:14.5px;white-space:pre-line;
-  max-height:30vh;overflow:auto;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 0 40px #1fb0ff1f}
+#dock{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 14px);left:calc(var(--stage-l,0px) + max(16px,(var(--stage-w,100vw) - 760px) / 2));width:min(760px,calc(var(--stage-w,100vw) - 32px));z-index:3}
+#bubble{margin:0 0 10px;padding:11px 15px 12px;border-radius:8px;background:linear-gradient(90deg,#6fe7ff 0 2px,transparent 2px),#051226eb;border:1px solid #1d4268;color:#dff3ff;font-size:14.5px;white-space:pre-line;
+  max-height:30vh;overflow:auto;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 0 40px #1fb0ff1f;cursor:pointer}
+#bubble:not(.thinking):before{content:'✕';float:right;margin:-2px -4px 0 10px;color:#5d7fa3;font-size:12px}
 #bubble:empty{display:none}
 #bubble.thinking{color:#9fd8ff}
 #bubble.thinking:after{content:'';display:inline-block;width:1.4em;text-align:left;animation:dots 1.2s steps(4) infinite}
 @keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
-#ask{display:flex;gap:8px;align-items:center;background:#040c1de6;border:1px solid #23446f;border-radius:18px;padding:6px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#ask{display:flex;gap:8px;align-items:center;background:#030a18eb;border:1px solid #1d4068;border-radius:14px;padding:6px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:border-color .2s,box-shadow .2s}
+#ask:focus-within{border-color:#4fd6ff;box-shadow:0 0 0 3px #36c6ff1f,0 0 34px #1fb0ff26}
 #ask input{flex:1;min-width:0;background:transparent;border:0;outline:none;font-size:16px;padding:8px 6px}
-.round{width:42px;height:42px;border-radius:14px;border:1px solid #27406a;background:#0b1730;display:grid;place-items:center;cursor:pointer;flex:none;padding:0}
+.round{width:42px;height:42px;border-radius:10px;border:1px solid #23446f;background:#081630;display:grid;place-items:center;cursor:pointer;flex:none;padding:0}
 .round svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #send{background:linear-gradient(135deg,#6fe7ff,#a48bff);color:#041022;border:0}
 #mic[aria-pressed=true]{background:#4b1f2a;color:#ffc2cc;border-color:#b65a6d;animation:beat 1.2s infinite}
@@ -125,25 +139,56 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 #voice.busy svg{animation:blink 1s infinite}
 #notice{font-size:12px;color:#ffcc8d;margin:6px 4px 0;min-height:0}
 #notice:empty{display:none}
-#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 92px);font-size:12px;color:#7f9cc0;pointer-events:none;text-align:center;transition:opacity .6s}
+#hint{position:fixed;left:calc(var(--stage-l,0px) + var(--stage-w,100vw) / 2);transform:translateX(-50%);bottom:calc(var(--stage-b,90px) + 10px);font:500 11px/1.4 ui-monospace,monospace;letter-spacing:.6px;color:#6f8fb5;pointer-events:none;text-align:center;transition:opacity .6s;white-space:nowrap}
+/* Brain tools and the HUD ring sit on the stage: the part of the screen the panel and chat leave free. */
+#tools{position:fixed;right:calc(var(--stage-r,0px) + 12px);bottom:calc(var(--stage-b,0px) + 12px);display:flex;flex-direction:column;gap:6px;z-index:2}
+#tools button,.hbtn{width:36px;height:36px;display:grid;place-items:center;padding:0;border-radius:8px;border:1px solid #1f416b;background:#06122acc;color:#9fdcff;cursor:pointer;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:border-color .15s,box-shadow .15s,color .15s}
+#tools button:hover,.hbtn:hover{border-color:#4fb6d8;color:#e8fbff;box-shadow:0 0 14px #36c6ff40}
+#tools svg,.hbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hbtn[aria-pressed=true]{color:#8ff3ff;border-color:#4fb6d8}
+#ring{position:fixed;left:calc(var(--stage-l,0px) + var(--stage-w,100vw) / 2);top:calc(var(--stage-t,0px) + var(--stage-h,100vh) / 2);
+  width:calc(min(var(--stage-w,100vw),var(--stage-h,100vh)) * .97);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;opacity:0;transition:opacity .8s}
+body[data-focus=all] #ring{opacity:1}
+#ring i,#ring b{position:absolute;inset:0;border-radius:50%}
+#ring i{border:1px dashed #6fe7ff1f;animation:spin 140s linear infinite}
+#ring b{inset:3.5%;border:1px solid #6fe7ff12;-webkit-mask:repeating-conic-gradient(#000 0 1.2deg,transparent 1.2deg 6deg);mask:repeating-conic-gradient(#000 0 1.2deg,transparent 1.2deg 6deg);
+  border-width:6px;border-color:#6fe7ff14;animation:spin 220s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
 [hidden]{display:none!important}
-@media (max-width:820px){
-  #sheet{left:0;right:0;width:auto;top:auto;bottom:0;max-height:52vh;max-height:52dvh;border-radius:22px 22px 0 0;padding:6px 16px calc(env(safe-area-inset-bottom) + 92px);transition:max-height .35s}
-  #sheet.min{max-height:calc(env(safe-area-inset-bottom) + 196px);overflow:hidden}
-  #sheet.away{max-height:0;padding:0;border:0;overflow:hidden}
-  #fresh{display:none}
-  #grip{display:block;margin:0 auto 6px;width:56px;height:22px;background:none;border:0;cursor:pointer;position:relative}
-  #grip:before{content:'';position:absolute;left:12px;right:12px;top:9px;height:4px;border-radius:4px;background:#3b5b86}
-  #sheet h1{font-size:18px;margin:4px 0}
-  #dock{left:10px;right:10px;width:auto;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:3}
-  #bubble{max-height:24vh}
-  .brand b{letter-spacing:3px;font-size:13px}
-  #countdown{display:none}
-  #hint{display:none}
-  #level{width:72px}
-  #login{place-items:end center;padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}
-}
-@media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}}
+/* Phone upright: the panel is a bottom sheet that sits ABOVE the chat bar (never under it). */
+body[data-layout=tall] #sheet{left:0;right:0;width:auto;top:auto;bottom:var(--dock-h,76px);max-height:min(58dvh,calc(100dvh - var(--dock-h,76px) - 130px));
+  border-radius:16px 16px 0 0;border-bottom:0;padding:2px 16px 12px;transition:max-height .35s ease;background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631f2,#030a18f7)}
+body[data-layout=tall] #sheet.min{max-height:124px;overflow:hidden}
+body[data-layout=tall] #sheet.away{max-height:0;padding:0;border:0;overflow:hidden}
+body[data-layout=tall] #grip{display:block;margin:0 auto 4px;width:64px;height:22px;background:none;border:0;cursor:pointer;position:relative}
+body[data-layout=tall] #grip:before{content:'';position:absolute;left:14px;right:14px;top:9px;height:3px;border-radius:3px;background:#3b6a9a}
+body[data-layout=tall] #sheet h1{font-size:18px;margin:2px 0 4px}
+body[data-layout=tall] #dock{left:0;right:0;width:auto;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);background:linear-gradient(180deg,#020812f0,#020812);border-top:1px solid #15304f}
+body[data-layout=tall] #bubble{max-height:24dvh}
+body[data-layout=tall] #crumbs button{font-size:10.5px;letter-spacing:.5px}
+body[data-layout=tall] .brand{gap:8px}
+body[data-layout=tall] #fresh,body[data-layout=tall] #countdown,body[data-layout=tall] #hint{display:none}
+body[data-layout=tall] .brand b{letter-spacing:3px;font-size:13px}
+body[data-layout=tall] #level{width:72px}
+body[data-layout=tall] #login{place-items:end center;padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}
+body[data-layout=tall] #tools button{width:34px;height:34px}
+/* Phone on its side: brain on the left, panel and chat in one column on the right. */
+body[data-layout=wide]{--col:min(46vw,430px)}
+body[data-layout=wide] header{padding-top:calc(env(safe-area-inset-top) + 4px);padding-bottom:4px}
+body[data-layout=wide] .brand b{letter-spacing:3px;font-size:12px}
+body[data-layout=wide] #fresh,body[data-layout=wide] #countdown,body[data-layout=wide] #hint{display:none}
+body[data-layout=wide] #sheet{left:auto;right:calc(env(safe-area-inset-right) + 8px);top:calc(env(safe-area-inset-top) + 46px);bottom:calc(var(--dock-h,64px) + 6px);width:var(--col);padding:10px 14px 12px}
+body[data-layout=wide] #sheet h1{font-size:17px;margin:4px 0}
+body[data-layout=wide] #dock{left:auto;right:calc(env(safe-area-inset-right) + 8px);bottom:calc(env(safe-area-inset-bottom) + 6px);width:var(--col)}
+body[data-layout=wide] #bubble{max-height:32dvh;margin-bottom:6px}
+body[data-layout=wide] #heard{-webkit-line-clamp:1}
+body[data-layout=wide] .round{width:38px;height:38px}
+body[data-layout=wide] #ask{padding:4px}
+body[data-layout=wide] #tools{flex-direction:row}
+body[data-layout=wide] #tools button{width:34px;height:34px}
+body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe-area-inset-right) + 16px)}
+@media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}#ring i,#ring b{animation:none}}
 </style>
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="veil"></div>
@@ -151,7 +196,9 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 <header>
   <button id="back" hidden aria-label="Zoom out">‹</button>
   <div class="brand"><b>JARVIS</b><nav id="crumbs" aria-label="Location"></nav></div>
-  <div class="right"><span id="fresh"></span><small id="countdown">Owner HQ</small><button id="lock" hidden>Lock</button></div>
+  <div class="right"><span id="fresh"></span><small id="countdown">Owner HQ</small>
+    <button id="panelBtn" class="hbtn" hidden aria-pressed="false" aria-label="Show or hide the panel" title="Panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></svg></button>
+    <button id="lock" hidden>Lock</button></div>
 </header>
 <form id="login" autocomplete="off">
 <div>
@@ -196,6 +243,12 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
     <button type="button" class="round" id="voice" aria-pressed="false" aria-label="Spoken answers"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
   </form>
   <div id="notice" role="status"></div>
+</div>
+<div id="ring" aria-hidden="true"><i></i><b></b></div>
+<div id="tools" hidden role="toolbar" aria-label="Brain view">
+  <button id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button id="recenter" aria-label="Recenter the view" title="Recenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
 </div>
 <div id="hint">Drag to turn · Scroll or pinch to zoom · Tap a region</div>
 <script>
@@ -282,7 +335,7 @@ function lock(reason=''){
   release();clearAsset();stopVoice();
   generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
   focus={kind:'all'};labelsFor=null;nodes=[];childDirty=true;flyHome();
-  $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=true;$('#login').hidden=false;
+  $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=$('#tools').hidden=$('#panelBtn').hidden=true;$('#login').hidden=false;
   $('#error').textContent=reason;
   deadline=0;$('#countdown').textContent='Owner HQ';$('#fresh').textContent='';
   $('#question').value=$('#key').value='';
@@ -591,7 +644,12 @@ const mat={
 };
 const cam={target:[0,-.06,0],yaw:-1.0,pitch:.36,dist:3.4},goal={...cam,target:[...cam.target]};
 let mvp=new Float32Array(16),eye=[0,0,3],off=[0,0],lastInput=-1e9,dims=[1,1];
-function fitDist(){const asp=dims[0]/dims[1],t=Math.tan(Math.PI/8);return Math.max(1.3/t,(asp<.8?1.16:1.05)/(t*asp));}
+// The brain fills the stage: the part of the screen the panel and chat leave free (Dec 16 v3).
+function fitDist(){
+  const W=innerWidth,H=innerHeight,t=Math.tan(Math.PI/8),asp=W/H;
+  const fw=Math.max(.3,(stage.r-stage.l)/W),fh=Math.max(.3,(stage.b-stage.t)/H);
+  return Math.max(1.12/(t*fh),1.16/(t*asp*fw));
+}
 function flyHome(){goal.target=[0,-.06,0];goal.dist=fitDist();goal.pitch=.3;}
 function flyTo(target,normal,dist){
   goal.target=[...target];goal.dist=dist;
@@ -608,8 +666,7 @@ function updateCamera(dt){
   const up=Math.abs(cam.pitch)>1.45?[0,0,-1]:[0,1,0];
   const asp=dims[0]/dims[1];
   mvp.set(mat.mul(mat.persp(Math.PI/4,asp,.02,40),mat.look(eye,cam.target,up)));
-  const phone=innerWidth<=820,sheet=!$('#sheet').hidden;
-  const want=!$('#login').hidden?[0,phone?.42:0]:phone?[0,sheet&&!$('#sheet').classList.contains('away')?($('#sheet').classList.contains('min')?.15:.36):0]:[sheet?-Math.min(390,innerWidth*.38)/innerWidth:0,sheet?.06:0];
+  const want=!$('#login').hidden?(layout==='wide'?[-.42,0]:[0,layout==='desk'?0:.42]):[(stage.l+stage.r)/innerWidth-1,1-(stage.t+stage.b)/innerHeight];
   off=off.map((v,i)=>v+(want[i]-v)*k);
 }
 function project(p){
@@ -617,11 +674,39 @@ function project(p){
   if(w<=.01)return null;
   return [((x/w+off[0])*.5+.5)*innerWidth,(.5-(y/w+off[1])*.5)*innerHeight,w];
 }
+// ── layout (Dec 16 v3) ── desk; tall = phone upright (panel is a bottom sheet above the chat bar); wide = phone on its
+// side (brain left, panel and chat in a right column). The stage is what the panel and chat leave free.
+let layout='desk',stage={l:0,t:0,r:innerWidth,b:innerHeight},stageQueued=false,toolsBox=null;
+function pickLayout(){const w=innerWidth,h=innerHeight;return h<=520&&w>h?'wide':w<=820?'tall':'desk';}
+function measureStage(){
+  stageQueued=false;
+  const W=innerWidth,H=innerHeight,body=document.body,bare=body.classList.contains('bare');
+  const head=$('header').getBoundingClientRect().bottom;
+  const sh=$('#sheet').hidden||bare&&layout!=='tall'?null:$('#sheet').getBoundingClientRect();
+  const dk=$('#dock').hidden?null:$('#dock').getBoundingClientRect();
+  // Notch side on a phone held sideways: the header's left padding is env(safe-area-inset-left) + 14px.
+  let l=Math.max(0,(parseFloat(getComputedStyle($('header')).paddingLeft)||14)-14),t=head,r=W,b=H;
+  if(layout==='desk'){if(sh)r=sh.left-10;if(dk)b=dk.top-6;}
+  else if(layout==='tall'){b=Math.min(sh&&sh.height>6?sh.top:H,dk?dk.top:H)-4;}
+  else{if(!bare)r=Math.min(sh?sh.left:W,dk?dk.left:W)-8;b=H-4;}
+  if(r-l<120)r=l+120;if(b-t<120)b=t+120;
+  const moved=Math.abs(r-stage.r)+Math.abs(b-stage.b)+Math.abs(t-stage.t)>2;
+  stage={l,t,r,b};
+  const tb=$('#tools').hidden?null:$('#tools').getBoundingClientRect();
+  toolsBox=tb&&tb.width?{x:tb.left+tb.width/2,y:tb.top+tb.height/2,w:tb.width+8,h:tb.height+8}:null;
+  const st=document.documentElement.style,px=v=>Math.round(v)+'px';
+  st.setProperty('--stage-l',px(l));st.setProperty('--stage-t',px(t));st.setProperty('--stage-r',px(W-r));st.setProperty('--stage-b',px(H-b));
+  st.setProperty('--stage-w',px(r-l));st.setProperty('--stage-h',px(b-t));st.setProperty('--dock-h',px(dk?H-dk.top:0));
+  if(moved&&focus?.kind==='all')goal.dist=fitDist();
+}
+function measureSoon(){if(!stageQueued){stageQueued=true;requestAnimationFrame(measureStage);}}
 function resize(){
+  layout=pickLayout();document.body.dataset.layout=layout;labelsFor=null;
   const dpr=Math.min(devicePixelRatio||1,lite?2:2);
   dims=[innerWidth,innerHeight];
   canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);
   if(glOk)gl.viewport(0,0,canvas.width,canvas.height);
+  measureStage();
   if(focus.kind==='all')goal.dist=fitDist();
 }
 addEventListener('resize',resize);
@@ -732,15 +817,18 @@ function go(next,{fly=true,keepMode=false}={}){
   if(!keepMode&&next.kind!=='node')mode='status';
   focus=next;childDirty=true;labelsFor=null;
   if(next.kind==='project'){selected=next.key;}else if(next.kind==='all'){selected='all';}
-  if(fly){
-    if(next.kind==='all')flyHome();
-    else if(next.kind==='chat')flyTo([0,.06,.06],null,.78);
-    else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
-    else{const r=regionOf(next.kind==='project'?next.key:next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
-  }
+  if(fly)flyFocus(next);
   $('#back').hidden=next.kind==='all';
-  if(innerWidth<=820){$('#sheet').classList.toggle('min',next.kind==='all');$('#sheet').classList.toggle('away',next.kind==='chat');}
+  document.body.dataset.focus=next.kind;
+  if(layout==='tall'){$('#sheet').classList.toggle('min',next.kind==='all');$('#sheet').classList.remove('away');}
+  measureSoon();
   renderPanel();renderCrumbs();
+}
+function flyFocus(next){
+  if(next.kind==='all')flyHome();
+  else if(next.kind==='chat')flyTo([0,.06,.06],null,.78);
+  else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
+  else{const r=regionOf(next.kind==='project'?next.key:next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
 }
 function back(){
   if(focus.kind==='node')go(focus.parent);
@@ -776,7 +864,7 @@ function labelList(){
       on:focusIndex()===r.i,region:r.i,act:()=>go(r.side?{kind:'project',key:r.key}:{kind:r.key})});
   }
   if(focus.kind!=='all'&&focus.kind!=='chat'){
-    const max=innerWidth<=820?10:18;
+    const max=layout==='desk'?18:10;
     nodes.slice(0,max).forEach((nd,k)=>out.push({id:'n'+k,node:true,pos:add(nd.pos,nd.normal,.012),normal:null,text:nd.name,tint:itemColor[nd.type]||'#9ed2ff',
       on:focus.kind==='node'&&focus.node===nd,act:()=>openNode(nd)}));
   }
@@ -797,12 +885,15 @@ function syncLabels(){
     el.setAttribute('aria-pressed',String(!!l.on));
   }
   for(const [id,el] of labelEls)if(!keep.has(id)){el.remove();labelEls.delete(id);}
+  for(const l of labelData){const el=labelEls.get(l.id);el.hidden=false;l.w=el.offsetWidth||l.text.length*7+40;l.h=el.offsetHeight||28;}
   labelsFor=focus;
 }
 function placeLabels(){
   if(labelsFor!==focus)syncLabels();
-  const zoomed=focus.kind!=='all';
-  for(const l of labelData){
+  const zoomed=focus.kind!=='all',placed=toolsBox?[toolsBox]:[];
+  // The focused label first, then regions, then items; each one is kept inside the stage and nudged off the others.
+  const order=labelData.slice().sort((a,b)=>(b.on?2:0)+(b.node?0:1)-(a.on?2:0)-(a.node?0:1));
+  for(const l of order){
     const el=labelEls.get(l.id);if(!el)continue;
     const s=project(l.pos);
     let vis=!!s&&$('#login').hidden;
@@ -815,7 +906,18 @@ function placeLabels(){
     if(vis&&focus.kind==='node'&&l.node&&!l.on)alpha*=.6;
     vis=vis&&alpha>.04&&s[0]>-80&&s[0]<innerWidth+80&&s[1]>-40&&s[1]<innerHeight+40;
     el.hidden=!vis;
-    if(vis){el.style.opacity=alpha.toFixed(2);el.style.transform='translate('+(s[0]|0)+'px,'+(s[1]|0)+'px) translate(-50%,-50%)';el.style.pointerEvents=alpha>.3?'auto':'none';}
+    if(vis){
+      const w=l.w||80,h=l.h||28;
+      let x=stage.r-stage.l<w+8?(stage.l+stage.r)/2:Math.min(Math.max(s[0],stage.l+w/2+4),stage.r-w/2-4);
+      let y=Math.min(Math.max(s[1],stage.t+h/2+2),stage.b-h/2-2);
+      for(const k of [0,1,-1,2,-2]){
+        const yy=y+k*(h+4);
+        if(yy<stage.t+h/2||yy>stage.b-h/2)continue;
+        if(!placed.some(q=>Math.abs(q.x-x)<(q.w+w)/2+3&&Math.abs(q.y-yy)<(q.h+h)/2+2)){y=yy;break;}
+      }
+      placed.push({x,y,w,h});
+      el.style.opacity=alpha.toFixed(2);el.style.transform='translate('+(x|0)+'px,'+(y|0)+'px) translate(-50%,-50%)';el.style.pointerEvents=alpha>.3?'auto':'none';
+    }
   }
 }
 // ── gestures ──
@@ -856,7 +958,7 @@ function zoomBy(f){
   goal.dist=Math.max(min,Math.min(max,goal.dist*f));
 }
 function nearestRegion(x,y){
-  let best=null,bd=innerWidth<=820?95:80;
+  let best=null,bd=layout==='desk'?80:95;
   for(const r of regionSet){
     if(r.key==='core')continue;
     if(r.side&&!data?.projects.some(p=>p.key===r.key))continue;
@@ -1104,6 +1206,7 @@ function renderPanel(){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';
     $('#answer').textContent='Type or tap the mic: it works like a message in HQ #general, so Jarvis can check things and start work. Your message and his replies also post in HQ, and approvals, merges and updates are confirmed there.';
     out.push(section('This session',...chat.length?chat.map(t=>md(element('div','','turn '+t.who),t.text)):[element('p','Nothing asked yet.')]));
+    requestAnimationFrame(()=>{const sh=$('#sheet');sh.scrollTop=sh.scrollHeight;});
   }else if(f.kind==='node'){
     const nd=f.node,p=nd.project;
     if(nd.agentInfo){
@@ -1144,7 +1247,7 @@ async function openAsset(p,item){
   clearAsset();
   const viewer=$('#viewer'),controller=transfer=new AbortController();
   viewer.textContent='Loading from Jarvis…';
-  if(innerWidth<=820)$('#sheet').classList.remove('min');
+  if(layout==='tall')$('#sheet').classList.remove('min');
   burst[LIB]=1.4;
   try{
     const r=await fetch((item.task?'/outputs/':'/library/')+p.key+'/'+item.id,{headers:headers(),signal:controller.signal});
@@ -1233,6 +1336,7 @@ async function askJarvis(q,spoken=false){
     const r=regionOf(local[0]);if(r)burst[r.i]=1.5;
     say(text);return;
   }
+  const askedFrom=focus.kind;
   go({kind:'chat'});
   $('#bubble').classList.add('thinking');$('#bubble').textContent='Thinking';
   thinking=1;
@@ -1245,7 +1349,8 @@ async function askJarvis(q,spoken=false){
     chat.push({who:'jarvis',text});
     const hits=mentioned(text);
     for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}
-    if(hits.length===1&&r.ok)setTimeout(()=>{if(focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
+    // Asked from the brain: fly to the one project the answer is about. Asked in Talk: stay in the conversation.
+    if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
     else if(focus.kind==='chat')renderPanel();
     if(r.ok)say(text);
   }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';}}
@@ -1259,7 +1364,7 @@ $('#ask').onsubmit=e=>{
   $('#question').value='';notice('');
   askJarvis(q);
 };
-$('#question').onfocus=()=>{if(innerWidth<=820)$('#sheet').classList.add('min');};
+$('#question').onfocus=()=>{if(layout==='tall')$('#sheet').classList.add('min');};
 // ── listening: a visible bar with the microphone's name, a live level meter and a clock; stops on a pause, a tap or one minute ──
 // Dec 16 (owner, video): the PC's default mic (a headset) sent silence, the meter stayed flat and the page dropped the
 // recording without saying which mic it was using. Now the mic is named and can be switched, quiet input still moves
@@ -1464,7 +1569,7 @@ async function refresh(retried=false){
     pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
     const first=!data;
     data=next;
-    if(first){$('#login').hidden=true;$('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=false;$('#hint').style.opacity='1';setTimeout(()=>$('#hint').style.opacity='0',6000);
+    if(first){$('#login').hidden=true;$('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#tools').hidden=$('#panelBtn').hidden=false;measureSoon();$('#hint').style.opacity='1';setTimeout(()=>$('#hint').style.opacity='0',6000);
       go(focus.kind==='all'?{kind:'all'}:focus,{fly:true,keepMode:true});if(paired)rememberDevice();}
     else{noteChanges();childDirty=true;labelsFor=null;if(focus.kind!=='chat')renderPanel();}
     if(first)noteChanges();
@@ -1495,7 +1600,20 @@ addEventListener('pagehide',()=>{if(device){release();token='';}else lock();});
 addEventListener('pageshow',e=>{if(e.persisted&&device&&!token)resume().then(ok=>ok?refresh():lock('Pair again to reconnect.'));});
 resize();flyHome();Object.assign(cam,{dist:goal.dist*1.5});schedule();
 if(!glOk){$('#labels').hidden=true;notice('3D view unavailable in this browser. Everything else works.');}
-$('#bubble').onclick=()=>{$('#bubble').textContent='';};
+$('#bubble').onclick=()=>{$('#bubble').textContent='';measureSoon();};
+// Brain tools (Dec 16 v3): zoom and recenter without a scroll wheel or pinch.
+$('#zin').onclick=()=>{zoomBy(.78);lastInput=performance.now();};
+$('#zout').onclick=()=>{zoomBy(1.28);lastInput=performance.now();};
+$('#recenter').onclick=()=>{flyFocus(focus);lastInput=performance.now();};
+// Panel: put it away to give the brain the whole screen (desk and wide), or fold the sheet (tall).
+function setBare(on){document.body.classList.toggle('bare',on);$('#panelBtn').setAttribute('aria-pressed',String(on));store.set('jarvis.bare',on?'1':'');measureSoon();setTimeout(measureSoon,420);}
+$('#panelBtn').onclick=()=>{
+  if(layout==='tall'){const sh=$('#sheet');sh.classList.remove('away');sh.classList.toggle('min');measureSoon();}
+  else setBare(!document.body.classList.contains('bare'));
+};
+if(store.get('jarvis.bare')==='1')setBare(true);
+if(window.ResizeObserver){const ro=new ResizeObserver(measureSoon);ro.observe($('#sheet'));ro.observe($('#dock'));ro.observe($('header'));}
+$('#sheet').addEventListener('transitionend',measureSoon);
 if(remote&&device){
   $('#pairStatus').textContent='Reconnecting this remembered device…';
   resume().then(ok=>{$('#pairStatus').textContent='';if(ok)refresh();});
