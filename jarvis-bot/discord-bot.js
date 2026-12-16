@@ -239,6 +239,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” lists the PA PC through its worker. Nothing is copied or changed.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
@@ -357,7 +358,8 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     // Dec 16: Drive files per project (names and links, refreshed in the background) and backend state.
     const drive=require('./brain-drive').shared(),supa=require('./supabase-status').shared();
     for(const p of view.projects.slice(1)){p.drive=drive.files(p.key);const b=supa.get(p.key);if(b)p.backend=b;}
-    return {...view,agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status()};
+    return {...view,agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status(),
+      sweep:require('./sweep').current()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
@@ -501,6 +503,18 @@ async function onMessage(msg) {
     if(/^(?:supabase(?: status)?|(?:retro|arcade) backend(?: status)?|is (?:the )?(?:retro |arcade )?(?:backend|supabase) (?:up|running|paused)\??)[.!?]*$/i.test(text.trim())){
       const s=require('./supabase-status').shared();
       return withTyping(msg.channel,async()=>send(msg.channel,s.text(await s.check(cfg))));
+    }
+    // Dec 16 (owner): the file sweep. Lists only; nothing is copied or changed.
+    if(/^(?:sweep|file sweep|sweep status)[.!?]*$/i.test(text.trim()))return send(msg.channel,require('./sweep').text(require('./sweep').current()));
+    if(/^sweep pa(?: pc)?[.!?]*$/i.test(text.trim())){
+      if(tasks.busyLabel())return send(msg.channel,'The PA PC is busy with project work. Try `sweep pa` when it finishes.');
+      return withTyping(msg.channel,async()=>{
+        // The worker updates itself from GitHub main first, so it has the read-only inventory command.
+        await tasks.workerOp('selfupdate',cfg,5*60000);
+        const out=await tasks.workerOp('inventory',cfg,30*60000);
+        try{const n=require('./sweep').savePa(out);return send(msg.channel,'PA PC listed ('+n+' lines).\n'+require('./sweep').text(require('./sweep').current()));}
+        catch(e){return send(msg.channel,'PA PC sweep didn\'t finish: '+String(e.message).slice(0,200));}
+      });
     }
     if(/^brain (?:drive|docs|files)(?: status)?[.!?]*$/i.test(text.trim())){
       const d=require('./brain-drive').shared();

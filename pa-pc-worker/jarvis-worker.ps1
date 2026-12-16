@@ -14,6 +14,7 @@
 #   selfupdate replace this script with pa-pc-worker/jarvis-worker.ps1 from server-hub main ON GITHUB (fetched here with
 #              this PC's own GitHub sign-in, never sent by Jarvis), after a syntax check; the old copy is kept as .prev
 #   tools      update Claude Code and Codex on this PC
+#   inventory  read-only file sweep: work files and git repos, one JSON line each (Dec 16)
 # 'Continue' on purpose: Windows PowerShell turns any stderr line from git/claude into a terminating error under
 # 'Stop' (git prints progress there even on success). Failures are checked through exit codes instead.
 $ErrorActionPreference = 'Continue'
@@ -42,7 +43,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -136,6 +137,55 @@ switch ($action) {
     & shutdown.exe /r /t 60 /c 'Jarvis: restart requested by the owner (autologin will sign back in).' 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "Windows refused the restart (code $LASTEXITCODE)." }
     Write-Output 'Windows accepted the restart (60 seconds notice). Automatic sign-in is intended to restore desktop access; updates may take longer. Check `recovery check` after it returns.'; exit 0
+  }
+  'inventory' {
+    # Read-only file sweep for Jarvis (Dec 16, owner: "a file sweep across the FL PC and PA PC to make sure information
+    # is on Jarvis and organized"). Lists work files (documents, decks, sheets, media) and git repos with work not on
+    # GitHub. Never opens, moves or changes a file. One JSON object per line: type file, repo or root.
+    $skip = @('node_modules','.git','.venv','venv','__pycache__','.cache','.next','dist','obj','bin','.vs','.idea','Binaries','Intermediate',
+      'DerivedDataCache','Saved','AppData','$RECYCLE.BIN','System Volume Information','Program Files','Program Files (x86)','Windows','ProgramData',
+      'SteamLibrary','steamapps','Epic Games','XboxGames','Riot Games','Battle.net','WindowsApps','site-packages','.gradle','coverage','.wrangler',
+      '.claude','.codex','.cursor','_jarvis-work')
+    $kinds = @{ pdf='Documents';docx='Documents';doc='Documents';rtf='Documents';md='Documents';txt='Documents'
+      pptx='Presentations';ppt='Presentations';key='Presentations';xlsx='Data';xls='Data';csv='Data'
+      png='Images';jpg='Images';jpeg='Images';webp='Images';gif='Images';heic='Images';svg='Images'
+      mp4='Videos';mov='Videos';mkv='Videos';webm='Videos';mp3='Audio';m4a='Audio';wav='Audio'
+      psd='Design';ai='Design';blend='Design';fbx='Design';zip='Archives';'7z'='Archives';rar='Archives';html='Web pages' }
+    $repoKinds = @('Presentations','Data','Videos','Audio','Design','Archives')
+    $roots = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -gt 0 -and $_.Root -ne 'C:\' } | ForEach-Object { $_.Root })
+    foreach ($f in 'Desktop','Documents','Downloads','OneDrive\Desktop','OneDrive\Documents') { $p = Join-Path $env:USERPROFILE $f; if (Test-Path $p) { $roots += $p } }
+    foreach ($root in $roots) {
+      $listed = 0; $scanned = 0; $stack = New-Object System.Collections.Stack; $stack.Push(@($root, $null))
+      while ($stack.Count -gt 0) {
+        $dir, $inRepo = $stack.Pop()
+        if (-not $inRepo -and (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
+          $inRepo = $dir
+          $o = [ordered]@{ type='repo'; machine='pa-pc'; path=$dir; remote=(& git.exe -C $dir remote get-url origin 2>$null); branch=(& git.exe -C $dir rev-parse --abbrev-ref HEAD 2>$null)
+            dirty=@(& git.exe -C $dir status --porcelain 2>$null).Count; ahead=(& git.exe -C $dir rev-list --count '@{u}..HEAD' 2>$null); last=(& git.exe -C $dir log -1 --format=%cI 2>$null) }
+          Write-Output ($o | ConvertTo-Json -Compress)
+        }
+        try { $entries = [System.IO.Directory]::EnumerateFileSystemEntries($dir) } catch { continue }
+        foreach ($p in $entries) {
+          try { $attr = [System.IO.File]::GetAttributes($p) } catch { continue }
+          $name = [System.IO.Path]::GetFileName($p)
+          if ($attr -band [System.IO.FileAttributes]::Directory) {
+            if ($skip -notcontains $name -and -not ($attr -band [System.IO.FileAttributes]::ReparsePoint)) { $stack.Push(@($p, $inRepo)) }
+            continue
+          }
+          $scanned++
+          $ext = [System.IO.Path]::GetExtension($name).TrimStart('.').ToLower(); $kind = $kinds[$ext]
+          if (-not $kind -or ($inRepo -and $repoKinds -notcontains $kind) -or $listed -ge 25000) { continue }
+          try { $fi = New-Object System.IO.FileInfo $p } catch { continue }
+          if ($ext -eq 'txt' -and $fi.Length -gt 5MB) { continue }
+          $listed++
+          Write-Output ([ordered]@{ type='file'; machine='pa-pc'; root=$root; path=$p; name=$name; ext=$ext; kind=$kind; size=$fi.Length
+            mtime=$fi.LastWriteTimeUtc.ToString('o'); repo=$inRepo } | ConvertTo-Json -Compress)
+        }
+      }
+      Write-Output ([ordered]@{ type='root'; machine='pa-pc'; root=$root; listed=$listed; scanned=$scanned; truncated=($listed -ge 25000) } | ConvertTo-Json -Compress)
+    }
+    Note 'inventory listed'
+    exit 0
   }
   'health' {
     # Read-only machine readings for Jarvis's health checks (Nov 29). One JSON line; every part is best-effort.

@@ -471,6 +471,19 @@ The [private visual brain](../docs/JARVIS_MOBILE.md) is a full-screen 3D brain (
   - Google Docs, Slides, Sheets and PDFs from a **Jarvis Brain** folder in epondboys@gmail.com's Drive, with one subfolder per project (Retro, X3, Hub, Sixes, Crease, Trading). Bridges files come only from the Bridges account's `BRIDGES_DRIVE_FOLDER_ID`. Names and links are refreshed every 10 minutes (`brain-drive.js`); contents are never copied. Set `BRAIN_DRIVE_FOLDER_ID` to use another folder. “Brain drive” in HQ checks it.
   The visual cortex lists all projects' artifacts together. Files download from the brain; they are never run as pages.
 
+**File sweep** (Dec 16, `sweep.js`).
+- **What it lists:**
+  - work files on the FL PC and the PA PC: documents, decks, sheets, media, design files and archives;
+  - git repos with work that isn't on GitHub;
+  - Claude artifacts.
+- **Organized** by project, using path words like lax, crease, retro, x3, trading, bridges and jarvis. Game installs are left out. Names that look personal, legal or financial are held back: they are listed by name only and never copied unless you say so.
+- **Lists only.** Nothing is copied, moved or changed.
+- **Where the lists come from:**
+  - The FL PC list is made on that PC and saved in `~/hub/sweep/`.
+  - The PA PC list comes from the worker's read-only `inventory` command, through “sweep pa” in HQ. The worker updates itself from GitHub main first.
+- **Where to see it:** “Sweep” in HQ summarizes it, and the brain's Sweep view lists everything (where it is, repos to check, files to sort, each project, Claude, private-looking).
+- **Next:** after you sort, Jarvis copies the work files into a tidy library on the Mac.
+
 **Supabase** (`supabase-status.js`): “Supabase status” in HQ, and the Health section of Retro, show whether the rewind-arcade backend is running or paused (free projects pause after about a week without use). The check uses only the publishable key (`SUPABASE_RETRO_URL`, `SUPABASE_RETRO_KEY`); no Supabase account token is stored, so restoring is done in the Supabase dashboard. Jarvis posts in HQ when the state changes.
 
 Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
