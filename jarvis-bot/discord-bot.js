@@ -239,6 +239,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work and nothing it says is used; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” lists the PA PC through its worker. Nothing is copied or changed.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
@@ -325,7 +326,21 @@ client.once(Events.ClientReady, async c => {
 const pocket=require('./pocket').create(tasks,channelId,owners);
 // Dec 16 (owner): every agent on Jarvis with its home and health, for the brain's Agents region. It reads the usage
 // log, so it is rebuilt at most once a minute (the brain refreshes every few seconds).
-let rosterCache=null;
+let rosterCache=null,workplaceCache=null,workplaceRig=null;
+// Dec 16 (owner): the agent workplace (workplace.js): Builder manager, Context manager, Auditor, Cost manager.
+function workshop(){return workplaceRig||=require('./workplace-wiring').create({cfg,usageFile:tasks.USAGE_FILE});}
+function proposalText(a){
+  const sc=a.score;
+  return '🛠️ **Builder manager proposes `'+a.id+'`** · '+require('./workplace').JOBS[a.job].label+' on '+a.project+'. It learned from '+a.lessons+' tasks Claude and Codex did there.'+
+    (a.job==='build'?' Building is graded once local agents can build in a scratch copy, so for now it only collects lessons.':sc?' First audit: '+sc.passed+' of '+sc.runs+' passed.':'')+
+    '\n`approve agent '+a.id+'` starts it in shadow mode (graded, not used) · `decline agent '+a.id+'`';
+}
+function workplaceView(){
+  if(workplaceCache&&Date.now()-workplaceCache.at<60000)return workplaceCache.value;
+  const w=workshop(),value=w.wp.summary(w.lessons(tasks.allTasks()),w.usage());
+  workplaceCache={at:Date.now(),value};
+  return value;
+}
 function brainRoster(analysis,voice,live){
   if(rosterCache&&Date.now()-rosterCache.at<60000)return rosterCache.value;
   let screen=null;
@@ -359,7 +374,7 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     const drive=require('./brain-drive').shared(),supa=require('./supabase-status').shared();
     for(const p of view.projects.slice(1)){p.drive=drive.files(p.key);const b=supa.get(p.key);if(b)p.backend=b;}
     return {...view,agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status(),
-      sweep:require('./sweep').current()};
+      sweep:require('./sweep').current(),workplace:(()=>{try{return workplaceView();}catch{return null;}})()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
@@ -503,6 +518,33 @@ async function onMessage(msg) {
     if(/^(?:supabase(?: status)?|(?:retro|arcade) backend(?: status)?|is (?:the )?(?:retro |arcade )?(?:backend|supabase) (?:up|running|paused)\??)[.!?]*$/i.test(text.trim())){
       const s=require('./supabase-status').shared();
       return withTyping(msg.channel,async()=>send(msg.channel,s.text(await s.check(cfg))));
+    }
+    // Dec 16 (owner): the agent workplace. Approving an agent only starts it in shadow mode (graded, not used).
+    const wpCmd=/^(?:workplace|agent workplace)(?: (status|propose))?[.!?]*$/i.exec(text.trim());
+    const agentCmd=/^(approve|decline|pause|resume|audit) agent ([a-z0-9-]{3,60})[.!?]*$/i.exec(text.trim());
+    if(wpCmd||agentCmd){
+      const w=workshop(),all=()=>w.lessons(tasks.allTasks());
+      workplaceCache=null;
+      if(wpCmd&&wpCmd[1]?.toLowerCase()==='propose'){
+        if(tasks.busyLabel())return send(msg.channel,'Jarvis is busy with project work; the Builder manager will look when it\'s idle.');
+        return withTyping(msg.channel,async()=>{
+          const made=await w.wp.propose(all());
+          workplaceCache=null;
+          return send(msg.channel,made.length?made.map(proposalText).join('\n\n'):'The Builder manager found no job with enough new lessons for another agent yet.\n'+w.wp.text(workplaceView()));
+        });
+      }
+      if(wpCmd)return send(msg.channel,w.wp.text(workplaceView()));
+      const verb=agentCmd[1].toLowerCase(),id=agentCmd[2].toLowerCase();
+      if(verb==='audit')return withTyping(msg.channel,async()=>{
+        const r=await w.wp.audit(id,all(),{limit:4,fresh:false}).catch(e=>({error:e.message}));
+        workplaceCache=null;
+        if(r.error)return send(msg.channel,r.error);
+        const sc=r.agent.score;return send(msg.channel,'Audited `'+id+'`: '+sc.passed+'/'+sc.runs+' passed.\n'+Object.entries(r.agent.graded||{}).slice(-4).map(([t,g])=>'- '+t+': '+(g.pass?'pass':'fail')+' ('+g.how+') · '+g.note).join('\n'));
+      });
+      const a=w.wp.set(id,{approve:'shadow',decline:'declined',pause:'paused',resume:'shadow'}[verb]);
+      workplaceCache=null;
+      if(!a)return send(msg.channel,'No agent `'+id+'`. `workplace` lists them.');
+      return send(msg.channel,'`'+id+'` is now '+({shadow:'in shadow mode: the Auditor grades it on each new task Claude and Codex finish on '+a.project+'; nothing it says is used yet.',declined:'declined. The Builder manager won\'t propose it again for 30 days.',paused:'paused.',proposed:'still waiting for approval.'}[a.status]||a.status));
     }
     // Dec 16 (owner): the file sweep. Lists only; nothing is copied or changed.
     if(/^(?:sweep|file sweep|sweep status)[.!?]*$/i.test(text.trim()))return send(msg.channel,require('./sweep').text(require('./sweep').current()));
@@ -953,6 +995,17 @@ setInterval(async () => {
     const changed=list.filter(s=>s.changed);
     if(changed.length)await send(await homeChannel(),require('./supabase-status').shared().text(changed));
   }).catch(e=>console.error('supabase status:',e.message));
+  // The agent workplace, at most every 6 hours and only when Jarvis is idle: proposals and promotion news only.
+  if(!tasks.busyLabel()&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
+    globalThis.__workplaceTick=Date.now();
+    (async()=>{
+      const w=workshop(),all=w.lessons(tasks.allTasks());
+      const made=await w.wp.propose(all,{max:2}),ready=await w.wp.tick(all);
+      workplaceCache=null;
+      const lines=[...made.map(proposalText),...ready.map(a=>'🛠️ **Auditor:** `'+a.id+'` passed '+a.score.passed+' of '+a.score.runs+' graded runs. It has earned promotion; using its work live is the next step.')];
+      if(lines.length)await send(await homeChannel(),lines.join('\n\n'));
+    })().catch(e=>console.error('workplace:',e.message));
+  }
   // The voice agent checks itself hourly, repairs what it can and posts only when voice breaks or recovers.
   require('./voice-agent').shared().watch({post:async text=>send(await homeChannel(),text)}).catch(e=>console.error('voice agent:',e.message));
 }, 10 * 60 * 1000);

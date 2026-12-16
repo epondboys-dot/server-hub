@@ -902,6 +902,14 @@ async function verifyProject(t,cfg,wt,machine,policy) {
   },save,policy);
 }
 
+// The last error Codex printed as a JSON event (--json), e.g. a usage limit or a rejected model.
+function codexError(out) {
+  let message = '';
+  for (const line of String(out || '').split('\n')) {
+    try { const e = JSON.parse(line); const m = e.type === 'error' ? e.message : e.type === 'turn.failed' ? e.error && e.error.message : null; if (m) message = String(m); } catch {}
+  }
+  return message.slice(0, 500);
+}
 function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true, check = false, home = HOME) {
   return new Promise((resolve, reject) => {
     const env = { ...(check ? {LANG:'en_US.UTF-8',JARVIS_PROJECT_CHECK:'1'} : process.env), HOME:home, PATH: (check ? '/opt/homebrew/opt/node@24/bin:' : '')+'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:' + path.join(HOME,'bin') };
@@ -932,7 +940,11 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
       clearTimeout(timer); if (running?.child === control) running = null;
       if (code === 0 && !expired) resolve(check && bin===X3_PY ? err.trim() : out.trim());
       else {
-        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(err || out).trim().slice(-600);
+        // Dec 16 (T80-T82): Codex reports its real error as a JSON event on stdout; stderr only said "Reading additional
+        // input from stdin...", so the owner saw no reason and usage limits weren't recognised.
+        const agentError=label==='Codex'?codexError(out):'';
+        const quietErr=String(err).replace(/^Reading (?:additional input|prompt) from stdin\.\.\.\s*$/gm,'').trim();
+        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(agentError||quietErr||out).trim().slice(-600)+(expired&&!/timed out/.test(quietErr)?' (timed out)':'');
         const failure = new Error(`${label} stopped (code ${code}). ${detail}`);
         if(check) {
           failure.checkReason=detail;
@@ -2831,5 +2843,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

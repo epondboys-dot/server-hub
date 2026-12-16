@@ -106,6 +106,9 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 #rec b{font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #level{width:96px;height:24px;flex:none}
 #clock{font-variant-numeric:tabular-nums;font-size:12px;opacity:.85;flex:none}
+#recPause{flex:none;width:34px;height:30px;border-radius:9px;border:1px solid #b65a6d;background:#3a1622;color:#ffd7de;font:600 12px/1 inherit;cursor:pointer}
+#rec[data-state=send] #recPause,#rec[data-state=paused] i{display:none}
+#rec[data-state=paused] #level{opacity:.35}
 #rec[data-state=send]{background:#071a2ce6;border-color:#2f6d99;color:#cfeaff}
 #rec[data-state=send] i{background:#6fe7ff;animation:blink 1s infinite}
 #rec[data-state=send] #level,#rec[data-state=send] #clock{display:none}
@@ -181,7 +184,7 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
   <small id="budget"></small>
 </aside>
 <div id="dock" hidden>
-  <div id="rec" hidden role="status"><i></i><b id="recText">Listening</b><canvas id="level" width="192" height="48"></canvas><span id="clock"></span></div>
+  <div id="rec" hidden role="status"><i></i><b id="recText">Listening</b><canvas id="level" width="192" height="48"></canvas><span id="clock"></span><button id="recPause" type="button" aria-label="Pause recording">❚❚</button></div>
   <div id="micline" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micName"></span><select id="micPick" aria-label="Microphone" hidden></select></div>
   <div id="heard"></div>
   <div id="bubble" aria-live="polite"></div>
@@ -1044,6 +1047,23 @@ function renderPanel(){
       $('#answer').textContent=s.total+' agents: '+s.healthy+' healthy'+(s.watch+s.failing?', '+(s.watch+s.failing)+' need a look':'')+'. Health comes from verified checks, your ratings and failures, never from what an agent says about its own work.';
       const m=element('div','','metrics');
       for(const [label,n] of [['Healthy',s.healthy],['Need a look',s.watch+s.failing],['Unproven or idle',s.unproven+s.idle]]){const el=element('div','');el.append(element('b',String(n)),element('small',label));m.append(el);}
+      // Dec 16 (owner): the agent workplace. Local agents learn jobs from Claude and Codex; the owner approves each one.
+      const wp=data.workplace;
+      if(wp){
+        const tint={proposed:['Waiting for you','#ffc87c'],shadow:['Shadow','#aebdfa'],paused:['Paused','#6f93b8']};
+        const rate=a=>a.score.runs?a.score.passed/a.score.runs:null;
+        const wpAgent=a=>{const r=rate(a);return {id:'wp-'+a.id,name:a.id,group:'Workplace',home:JARVIS,project:a.project,
+          health:a.ready?'healthy':r==null?'unproven':r>=.8?'healthy':r>=.5?'watch':'failing',
+          line:a.label+' · '+a.status+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),
+          detail:[a.status==='proposed'?'Proposed by the Builder manager. Approve in HQ: “approve agent '+a.id+'” (starts in shadow mode, graded and not used).':
+            a.status==='shadow'?'In shadow mode: graded on each new task Claude and Codex finish on '+a.project+'. Nothing it says is used yet.':'Paused.',
+            ...a.recent.map(g=>g.task+': '+(g.pass?'pass':'fail')+' ('+g.how+') · '+g.note)]};};
+        out.push(section('Workplace',...wp.managers.map(mg=>row(mg.name,'',mg.line)),
+          ...wp.agents.map(a=>{const [label,color]=a.ready?['Ready to promote','#7dffa1']:tint[a.status]||[a.status,'#aebdfa'];
+            return goRow(a.id,label,a.label+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),color,()=>openAgent(wpAgent(a)),false);}),
+          ...wp.cost.slice(0,4).map(c=>row('Paid · '+c.project+' '+(wp.jobs[c.job]||c.job).toLowerCase(),c.runs+' runs',c.minutes+' min in 14 days'+(c.cost?' · about $'+c.cost.toFixed(2)+' of subscription use':''))),
+          element('p',wp.agents.some(a=>a.status==='proposed')?'Approve in HQ: “approve agent <id>”. Approved agents start in shadow mode.':'Ask in HQ: “workplace propose” to look for agents to build.','where')));
+      }
       out.push(section('Overview',m,element('p','All of them live on '+JARVIS+(s.remote?', except Sixes and Crease builds, which run on the PA PC':'')+'. Claude Code and Codex run their tools here and think in Anthropic\'s and OpenAI\'s clouds through your subscriptions.','where')));
       for(const g of r.groups){const list=r.agents.filter(a=>a.group===g);if(list.length)out.push(section(g,...list.map(agentRow)));}
       out.push(section('Build outcomes by project · 14 days',...agentView(data.agents||[])));
@@ -1234,7 +1254,7 @@ const micName=label=>String(label||'').replace(/^(?:Default|Communications) - /,
 function showRec(state,text){
   const bar=$('#rec');bar.hidden=!state;bar.dataset.state=state||'';
   if(text)$('#recText').textContent=text;
-  if(state!=='listen'&&!$('#micline').classList.contains('keep'))$('#micline').hidden=true;
+  if(state!=='listen'&&state!=='paused'&&!$('#micline').classList.contains('keep'))$('#micline').hidden=true;
 }
 async function showMics(track,keep=false){
   const name=micName(track?.label),pick=$('#micPick');
@@ -1254,9 +1274,9 @@ $('#micPick').onchange=()=>{
   $('#micline').classList.remove('keep');stopVoice();
   if(again)listen();else notice('Microphone changed. Tap the mic to try it.');
 };
-function startMeter(stream,onPause,name){
+function startMeter(stream,onPause,name,onLimit){
   const bars=new Array(24).fill(0),c=$('#level').getContext('2d');
-  const m=meter={start:performance.now(),heard:false,quiet:performance.now(),peak:0,measured:false,warned:false,raf:0};
+  const m=meter={start:performance.now(),heard:false,quiet:performance.now(),peak:0,measured:false,warned:false,raf:0,paused:false,pausedMs:0,pauseAt:0};
   try{
     if(audioCtx){
       if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
@@ -1271,6 +1291,10 @@ function startMeter(stream,onPause,name){
   const tick=()=>{
     if(meter!==m)return;
     const now=performance.now();
+    // Dec 16 (owner): pause and resume. Paused time doesn't count toward the minute and never auto-sends.
+    if(m.paused){m.raf=requestAnimationFrame(tick);return;}
+    const active=now-m.start-m.pausedMs;
+    if(active>=MAX_SECONDS*1000){onLimit?.();return;}
     let rms=0;
     if(m.an&&audioCtx.state==='running'){
       m.measured=true;
@@ -1286,10 +1310,10 @@ function startMeter(stream,onPause,name){
     const w=c.canvas.width,h=c.canvas.height,bw=w/bars.length;
     c.clearRect(0,0,w,h);
     bars.forEach((v,i)=>{const bh=Math.max(3,v*h);c.fillStyle=v>.45?'#ff8fa5':'#6c84a8';c.fillRect(i*bw+2,(h-bh)/2,bw-4,bh);});
-    $('#clock').textContent=clock((now-m.start)/1000)+' / '+clock(MAX_SECONDS);
+    $('#clock').textContent=clock(active/1000)+' / '+clock(MAX_SECONDS);
     if(rms>.02){if(!m.heard)$('#recText').textContent='Listening… tap the mic to send';m.heard=true;m.quiet=now;}
     else if(m.heard&&now-m.quiet>QUIET_MS){onPause();return;}
-    if(m.measured&&!m.heard&&!m.warned&&now-m.start>3000&&m.peak<SILENT){
+    if(m.measured&&!m.heard&&!m.warned&&active>3000&&m.peak<SILENT){
       m.warned=true;$('#recText').textContent='No sound from '+name+'. Muted or off?';
     }
     m.raf=requestAnimationFrame(tick);
@@ -1358,8 +1382,9 @@ async function listen(){
     go({kind:'chat'},{keepMode:true});
     showRec('listen','Listening… speak now');
     showMics(track);
-    startMeter(stream,()=>{if(rec.state==='recording'){showRec('listen','Got it…');rec.stop();}},name);
-    micTimer=setTimeout(()=>{if(rec.state==='recording'){showRec('listen','One minute · sending');rec.stop();}},MAX_SECONDS*1000);
+    $('#recPause').hidden=typeof rec.pause!=='function';$('#recPause').textContent='❚❚';
+    startMeter(stream,()=>{if(rec.state==='recording'){showRec('listen','Got it…');rec.stop();}},name,
+      ()=>{if(rec.state!=='inactive'){showRec('listen','One minute · sending');rec.stop();}});
   }catch(e){
     stream?.getTracks().forEach(t=>t.stop());
     if(version!==voiceVersion)return;
@@ -1369,9 +1394,24 @@ async function listen(){
       'Microphone blocked. Allow it for this page (the icon left of the address bar, or Settings on iPhone), then try again.');
   }
 }
+$('#recPause').onclick=()=>{
+  const m=meter;
+  if(!recorder||!m)return;
+  if(recorder.state==='recording'){
+    try{recorder.pause();}catch{return;}
+    m.paused=true;m.pauseAt=performance.now();voiceLevel=0;
+    showRec('paused','Paused · ▶ to keep talking, the mic to send');
+    $('#recPause').textContent='▶';$('#recPause').setAttribute('aria-label','Resume recording');
+  }else if(recorder.state==='paused'){
+    try{recorder.resume();}catch{return;}
+    m.pausedMs+=performance.now()-m.pauseAt;m.paused=false;m.quiet=performance.now();
+    showRec('listen',m.heard?'Listening… tap the mic to send':'Listening… speak now');
+    $('#recPause').textContent='❚❚';$('#recPause').setAttribute('aria-label','Pause recording');
+  }
+};
 $('#mic').onclick=()=>{
   unlockAudio();
-  if(recorder){if(recorder.state==='recording'){showRec('listen','Got it…');recorder.stop();}return;}
+  if(recorder){if(recorder.state!=='inactive'){showRec('listen','Got it…');recorder.stop();}return;}
   if(voiceRequest){stopVoice();notice('Cancelled.');return;}
   if(focus.kind==='project'&&['x3','bridges','bridges-test'].includes(focus.key)){
     notice('Voice stays off for X3 and Bridges (privacy). Type the question, or go back to the brain first.');return;
