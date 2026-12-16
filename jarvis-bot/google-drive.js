@@ -23,7 +23,22 @@ async function verifiedDrive(access,expected,request=fetch,folder=null) {
   if (info.user?.emailAddress?.toLowerCase()!==expected) throw Error('Wrong Drive account');
   const fields='id,name,mimeType,ownedByMe,trashed,version,parents';
   const allowed=row=>valid(row) && (folder===null || (validId(folder) && row.parents?.includes(folder)));
+  const folderType='application/vnd.google-apps.folder';
   return {
+    // Dec 16: the brain lists a project's Drive files (names and links only). Bridges stays inside its own folder.
+    async findFolder(name) {
+      if (folder!==null) throw Error('Not for this account');
+      const q="mimeType = '"+folderType+"' and trashed = false and 'me' in owners and name = '"+name.replaceAll('\\','\\\\').replaceAll("'","\\'")+"'";
+      const page=await (await get('files',{q,fields:'files(id,name)',spaces:'drive',pageSize:'5'})).json();
+      return (page.files||[]).filter(f=>validId(f.id))[0]?.id||null;
+    },
+    async list(parent,{folders=false}={}) {
+      if (!validId(parent) || folder!==null && parent!==folder) throw Error('Folder not allowed');
+      const q="'"+parent+"' in parents and trashed = false and "+(folders?"mimeType = '"+folderType+"'":"mimeType != '"+folderType+"'");
+      const page=await (await get('files',{q,fields:'files(id,name,mimeType,modifiedTime,webViewLink,ownedByMe)',spaces:'drive',
+        orderBy:'modifiedTime desc',pageSize:'50'})).json();
+      return (page.files||[]).filter(f=>validId(f.id)&&typeof f.name==='string');
+    },
     async search(term) {
       if (folder!==null && !validId(folder)) throw Error('Set Bridges folder first');
       const escaped=term.replaceAll('\\','\\\\').replaceAll("'","\\'");

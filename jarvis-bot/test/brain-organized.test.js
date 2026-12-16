@@ -134,3 +134,62 @@ test('the brain server serves a build output as a download to an open session', 
     assert.equal((await fetch(service.origin + '/outputs/retro/' + 'a'.repeat(64))).status, 401);
   } finally { service.close(); }
 });
+
+test('Drive files show per project from the Jarvis Brain folder, and Bridges only from its own folder', async () => {
+  const drive = require('../brain-drive');
+  const file = (id, name, mimeType, extra = {}) => ({ id, name, mimeType, modifiedTime: '2026-12-15T12:00:00Z', webViewLink: 'https://docs.google.com/x/' + id, ...extra });
+  const calls = [];
+  const fake = {
+    personal: { findFolder: async name => { calls.push('find ' + name); return 'root1234567'; },
+      list: async (id, opt = {}) => opt.folders ? [{ id: 'retroFolder1', name: 'Retro' }, { id: 'x3Folder123', name: 'x3' }, { id: 'brFolder1234', name: 'Bridges' }, { id: 'misc0000001', name: 'Receipts' }]
+        : id === 'retroFolder1' ? [file('d1', 'Arcade pitch deck', 'application/vnd.google-apps.presentation'), file('d2', 'Launch plan', 'application/vnd.google-apps.document'),
+          file('d3', 'Scores', 'application/vnd.google-apps.spreadsheet'), file('d4', 'photo.zip', 'application/zip'), file('d5', 'Evil', 'application/vnd.google-apps.document', { webViewLink: 'https://evil.example/x' })]
+        : id === 'x3Folder123' ? [file('d6', 'Combine slides.pdf', 'application/pdf')] : [file('d9', 'secret founders plan', 'application/vnd.google-apps.document')] },
+    bridges: { list: async id => { calls.push('bridges ' + id); return [file('b1', 'Founders agenda', 'application/vnd.google-apps.document')]; } },
+  };
+  const d = drive.create({ connect: async account => fake[account], now: () => 1000 });
+  await d.refresh({ BRIDGES_DRIVE_FOLDER_ID: 'bridgesFolder01' });
+  assert.deepEqual(d.files('retro').map(f => [f.name, f.kind, f.group]), [['Arcade pitch deck', 'Google Slides', 'Presentations'],
+    ['Launch plan', 'Google Doc', 'Documents'], ['Scores', 'Google Sheet', 'Data']], 'unknown kinds and non-Google links are left out');
+  assert.deepEqual(d.files('x3').map(f => [f.name, f.group]), [['Combine slides.pdf', 'Presentations']]);
+  assert.deepEqual(d.files('bridges').map(f => [f.name, f.account]), [['Founders agenda', 'bridges']], 'Bridges files never come from the personal Drive');
+  assert.deepEqual(calls, ['find Jarvis Brain', 'bridges bridgesFolder01']);
+  assert.equal(d.status().count, 5);
+  assert.equal(drive.projectFor('Lacrosse'), 'sixes');
+  assert.equal(drive.projectFor('Receipts'), null);
+  const missing = drive.create({ connect: async () => ({ findFolder: async () => null, list: async () => [] }), now: () => 1 });
+  await missing.refresh({});
+  assert.equal(missing.status().folder, 'missing');
+  const broken = drive.create({ connect: async () => { throw Error('Request failed'); }, now: () => 1 });
+  await broken.refresh({ BRIDGES_DRIVE_FOLDER_ID: 'bridgesFolder01' });
+  assert.match(broken.status().error, /personal Drive: Request failed; Bridges Drive: Request failed/);
+});
+
+test('the Bridges Drive connection refuses folders outside its own', async () => {
+  const { verifiedDrive } = require('../google-drive');
+  const request = async url => ({ ok: true, json: async () => url.includes('/about') ? { user: { emailAddress: 'b@x.com' } } : { files: [] } });
+  const d = await verifiedDrive('token', 'b@x.com', request, 'bridgesFolder01');
+  await assert.rejects(d.list('otherFolder99'), /Folder not allowed/);
+  await assert.rejects(d.findFolder('Jarvis Brain'), /Not for this account/);
+  assert.deepEqual(await d.list('bridgesFolder01'), []);
+});
+
+test('Supabase status says running or paused from the public health check and notices changes', async () => {
+  const s = require('../supabase-status');
+  let status = 540, t = 0;
+  const seen = [];
+  const st = s.create({ now: () => ++t, request: async (url, opt) => { seen.push([url, opt.headers.apikey]); return { ok: status === 200, status }; } });
+  const cfg = { SUPABASE_RETRO_URL: 'https://acjlgevrmugmltbmnfdi.supabase.co', SUPABASE_RETRO_KEY: 'sb_publishable_x' };
+  let [r] = await st.check(cfg);
+  assert.equal(r.state, 'paused');
+  assert.equal(r.changed, false);
+  assert.deepEqual(seen[0], ['https://acjlgevrmugmltbmnfdi.supabase.co/auth/v1/health', 'sb_publishable_x']);
+  assert.match(st.text([r]), /rewind-arcade\*\* \(retro\): paused\. Restore it in the dashboard: <https:\/\/supabase\.com\/dashboard\/project\/acjlgevrmugmltbmnfdi>/);
+  status = 200;
+  [r] = await st.check(cfg);
+  assert.equal(r.state, 'running');
+  assert.equal(r.changed, true);
+  assert.equal(st.get('retro').state, 'running');
+  assert.deepEqual(await st.check({ SUPABASE_RETRO_URL: 'https://evil.example.com', SUPABASE_RETRO_KEY: 'x' }), []);
+  assert.match(st.text([]), /No Supabase projects are set up/);
+});

@@ -468,7 +468,10 @@ The [private visual brain](../docs/JARVIS_MOBILE.md) is a full-screen 3D brain (
   - files a finished build left in its outbox in the last 30 days, the same files `files T<n>` sends;
   - merged pull requests linked to GitHub.
 
+  - Google Docs, Slides, Sheets and PDFs from a **Jarvis Brain** folder in epondboys@gmail.com's Drive, with one subfolder per project (Retro, X3, Hub, Sixes, Crease, Trading). Bridges files come only from the Bridges account's `BRIDGES_DRIVE_FOLDER_ID`. Names and links are refreshed every 10 minutes (`brain-drive.js`); contents are never copied. Set `BRAIN_DRIVE_FOLDER_ID` to use another folder. “Brain drive” in HQ checks it.
   The visual cortex lists all projects' artifacts together. Files download from the brain; they are never run as pages.
+
+**Supabase** (`supabase-status.js`): “Supabase status” in HQ, and the Health section of Retro, show whether the rewind-arcade backend is running or paused (free projects pause after about a week without use). The check uses only the publishable key (`SUPABASE_RETRO_URL`, `SUPABASE_RETRO_KEY`); no Supabase account token is stored, so restoring is done in the Supabase dashboard. Jarvis posts in HQ when the state changes.
 
 Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
 
