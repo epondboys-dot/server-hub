@@ -105,3 +105,9 @@ test('the brain passes the owner account that opened it to the chat', async () =
   assert.equal(await started.remote.ask('status?', {}, { spoken: true }), 'ok');
   assert.deepEqual(asked, { q: 'status?', viewer: '222', spoken: true });
 });
+
+test('Dec 16 test pass: changing an agent from the brain is held for Discord; looking is not', () => {
+  const {HELD}=require('../brain-relay');
+  for(const t of ['approve agent trading-plans','decline agent hub-plans','pause agent retro-plans','resume agent retro-plans','retire agent x'])assert.ok(HELD.test(t),t);
+  for(const t of ['workplace','audit agent retro-plans','what agents are paused'])assert.ok(!HELD.test(t),t);
+});

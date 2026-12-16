@@ -12,6 +12,13 @@ const KINDS={
   'application/vnd.google-apps.presentation':['Google Slides','Presentations'],
   'application/vnd.google-apps.spreadsheet':['Google Sheet','Data'],
   'application/pdf':['PDF','Documents'],
+  // Dec 16 test pass: Office files and plain text dropped into a project folder were skipped ("1 file" for 2 in X3).
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':['Word file','Documents'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':['PowerPoint','Presentations'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['Excel file','Data'],
+  'text/plain':['Text','Documents'],'text/markdown':['Markdown','Documents'],'text/csv':['CSV','Data'],
+  'image/png':['Image','Images'],'image/jpeg':['Image','Images'],
+  'video/mp4':['Video','Videos'],
 };
 const DECK=/\b(?:deck|slides?|presentation|pitch)\b/i;
 const FOLDER='Jarvis Brain';

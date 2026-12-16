@@ -7,7 +7,7 @@
 // Plain approval words (the same set tasks.js accepts as "go") and commands that confirm or change something.
 const APPROVAL = /^(?:yes|yeah|yep|yup|go|go ahead|go for it|do it|approved?|ok go|ok do it|run it|send it|ship it|proceed|sounds good|let'?s do it|lgtm)[.! ]*$/i;
 // Approvals that arrive in plain words further on are also stopped in tasks.handle (ctx.remote).
-const HELD = /^\s*(?:(?:confirm|approve|accept|verify|push|commit|retry|repair|restart|reload|renew|resume|discard)\b|kill\s*switch|hard[\s-]?off|(?:pair|close) brain\b|update(?:\s+(?:jarvis|hub|everything|all|tools|desk))?[.!]*$|(?:go ahead with|go with|run|do) (?:the )?[\w-]+ plan\b|(?:pause|stop|start) (?:the )?desk\b)/i;
+const HELD = /^\s*(?:(?:confirm|approve|accept|verify|push|commit|retry|repair|restart|reload|renew|resume|discard)\b|kill\s*switch|hard[\s-]?off|(?:pair|close) brain\b|update(?:\s+(?:jarvis|hub|everything|all|tools|desk))?[.!]*$|(?:go ahead with|go with|run|do) (?:the )?[\w-]+ plan\b|(?:pause|stop|start) (?:the )?desk\b|(?:decline|pause|resume|retire) agent\b)/i;
 
 function held(text) {
   const t = String(text || '').trim();

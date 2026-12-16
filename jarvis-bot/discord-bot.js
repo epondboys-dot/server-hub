@@ -535,6 +535,8 @@ async function onMessage(msg) {
       }
       if(wpCmd)return send(msg.channel,w.wp.text(workplaceView()));
       const verb=agentCmd[1].toLowerCase(),id=agentCmd[2].toLowerCase();
+      // Dec 16 test pass: a brain message paused an agent. Changing an agent's status needs Discord.
+      if(msg.brain&&verb!=='audit')return send(msg.channel,'That changes an agent, so it needs Discord: send `'+verb+' agent '+id+'` in HQ #general.');
       if(verb==='audit')return withTyping(msg.channel,async()=>{
         const r=await w.wp.audit(id,all(),{limit:4,fresh:false}).catch(e=>({error:e.message}));
         workplaceCache=null;
