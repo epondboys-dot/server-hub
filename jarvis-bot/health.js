@@ -193,7 +193,7 @@ function flPcReadings(t, { latest = require('./health-intake').latest, now = Dat
   const got = latest('fl-pc');
   if (!got) return { name: 'FL PC', online: false, readings: [], note: 'not set up yet (see `health help`)' };
   const age = now - got.at;
-  if (!(age < 25 * 60e3)) return { name: 'FL PC', online: false, readings: [], note: `last report ${ago(new Date(got.at).toISOString())} (asleep, off or offline?)` };
+  if (!(age < 25 * 60e3)) return { name: 'FL PC', online: false, readings: [], note: `off or asleep (normal: it isn't on all the time) · last report ${ago(new Date(got.at).toISOString())}` };
   return { name: 'FL PC', online: true, readings: pcReadings(got.health, t, 'fl') };
 }
 
@@ -280,7 +280,9 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000) {
       out.push(`${ICON[r.level]} **${m.name}**: ${r.label} ${r.value}`);
     }
   }
-  for (const [k, v] of alerted) if (!seen.has(k)) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  // A PC that is off (the FL PC and PA PC aren't on all the time) has no readings: that is not "back to normal".
+  const away = new Set(res.machines.filter(m => !m.online).map(m => m.name));
+  for (const [k, v] of alerted) if (!seen.has(k) && ![...away].some(n => v.what.startsWith(n + ' '))) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
   return out;
 }
 const HELP = [

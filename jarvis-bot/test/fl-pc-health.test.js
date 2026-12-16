@@ -34,6 +34,15 @@ test('health shows the FL PC from its last push, and an old push as asleep or of
   assert.ok(!fresh.readings.some(r => /autologon|sshStartup/.test(r.key)), 'PA-only lines left out');
   const stale = health._test.flPcReadings(t, { latest: () => ({ at: Date.now() - 3 * 36e5, health: j }), now: Date.now() });
   assert.equal(stale.online, false);
-  assert.match(stale.note, /last report 3 h ago/);
+  assert.match(stale.note, /off or asleep \(normal.*last report 3 h ago/);
   assert.match(health._test.flPcReadings(t, { latest: () => null }).note, /not set up/);
+});
+
+test('the FL PC being off never alerts, and going off is not "back to normal"', () => {
+  const warn = { machines: [{ name: 'FL PC', online: true, readings: [{ key: 'fl.vol.C:', label: 'Drive C', value: '5 GB free of 231 (2%)', level: 'bad' }] }] };
+  assert.equal(health.alerts(warn).length, 1);
+  const off = { machines: [{ name: 'FL PC', online: false, readings: [], note: 'off or asleep' }] };
+  assert.deepEqual(health.alerts(off), []);
+  const back = { machines: [{ name: 'FL PC', online: true, readings: [{ key: 'fl.vol.C:', label: 'Drive C', value: '90 GB free', level: 'ok' }] }] };
+  assert.match(health.alerts(back).join(), /Back to normal: FL PC drive c/);
 });
