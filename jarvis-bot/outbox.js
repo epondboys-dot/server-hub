@@ -12,9 +12,10 @@ function directory(id,create=false,home=os.homedir()) {
   }
   return dir;
 }
+const NAME=/^[\w -]+\.(png|jpg|jpeg|webp|gif|pdf|svg|md|csv|txt|json)$/i;
+const RISKY=/credential|passw|secret|token|settings|config|private|(?:^|[_ -])(?:keys?|env|id_rsa|ssh)(?:[_. -]|$)/i;
 function acceptable(name,data) {
-  if (!data.length || data.length>limit || !/^[\w -]+\.(png|jpg|jpeg|webp|gif|pdf|svg|md|csv|txt|json)$/i.test(name) ||
-      /credential|passw|secret|token|settings|config|private|(?:^|[_ -])(?:keys?|env|id_rsa|ssh)(?:[_. -]|$)/i.test(name)) return false;
+  if (!data.length || data.length>limit || !NAME.test(name) || RISKY.test(name)) return false;
   const ext=path.extname(name).toLowerCase();
   const text=data.toString('utf8');
   if (mask(text)!==text || /PRIVATE KEY-----|(?:token|secret|password|api[_-]?key|authorization)["']?\s*[:=]|Bearer\s+\S+|\[masked\]/i.test(text)) return false;
@@ -46,7 +47,32 @@ function files(id,home) {
   }
   return result;
 }
+// Dec 16: the brain lists build outputs by name and size only; the content checks above run when one is opened.
+function list(id,home) {
+  let dir,names;
+  try {dir=directory(id,false,home); names=fs.readdirSync(dir).sort();} catch {return [];}
+  const out=[];
+  for (const name of names) {
+    if (!NAME.test(name) || RISKY.test(name)) continue;
+    try { const st=fs.lstatSync(path.join(dir,name)); if (st.isFile() && st.nlink===1 && st.size && st.size<=limit) out.push({name,size:st.size}); } catch {}
+    if (out.length===10) break;
+  }
+  return out;
+}
+function read(id,name,home) {
+  if (!NAME.test(name) || RISKY.test(name)) return null;
+  let fd;
+  try {
+    const file=path.join(directory(id,false,home),name), st=fs.lstatSync(file);
+    if (!st.isFile() || st.nlink!==1 || st.size>limit) return null;
+    fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+    const opened=fs.fstatSync(fd);
+    if (opened.ino!==st.ino || opened.dev!==st.dev || opened.nlink!==1 || fs.realpathSync(file)!==file) return null;
+    const data=fs.readFileSync(fd);
+    return acceptable(name,data) ? data : null;
+  } catch { return null; } finally { if (fd!==undefined) fs.closeSync(fd); }
+}
 function forTask(tasks,id,channel,home) {
   return tasks.some(t=>t.id===id && t.status==='done' && t.channel===channel && (!t.profile || t.profile==='owner')) ? files(id,home) : [];
 }
-module.exports={directory,files,forTask,acceptable};
+module.exports={directory,files,list,read,forTask,acceptable};
