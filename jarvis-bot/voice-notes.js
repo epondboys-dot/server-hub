@@ -37,6 +37,13 @@ async function transcribe(audio) {
 async function transcribeBuffer(data,{signal,short=false,seconds,raw=false}={}) {
   const limit=Number.isInteger(seconds)&&seconds>0&&seconds<=300?seconds:null;
   if(!Buffer.isBuffer(data)||!data.length||data.length>maxBytes)throw Error('Invalid audio');
+  // Dec 16: the voice agent's worker keeps Whisper loaded (about a second instead of ten); the one-shot script is the fallback.
+  const agent=require('./voice-agent').shared();
+  if(agent.hearing()){
+    try{const text=await agent.hear(data,{limit:limit||(short?16:300),signal});return raw?text:safeTranscript(text);}
+    catch(error){if(signal?.aborted||/Voice note ineligible/.test(error.message))throw error;}
+  }
+  const started=Date.now();
   const python = path.join(os.homedir(),'hub/mlx/voice/bin/python');
   const output = await new Promise((resolve,reject)=>{
     const child = execFile(python,[path.join(__dirname,'voice-transcribe.py'),...(limit?['--limit',String(limit)]:short?['--short']:[])], {
@@ -45,7 +52,8 @@ async function transcribeBuffer(data,{signal,short=false,seconds,raw=false}={}) 
     },(err,out)=>err ? reject(Error('Transcription failed')) : resolve(out));
     child.stdin.on('error',()=>{});
     child.stdin.end(data);
-  });
+  }).catch(error=>{if(!signal?.aborted)agent.record('hear',false,Date.now()-started,'one-shot',error.message);throw error;});
+  agent.record('hear',true,Date.now()-started,'one-shot');
   const text = JSON.parse(output).text;
   return raw ? String(text || '') : safeTranscript(text);
 }

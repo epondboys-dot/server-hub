@@ -237,8 +237,9 @@ const HELP = [
   '- “What should we do next?” ranks existing work. In HQ add “on X3” to narrow it to one project. No agent starts.',
   '- Owner HQ · “Check my projects” scans GitHub and local failures. “What is broken in Crease?” narrows it down.',
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
-  '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in, ask Jarvis at the bottom. “Close brain” disconnects all tabs and forgets remembered devices.',
+  '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
@@ -302,6 +303,8 @@ async function homeChannel() {
 
 client.once(Events.ClientReady, async c => {
   brain.boot().catch(()=>{});
+  // Load the voice models in the background so the first brain question or spoken reply is fast.
+  setTimeout(()=>require('./voice-agent').shared().warm(),30000).unref?.();
   knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel()}).catch(error=>{
     if(error.name!=='AbortError')console.error('Search index refresh stopped. Check learn status. Previous index retained.');
   });
@@ -318,9 +321,15 @@ client.once(Events.ClientReady, async c => {
 
 const pocket=require('./pocket').create(tasks,channelId,owners);
 const voiceReplies=require('./voice-replies').create({attach:(data,name)=>new AttachmentBuilder(data,{name})});
+const brainRelay=require('./brain-relay').create({owners,user:id=>client.users.fetch(id),handle:msg=>onMessage(msg),
+  channel:async()=>{const ch=await client.channels.fetch(channelId);if(!ch?.isTextBased?.())throw Error('HQ unavailable');return ch;}});
 const brain=require('./brain-access').create({channel:channelId,owners,domain:cfg.BRAIN_HOST,
   devices:cfg.BRAIN_REMEMBER==='off'?null:require('./brain-devices').create({days:cfg.BRAIN_REMEMBER_DAYS||7}),
-  ask:(question,data,opts)=>require('./brain-chat').answer(question,data,{...opts,cfg}),
+  // Dec 16 (owner): the brain chat is HQ. If Discord can't be reached, it falls back to a read-only local answer.
+  ask:(question,data,opts={})=>brainRelay.run(question,opts.viewer,opts).catch(error=>{
+    if(error?.message==='Not an owner request')throw error;
+    return require('./brain-chat').answer(question,data,{...opts,cfg}).then(text=>'Discord is unreachable, so this is a read-only answer: '+text);
+  }),
   speak:(text,opts)=>require('./speech').synthesize(text,{...opts,voice:voiceReplies.state().voice}),
   read:async viewer=>{
     const live=loadEnv(ENV_FILE,{required:true});
@@ -330,7 +339,8 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     if(liveOwners.join(',')!==owners.join(',')||!owners.includes(viewer)||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
       throw Error('Private brain scope changed');
     return {...tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID),
-      agents:require('./specialists').analyze(tasks.allTasks(),channelId),activity:tasks.busyLabel()||null};
+      agents:require('./specialists').analyze(tasks.allTasks(),channelId),activity:tasks.busyLabel()||null,
+      voice:require('./voice-agent').shared().snapshot()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
@@ -345,7 +355,9 @@ client.on(Events.InteractionCreate, async i => {
 });
 
 let x3PreviewBusy=false;
-client.on(Events.MessageCreate, async msg => {
+client.on(Events.MessageCreate, msg => onMessage(msg));
+// Dec 16: the brain's chat sends the owner's words through this same handler (brain-relay.js, msg.brain).
+async function onMessage(msg) {
   const isDM = !msg.guild;
   const meta = {channel:msg.channelId,author:msg.author.id,owner:owners.includes(msg.author.id),bot:msg.author.bot,
     dm:isDM,mentioned:msg.mentions.has(client.user),attachments:msg.attachments.size};
@@ -574,7 +586,7 @@ client.on(Events.MessageCreate, async msg => {
   }
   if (!text) return;
   return onText(msg, text);
-});
+}
 
 // Things Jarvis can do himself, right away, when a plain message asks for them (the router picks one by its description).
 // Read-only only: anything that changes the desk or a machine still needs its exact command (and confirmation).
@@ -609,6 +621,21 @@ async function onText(msg, text) {
   const typo = require('./typos').correct(text);
   if (typo) { await send(msg.channel, `-# Reading that as \`${typo}\`.`); require('./spelling').record(text, typo, 'command'); text = typo; }
   const speakable = owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId);
+  // Dec 16 (owner): the voice agent. "voice check" tests speaking and hearing end to end; "voice repair" restarts the
+  // workers and reinstalls a broken engine; "voice restart" only restarts them.
+  const va = speakable && /^(?:voice (check|health|agent|status check|repair|fix|restart)|check (?:the |your )?voice|(?:is (?:the |your )?voice working|how(?:'s| is) (?:the |your )?voice(?: doing)?))[.!?]*$/i.exec(text.trim());
+  if (va) {
+    const agent = require('./voice-agent').shared();
+    const verb = (va[1] || 'check').toLowerCase();
+    if (verb === 'restart') { agent.restart(); agent.warm(); return send(msg.channel, '🎙️ Restarted the voice workers. They take about half a minute to load. `voice check` to test.'); }
+    return withTyping(msg.channel, async () => {
+      if (verb === 'repair' || verb === 'fix') {
+        const fix = await agent.repair();
+        return send(msg.channel, '🎙️ I ' + fix.steps.join(', then ') + '. ' + (fix.fixed ? 'Voice works.' : 'Voice still fails.') + '\n' + agent.report(fix.result).split('\n').slice(1).join('\n'));
+      }
+      return send(msg.channel, agent.report(await agent.check()));
+    });
+  }
   if (speakable) {
     const spoken = voiceReplies.command(text, msg.channel);
     if (spoken !== undefined) return spoken ? send(msg.channel, spoken) : undefined;
@@ -833,14 +860,14 @@ async function onText(msg, text) {
       const conversation=history.open(msg.channelId);
       const reply0 = t => { conversation.remember('assistant',t); return send(msg.channel, t); };
       conversation.remember('user',text);
-      return tasks.revise(rv, msg.author.username, cfg, reply0, { userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: conversation.snapshot(), actions: actionsFor(msg) });
+      return tasks.revise(rv, msg.author.username, cfg, reply0, { remote: msg.brain === true, userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: conversation.snapshot(), actions: actionsFor(msg) });
     }
     const buried = /\b(approve|discard|cancel)\s+(T\d+)\b/i.exec(text);
     if (buried && !tasks.isTaskCommand(text)) return send(msg.channel, `Did you mean \`${buried[1].toLowerCase()} ${buried[2].toUpperCase()}\`? Send it as its own message, nothing else, and I'll do it. New details belong in a fresh \`plan\`.`);
     // Replies from agent work are also remembered as conversation, so follow-ups ("change step 2", "go") make sense.
     const conversation=history.open(msg.channelId);
     const {remember}=conversation;
-    const ctx = { userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: conversation.snapshot(), actions: actionsFor(msg),
+    const ctx = { remote: msg.brain === true, userId: msg.author.id, ownerProfile: owners.includes(msg.author.id) && (!msg.guild || msg.channelId === channelId), channel: msg.channelId, history: conversation.snapshot(), actions: actionsFor(msg),
       // agents on the trading project get a live desk snapshot, so they answer from the desk, not old documents
       liveFor: async repo => repo === 'ai-daytrading-bot' ? (await desk.liveReport(cfg)).text : null };
     const reply = async t => { remember('assistant', t); const sent = await send(msg.channel, t); if (speakable) voiceReplies.after(msg.channel, t); return sent; };
@@ -877,6 +904,8 @@ setInterval(async () => {
     const a = health.alerts(lastHealth);
     if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
   } catch (e) { console.error('health:', e.message); }
+  // The voice agent checks itself hourly, repairs what it can and posts only when voice breaks or recovers.
+  require('./voice-agent').shared().watch({post:async text=>send(await homeChannel(),text)}).catch(e=>console.error('voice agent:',e.message));
 }, 10 * 60 * 1000);
 
 // No agent calls until an owner has confirmed a standing goal in this home.

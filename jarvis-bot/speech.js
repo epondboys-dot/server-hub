@@ -63,18 +63,31 @@ async function toMp3(input,args,{signal,exec}){
     '-t','90','-ac','1','-ar','24000','-b:a','64k','-f','mp3','pipe:1'],{input,signal,timeout:20000});
 }
 
-async function synthesize(text,{voice=process.env.JARVIS_VOICE,home=os.homedir(),signal,exec=run}={}){
+// Returns the MP3 and which engine made it ('kokoro' or 'mac'), so the voice agent can tell a fallback from a success.
+async function render(text,{voice=process.env.JARVIS_VOICE,home=os.homedir(),signal,exec=run,agent}={}){
   const words=spokenText(text);
   if(!words)throw Error('Nothing to say');
   const id=voiceId(voice)||DEFAULT_VOICE;
   const kokoro=kokoroReady(home);
+  // Dec 16: the voice agent's worker keeps Kokoro loaded; the one-shot script is the fallback.
+  agent??=exec===run&&home===os.homedir()?require('./voice-agent').shared():null;
   let mp3;
   if(kokoro){
+    let wav=null;
+    if(agent?.speaking()){
+      try{wav=await agent.speak(words,id,{signal});}catch(e){if(signal?.aborted)throw e;}
+    }
     try{
-      const wav=await exec(kokoro.python,[path.join(__dirname,'voice-speak.py'),id],{input:words,signal,timeout:60000,
-        env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}});
+      const started=Date.now();
+      if(!wav){
+        wav=await exec(kokoro.python,[path.join(__dirname,'voice-speak.py'),id],{input:words,signal,timeout:60000,
+          env:{...process.env,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}})
+          .catch(e=>{if(!signal?.aborted)agent?.record('speak',false,Date.now()-started,'one-shot',e.message);throw e;});
+        if(Buffer.isBuffer(wav)&&wav.length>=1000)agent?.record('speak',true,Date.now()-started,'one-shot');
+      }
       if(!Buffer.isBuffer(wav)||wav.length<1000)throw Error('No audio');
       mp3=await toMp3(wav,['-i','pipe:0'],{signal,exec});
+      if(Buffer.isBuffer(mp3)&&mp3.length>=256)return {audio:mp3,engine:'kokoro'};
     }catch(e){if(signal?.aborted)throw e;mp3=null;}
   }
   if(!mp3){
@@ -89,6 +102,7 @@ async function synthesize(text,{voice=process.env.JARVIS_VOICE,home=os.homedir()
     }finally{await fsp.rm(dir,{recursive:true,force:true});}
   }
   if(!Buffer.isBuffer(mp3)||mp3.length<256)throw Error('No audio');
-  return mp3;
+  return {audio:mp3,engine:'mac'};
 }
-module.exports={synthesize,spokenText,voiceId,engine,VOICES,DEFAULT_VOICE};
+async function synthesize(text,options){return (await render(text,options)).audio;}
+module.exports={synthesize,render,spokenText,voiceId,engine,VOICES,DEFAULT_VOICE};

@@ -59,7 +59,9 @@ function create({channel,owner,owners,domain,read,start=require('./local-console
         // Remembered devices keep the listener up until the last one expires; otherwise it closes after an hour.
         const until=devices?.until()||0;
         const ttl=Math.max(60*60000,until-Date.now());
-        const service=await start({read:()=>read(viewer),remote:{origin,access,port,devices,ask,speak},ttl});
+        // The brain chat speaks for the owner account that opened it (any owner account is the same person).
+        const asker=ask&&((question,data,opts={})=>ask(question,data,{...opts,viewer}));
+        const service=await start({read:()=>read(viewer),remote:{origin,access,port,devices,ask:asker,speak},ttl});
         active={sessions:access,close:service.close};
         const instance=active;
         service.onClose(()=>{if(active===instance)active=null;});

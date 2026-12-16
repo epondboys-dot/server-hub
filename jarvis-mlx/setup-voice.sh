@@ -12,6 +12,11 @@ umask 077
 root="$HOME/hub/mlx"
 mkdir -p "$root/models"
 python3 -m venv "$root/voice"
-"$root/voice/bin/python" -m pip install mlx-whisper huggingface-hub
+# Dec 16: the voice agent may rerun this to repair voice. Reinstall the exact versions that worked before when known.
+if [[ -s "$root/voice/requirements-installed.txt" ]]; then
+  "$root/voice/bin/python" -m pip install --quiet -r "$root/voice/requirements-installed.txt"
+else
+  "$root/voice/bin/python" -m pip install mlx-whisper huggingface-hub
+fi
 "$root/voice/bin/hf" download mlx-community/whisper-small-mlx --revision 45f3915923c7a79a5a5b5a7d909d39aeb0e5630e --local-dir "$root/models/whisper-small"
 "$root/voice/bin/python" -m pip freeze > "$root/voice/requirements-installed.txt"

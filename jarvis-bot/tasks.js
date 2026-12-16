@@ -1011,7 +1011,15 @@ async function routeProject(text, cfg) {
 
 // Tests swap in a stand-in for the command handler (testHooks.handle); the bot never sets it.
 const testHooks = { handle: null };
-function handle(...args) { return (testHooks.handle || handleCommand)(...args); }
+// Dec 16 (owner): requests from the brain run like HQ, but approving, pushing, merging and retrying stay in Discord.
+// Plain words ("go ahead with the retro plan", "push the branch") reach these verbs through converse, so check here.
+const REMOTE_HELD = /^(?:approve|retry|push|commit|accept)\b|^confirm\b|^go\b/i;
+function handle(...args) {
+  const [text, , , reply, ctx] = args;
+  if (ctx?.remote && REMOTE_HELD.test(String(text || '').trim()))
+    return reply('That needs your OK in Discord, so I didn’t run it from the brain. Send `' + String(text).trim().slice(0, 80) + '` in HQ #general.');
+  return (testHooks.handle || handleCommand)(...args);
+}
 async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (ctx.pilot) {
     if (!ctx.allowed() || !pilotIdle()) return;
