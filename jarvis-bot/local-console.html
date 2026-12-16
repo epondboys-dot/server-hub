@@ -732,7 +732,7 @@ function go(next,{fly=true,keepMode=false}={}){
     if(next.kind==='all')flyHome();
     else if(next.kind==='chat')flyTo([0,.06,.06],null,.78);
     else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
-    else{const r=regionOf(next.kind==='project'?next.key:next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
+    else{const r=regionOf(next.kind==='project'?next.key:next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
   }
   $('#back').hidden=next.kind==='all';
   if(innerWidth<=820){$('#sheet').classList.toggle('min',next.kind==='all');$('#sheet').classList.toggle('away',next.kind==='chat');}
@@ -746,7 +746,7 @@ $('#back').onclick=back;
 addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
-  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis'}[f.kind]||'';
+  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep'}[f.kind]||'';
 }
 function renderCrumbs(){
   const trail=[{kind:'all'}];
@@ -998,6 +998,7 @@ function renderPanel(){
       const files=pages.reduce((n,p)=>n+(p.library?.length||0)+(p.outputs?.length||0)+(p.drive?.length||0),0),rs=data.roster?.summary;
       out.push(section('Explore',goRow('Artifacts',String(files),'Presentations, documents, videos, images, data, Google Drive files and build outputs from every project.','#ffd27a',()=>go({kind:'library'})),
         goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
+        ...data.sweep?[goRow('Sweep',String(data.sweep.total),data.sweep.unsorted.count+' to sort · '+data.sweep.repos.filter(r=>!r.ok).length+' repos to check. Files found on your PCs and in Claude, listed by project.','#ff9ec7',()=>go({kind:'sweep'}))]:[],
         goRow('Talk to Jarvis','Core','Type or talk below, like a message in HQ.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
       const extra=items.filter(r=>!pages.some(p=>p.name===r[0]));
       if(extra.length)out.push(section('HQ',...extra.map(([a,b,c])=>row(a,b,c))));
@@ -1048,6 +1049,35 @@ function renderPanel(){
       out.push(section('Build outcomes by project · 14 days',...agentView(data.agents||[])));
     }else{
       out.push(section('All projects',...agentView(data.agents||[])));
+    }
+  }else if(f.kind==='sweep'){
+    // Dec 16 (owner): the file sweep. Listed only; the owner helps sort before anything is copied.
+    const sw=data.sweep,nameOfKey=k=>data.projects.find(p=>p.key===k)?.name||k;
+    const when=t=>t?new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'2-digit'}):'';
+    const fileRow=r=>row(r.name,r.kind,[r.machine==='pa-pc'?'PA PC':'FL PC',r.where,when(r.at),r.dup?'also elsewhere':''].filter(Boolean).join(' · '));
+    $('#phase').textContent='Sweep · your machines';$('#title').textContent='Files on your machines';
+    if(!sw){$('#answer').textContent='No sweep yet. Ask in HQ: “sweep” for the summary, “sweep pa” to list the PA PC.';}
+    else{
+      const repos=sw.repos.filter(r=>!r.ok);
+      $('#answer').textContent=sw.total+' work files on '+sw.machines.map(m=>m.name).join(' and ')+', plus '+sw.claude.length+' Claude artifacts. Listed only: nothing has been copied or changed. Help sort the ones Jarvis couldn\'t place; then Jarvis copies them into a tidy library on the Mac.';
+      const m=element('div','','metrics');
+      for(const [label,n] of [['Files',sw.total],['To sort',sw.unsorted.count],['Repos to check',repos.length]]){const el=element('div','');el.append(element('b',String(n)),element('small',label));m.append(el);}
+      const parts=[],add=(id,title,children)=>{const el=section(title,...children);el.id='part-'+id;parts.push([title,el]);};
+      add('where','Where',[m,...sw.machines.flatMap(mm=>mm.roots.map(r=>row(r.root,mm.name,r.listed+' work files of '+r.scanned+' scanned')))]);
+      add('repos','Repos',sw.repos.length?sw.repos.map(r=>row(r.where,r.ok?'On GitHub':'Check',[r.machine==='pa-pc'?'PA PC':'FL PC',r.remote||'no GitHub remote',r.state].join(' · '),!r.ok)):[element('p','No git repos found.')]);
+      add('sort','To sort · '+sw.unsorted.count,sw.unsorted.count?[element('p','Jarvis couldn\'t tell which project these belong to. Tell Jarvis in HQ, e.g. “the BLA307 papers are personal school files”.','where'),...sw.unsorted.files.map(fileRow)]:[element('p','Nothing to sort.')]);
+      for(const [k,p] of Object.entries(sw.byProject).sort((a,b)=>b[1].count-a[1].count))
+        add('p-'+k,nameOfKey(k)+' · '+p.count,[row('Kinds','',Object.entries(p.kinds).map(([kk,n])=>n+' '+kk.toLowerCase()).join(', ')),...p.files.map(fileRow)]);
+      if(sw.claude.length){
+        const box=element('div','','files');
+        for(const c of sw.claude){const a=element('a',c.title+' ↗');a.href=c.url;a.target='_blank';a.rel='noopener noreferrer';a.append(element('small',[c.kind,nameOfKey(c.project),when(c.at)].filter(Boolean).join(' · ')));box.append(a);}
+        add('claude','Claude · '+sw.claude.length,[box]);
+      }
+      if(sw.private.count)add('private','Private-looking · '+sw.private.count,[element('p','Names that look personal, legal or financial. Listed by name only and never copied unless you say so.','where'),
+        ...sw.private.files.map(r=>row(r.name,r.machine==='pa-pc'?'PA PC':'FL PC',r.where))]);
+      const nav=element('div','','nav');
+      for(const [title,el] of parts){const b=element('button',title.replace(/ · \d+$/,''));b.onclick=()=>el.scrollIntoView({behavior:'smooth',block:'start'});nav.append(b);}
+      out.push(nav,...parts.map(([,el])=>el));
     }
   }else if(f.kind==='chat'){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';
