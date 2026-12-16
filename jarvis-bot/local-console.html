@@ -966,6 +966,13 @@ function renderPanel(){
   }else if(f.kind==='agents'){
     $('#phase').textContent='Agents · cerebellum';$('#title').textContent='How the agents are doing';
     $('#answer').textContent='Builds, verified results and specialist roles over the last 14 days.';
+    // Dec 16: the voice agent keeps hearing and speaking loaded, checks them hourly and repairs them.
+    const v=data.voice,secs=ms=>ms==null?'':(ms/1000).toFixed(1)+' s · ';
+    if(v)out.push(section('Voice agent',
+      row('Speaking',v.speaking?(v.speaking.ok?'Working':'Not working'):'Not checked yet',v.speaking?secs(v.speaking.ms)+'Kokoro, Jarvis\'s voice':'Send “voice check” in HQ.',v.speaking&&!v.speaking.ok),
+      row('Hearing',v.hearing?(v.hearing.ok?'Working':'Not working'):'Not checked yet',v.hearing?secs(v.hearing.ms)+'Whisper, for the mic and voice notes':'Send “voice check” in HQ.',v.hearing&&!v.hearing.ok),
+      row('Models',v.workers==='off'?'Off':'Kept loaded',v.workers==='off'?'Each request loads the model (about 10 s).':v.workers),
+      row('Last 24 h','',v.usage)));
     out.push(section('All projects',...agentView(data.agents||[])));
   }else if(f.kind==='chat'){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';

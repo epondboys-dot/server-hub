@@ -15,7 +15,12 @@ root="$HOME/hub/mlx"
 mkdir -p "$root/models"
 python3 -m venv "$root/speech"
 "$root/speech/bin/python" -m pip install --quiet --upgrade pip
-"$root/speech/bin/python" -m pip install --quiet 'kokoro-mlx==0.1.4' 'huggingface-hub>=1.0'
+# Dec 16: the voice agent may rerun this to repair voice. Reinstall the exact versions that worked before when known.
+if [[ -s "$root/speech/requirements-installed.txt" ]]; then
+  "$root/speech/bin/python" -m pip install --quiet -r "$root/speech/requirements-installed.txt"
+else
+  "$root/speech/bin/python" -m pip install --quiet 'kokoro-mlx==0.1.4' 'huggingface-hub>=1.0'
+fi
 # The English pronunciation step uses spaCy's small English model.
 "$root/speech/bin/python" -m spacy download en_core_web_sm >/dev/null
 # Pinned revision; weights and voices as safetensors only (no pickle files).

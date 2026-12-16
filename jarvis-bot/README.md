@@ -266,6 +266,18 @@ Reports append to `~/hub/bakeoff/YYYY-MM-DD-<role>.md`. Throughput uses Ollama g
 
 “Voice on” in owner HQ or an owner DM adds an MP3 of each conversational reply (after a short pause, so progress messages don't each get read). “Voice off” stops it, “say that” reads the last answer, and “voice lewis” (george, daniel, fable, emma, isabella and others) changes the voice. A request that started as a voice note (`use voice <id>`) is answered out loud once even when voice is off. Audio is made on the Mac and attached; nothing plays on the Mac's speakers.
 
+**Voice agent** (Dec 16, `voice-agent.js`, `voice-worker.js`).
+- **Models stay loaded:** Whisper and Kokoro run in long-lived workers, so hearing a question and speaking an answer take about a second each instead of about ten. If a worker fails, the old one-shot scripts are used.
+- **Hourly self-check:** the agent speaks “Jarvis voice check.” and hears it back. If that fails, it first restarts the workers. If voice is still broken, it reruns that engine's setup script from the checkout, at most once a day; the script reinstalls the frozen `requirements-installed.txt`.
+- **Posts in HQ only when voice breaks or recovers.**
+- **Commands:**
+  - “Voice check” shows both engines, timings, loaded workers and the last day of use.
+  - “Voice repair” runs the repair now.
+  - “Voice restart” reloads the models.
+- **Brain:** the Agents region shows the same status.
+- **Settings:** `VOICE_WORKER=off` turns the workers off.
+- **Code changes:** coding agents follow [the voice engineer playbook](../.claude/agents/voice-engineer.md).
+
 Until the local voice is installed, replies use the Mac's built-in British voice. For the natural voice (Kokoro-82M, Apache-2.0, MLX, about 350 MB, pinned revision, safetensors only), run once from the admin account after `update`:
 
 ```sh
