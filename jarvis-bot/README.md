@@ -450,6 +450,26 @@ The morning report can catch up for 15 minutes after its configured Eastern time
 
 The [private visual brain](../docs/JARVIS_MOBILE.md) is a full-screen 3D brain (WebGL, no outside libraries). Each project is a region of the cortex; the visual cortex holds published files, the cerebellum holds agent outcomes and the core is where you talk to Jarvis. Drag to turn it, pinch or scroll to zoom, tap a region to fly in and see its tasks, workers, files and memories as a small neuron network; tap one of those for details. Regions fire while work runs and flash when something changes. After one-time Mac setup any configured owner account can ask “Open my brain” in HQ, then pair a phone or computer. Tick “Remember this device” to skip pairing for seven days (`BRAIN_REMEMBER_DAYS`, up to 30; `BRAIN_REMEMBER=off` disables it); the listener then stays up and reopens after restarts, and Add to Home Screen opens it like an app. Lock forgets that device. “Close brain” ends all sessions and forgets every remembered device. The message bar answers simple status questions on the page. Anything else, typed or spoken, works like a message in HQ #general (Dec 16, `brain-relay.js`): it is posted there as “From the brain”, runs through the same handler as your own message, and Jarvis's replies show in the brain and in HQ. Approving, confirming, merging, pushing, retrying, updating, restarting, brain pairing and desk changes are held: the brain names the command to send in HQ (also checked in `tasks.handle` for plain-word approvals). If Discord can't be reached, the brain falls back to a read-only local answer. The mic shows a listening bar with the microphone's name, a level meter and a clock, and a list to switch microphones; every recording goes to the Mac, where audio quieter than about -50 dB counts as empty so Whisper can't invent words from a muted mic. The speaker button says “Voice on” when turned on, then reads answers aloud with Jarvis's voice. The standalone Mac console still works over loopback (read only).
 
+**Organized brain** (Dec 16, `brain-agents.js`).
+- **Agents region:** a roster of every agent, grouped:
+  - builders: Claude Code and Codex;
+  - local AI on Jarvis: router, researcher and planner;
+  - research helpers, made by you or automatically;
+  - specialist roles;
+  - service agents: voice, autopilot and reviewer.
+
+  Each agent shows where it lives (Jarvis, or the PA PC for Sixes and Crease builds), a health badge and the evidence behind it.
+  - Badges: Healthy, Needs a look, Failing, Unproven or Idle.
+  - Evidence: verified checks, first-try passes, your `local agent rate` ratings, the router screen score, voice checks and failures.
+  - Health never comes from an agent's own description of its work.
+- **Every project:** sections for Now (who is working, what waits on you), Artifacts, Work, Health (checks, failures), Agents and Timeline. Chips at the top jump to each section.
+- **Artifacts** are grouped as Presentations, Documents, Videos, Images, Audio and Data. They come from:
+  - files in `~/hub/brain-library/<project>/` (pptx, key, docx, xlsx, csv, json, pdf, md, txt, mp4, mov, mp3, images; HTML and SVG excluded);
+  - files a finished build left in its outbox in the last 30 days, the same files `files T<n>` sends;
+  - merged pull requests linked to GitHub.
+
+  The visual cortex lists all projects' artifacts together. Files download from the brain; they are never run as pages.
+
 Try “What passed?”, “What failed?” and “What happened to T42?” in the console. Overview searches across the displayed HQ projects. A selected project narrows follow-ups to its visible tasks and timeline. Missing checks, stopped work and unverified merges appear separately from verified passes.
 
 Type “Show my X3 dashboard” in HQ to start on a specific project. **What changed?** shows the latest 12 recorded HQ plan milestones over seven days, without interrupting a watch. The offline copy includes searchable timelines for all HQ projects and device read-aloud for visible results. Use text for X3 and Bridges.

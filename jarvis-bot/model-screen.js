@@ -221,4 +221,11 @@ async function screen(cfg,{dir=watch.directory(),now=Date.now(),explicit=[],manu
   data.last=now;
   watch.save(dir,file,data);
 }
-module.exports={screen,summary,misses,explain,cases,score,suite};
+// Dec 16: the brain's agent roster shows the router's latest screen score for the active model.
+function latest(model,dir=watch.directory()){
+  const data=watch.read(dir,file);
+  if(data.suite!==suite||!Array.isArray(data.runs))return null;
+  const row=[...data.runs].reverse().find(r=>r.name===model&&Array.isArray(r.samples)&&r.samples.length);
+  return row?{name:row.name,passed:row.samples.filter(s=>s.ok).length,total:row.samples.length,cases:cases.length}:null;
+}
+module.exports={screen,summary,misses,explain,cases,score,suite,latest};

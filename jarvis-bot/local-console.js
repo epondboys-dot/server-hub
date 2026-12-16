@@ -153,6 +153,17 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       }catch{return send(503);}
       finally{speaking=false;}
     }
+    // Dec 16: build outputs (the files a finished task left for `files T<n>`), downloaded only, never run as a page.
+    const made=/^\/outputs\/([a-z0-9-]+)\/([a-f0-9]{64})$/.exec(req.url);
+    if(req.method==='GET'&&made){
+      const data=await read();
+      if(closed||Date.now()>=expires||remote&&!current()?.active)return send(401);
+      const out=require('./brain-library').output(data,made[1],made[2],home);
+      if(!out)return send(404);
+      res.writeHead(200,{'Content-Type':out.type,'Content-Length':out.data.length,'Cache-Control':'no-store',
+        'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
+      return res.end(out.data);
+    }
     const file=/^\/library\/([a-z0-9-]+)\/([a-f0-9]{64})$/.exec(req.url);
     if(req.method==='GET'&&file){
       const data=await read();

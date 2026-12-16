@@ -320,6 +320,18 @@ client.once(Events.ClientReady, async c => {
 });
 
 const pocket=require('./pocket').create(tasks,channelId,owners);
+// Dec 16 (owner): every agent on Jarvis with its home and health, for the brain's Agents region. It reads the usage
+// log, so it is rebuilt at most once a minute (the brain refreshes every few seconds).
+let rosterCache=null;
+function brainRoster(analysis,voice,live){
+  if(rosterCache&&Date.now()-rosterCache.at<60000)return rosterCache.value;
+  let screen=null;
+  try{screen=require('./model-screen').latest(live.OLLAMA_MODEL||cfg.OLLAMA_MODEL);}catch{}
+  const value=tasks.brainAgents({analysis,voice,autopilot:tasks.autopilot.summary(),screen,
+    cfg:{OLLAMA_MODEL:live.OLLAMA_MODEL||cfg.OLLAMA_MODEL,OLLAMA_AGENT_MODEL:live.OLLAMA_AGENT_MODEL||cfg.OLLAMA_AGENT_MODEL}});
+  rosterCache={at:Date.now(),value};
+  return value;
+}
 const voiceReplies=require('./voice-replies').create({attach:(data,name)=>new AttachmentBuilder(data,{name})});
 const brainRelay=require('./brain-relay').create({owners,user:id=>client.users.fetch(id),handle:msg=>onMessage(msg),
   channel:async()=>{const ch=await client.channels.fetch(channelId);if(!ch?.isTextBased?.())throw Error('HQ unavailable');return ch;}});
@@ -338,9 +350,9 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     const liveOwners=(live.OWNER_DISCORD_ID||'').split(',').map(s=>s.trim()).filter(Boolean);
     if(liveOwners.join(',')!==owners.join(',')||!owners.includes(viewer)||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
       throw Error('Private brain scope changed');
+    const agents=require('./specialists').analyze(tasks.allTasks(),channelId),voice=require('./voice-agent').shared().snapshot();
     return {...tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID),
-      agents:require('./specialists').analyze(tasks.allTasks(),channelId),activity:tasks.busyLabel()||null,
-      voice:require('./voice-agent').shared().snapshot()};
+      agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live)};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {

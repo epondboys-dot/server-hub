@@ -76,6 +76,12 @@ button,input{font:inherit;color:inherit}
 .files button,.files a{display:block;width:100%;text-align:left;background:#0b1b36;border:1px solid #23406b;border-radius:11px;color:#9ff1ff;padding:9px 12px;margin:6px 0 0;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
 #viewer video,#viewer img{width:100%;max-height:46vh;object-fit:contain;border-radius:12px;margin-top:8px}
 #viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;font-size:12px;background:#020814;padding:10px;border-radius:10px}
+.nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.nav button{background:#0b1b36;border:1px solid #23406b;border-radius:999px;color:#9fdcff;padding:4px 11px;font:600 11.5px/1.5 inherit;cursor:pointer}
+.files small{display:block;font-weight:400;color:#8fb0cf;font-size:11.5px;margin-top:2px}
+h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-transform:uppercase;color:#7fb2d6;margin:12px 0 0}
+.where{font-size:12.5px;color:#a9c3de;margin:8px 0 0}
+.evidence p{margin:6px 0;font-size:13px;color:#cfe3f5}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin:8px 0}
 .metrics b{display:block;font-size:24px;color:#9ff1ff}.metrics small{font-size:11px;color:#9fb6cf}
 .turn{margin:8px 0;padding:9px 12px;border-radius:14px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
@@ -647,12 +653,13 @@ function noteChanges(){
 }
 // ── focus: overview → region → node; chat dives into the core ──
 let focus={kind:'all'},nodes=[],childDirty=true,labelsFor=null;
-const itemColor={worker:'#62ffe1',queued:'#aebdfa',Failed:'#ff718a',Unverified:'#e6a9ff',task:'#9ed2ff',review:'#ffc87c',file:'#ffd27a',helper:'#7dffa1',memory:'#6f93b8',agent:'#7dffd4',role:'#b9ffe9'};
+const itemColor={worker:'#62ffe1',queued:'#aebdfa',Failed:'#ff718a',Unverified:'#e6a9ff',task:'#9ed2ff',review:'#ffc87c',file:'#ffd27a',helper:'#7dffa1',memory:'#6f93b8',agent:'#7dffd4',role:'#b9ffe9','h-healthy':'#7dffa1','h-watch':'#ffc87c','h-failing':'#ff718a','h-unproven':'#aebdfa','h-idle':'#6f93b8'};
 function regionOf(key){return regionSet.find(r=>r.key===key);}
 function itemsFor(f){
   if(!data)return [];
   const pages=data.projects.slice(1);
-  if(f.kind==='library')return pages.flatMap(p=>(p.library||[]).map(item=>({type:'file',id:item.id,name:item.name,project:p,item}))).slice(0,30);
+  if(f.kind==='library')return pages.flatMap(p=>[...(p.library||[]),...(p.outputs||[])].map(item=>({type:'file',id:item.id,name:item.name,project:p,item}))).slice(0,30);
+  if(f.kind==='agents'&&data.roster)return data.roster.agents.map(a=>({type:'h-'+a.health,id:a.id,name:a.name,agentInfo:a})).slice(0,40);
   if(f.kind==='agents')return (data.agents||[]).flatMap(a=>[{type:'agent',id:'agent-'+a.key,name:a.key.toUpperCase()+' · '+a.current.passed+'/'+a.current.total,agent:a},
     ...a.roles.slice(0,4).map(r=>({type:'role',id:'role-'+a.key+r.name,name:r.name,agent:a,role:r}))]).slice(0,30);
   if(f.kind!=='project')return [];
@@ -662,7 +669,7 @@ function itemsFor(f){
   for(const [id,worker,stage] of p.work||[])addItem({type:['Queued','Activity unconfirmed'].includes(worker)?'queued':'worker',id,name:id+' · '+stage,detail:worker,project:p});
   for(const [id,status] of p.faults||[])addItem({type:status,id,name:id+' · '+status,project:p});
   for(const row of p.view.slice(3))if(Array.isArray(row)&&/^T\d+$/.test(row[0]))addItem({type:/review|decide|confirm|approve/i.test(row[1]+row[2])?'review':'task',id:row[0],name:row[0]+' · '+row[1],detail:row[2],project:p});
-  for(const item of p.library||[])addItem({type:'file',id:item.id,name:item.name,project:p,item});
+  for(const item of [...(p.library||[]),...(p.outputs||[])])addItem({type:'file',id:item.id,name:item.name,project:p,item});
   for(const name of p.helpers||[])addItem({type:'helper',id:'helper-'+name,name,project:p});
   for(const [at,,id,label] of (p.events||[]).slice(0,6))addItem({type:'memory',id:'event-'+at+id,name:id+' · '+label,at,project:p});
   return out.slice(0,24);
@@ -739,7 +746,7 @@ $('#back').onclick=back;
 addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
-  return {all:'Brain',library:'Library',agents:'Agents',chat:'Talk to Jarvis'}[f.kind]||'';
+  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis'}[f.kind]||'';
 }
 function renderCrumbs(){
   const trail=[{kind:'all'}];
@@ -908,11 +915,53 @@ function goRow(a,b,c,tint,act,issue=false){
   const chip=element('span',b,'chip');chip.style.setProperty('--tint',tint||'#9ed2ff');
   el.querySelector('small').replaceWith(chip);el.onclick=act;return el;
 }
-function fileButtons(p){
+// Dec 16 (owner): artifacts grouped by kind, agents with a health badge.
+const ART_GROUPS=['Presentations','Documents','Videos','Images','Audio','Data'];
+const HEALTH={healthy:['Healthy','#7dffa1'],watch:['Needs a look','#ffc87c'],failing:['Failing','#ff718a'],unproven:['Unproven','#aebdfa'],idle:['Idle','#6f93b8']};
+const JARVIS='Jarvis (Mac mini)';
+function kindOf(item){
+  const ext=(item.name.split('.').pop()||'').toLowerCase();
+  return {pptx:'PowerPoint',key:'Keynote',docx:'Word',xlsx:'Excel',csv:'CSV',json:'JSON',pdf:'PDF',md:'Text',txt:'Text',mp4:'Video',webm:'Video',mov:'Video',
+    mp3:'Audio',m4a:'Audio',png:'Image',jpg:'Image',jpeg:'Image',webp:'Image',gif:'Image',svg:'Image'}[ext]||ext.toUpperCase();
+}
+const sizeOf=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+function fileList(entries){
   const box=element('div','','files');
-  for(const item of p.library||[]){const b=element('button',(selected==='all'?p.name+'  /  ':'')+item.name);b.onclick=()=>{const nd=nodes.find(n=>n.item===item);if(nd)openNode(nd);else openAsset(p,item);};box.append(b);}
-  if(p.key==='bridges-test'&&p.preview){const link=element('a','Open Bridges TEST in Base44 ↗');link.href=p.preview;link.target='_blank';link.rel='noopener noreferrer';box.append(link);}
+  for(const {p,item} of entries){
+    const b=element('button',item.name);
+    b.append(element('small',[kindOf(item),sizeOf(item.size),selected==='all'||focus.kind==='library'?p.name:'',item.task?'made by '+item.task:'published'].filter(Boolean).join(' · ')));
+    b.onclick=()=>{const nd=nodes.find(n=>n.item===item);if(nd)openNode(nd);else openAsset(p,item);};
+    box.append(b);
+  }
   return box;
+}
+function linkList(entries){
+  const box=element('div','','files');
+  for(const {p,link} of entries){
+    if(!link.url)continue;
+    const a=element('a',link.label+' ↗');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';
+    a.append(element('small',[selected==='all'||focus.kind==='library'?p.name:'',link.task,new Date(link.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})].filter(Boolean).join(' · ')));
+    box.append(a);
+  }
+  return box;
+}
+function artifactParts(pages){
+  const all=pages.flatMap(p=>[...(p.library||[]),...(p.outputs||[])].map(item=>({p,item})));
+  const parts=[];
+  for(const g of ART_GROUPS){const list=all.filter(x=>x.item.group===g);if(list.length)parts.push(element('h3',g+' · '+list.length,'group'),fileList(list));}
+  const links=pages.flatMap(p=>(p.links||[]).map(link=>({p,link}))).filter(x=>x.link.url);
+  if(links.length)parts.push(element('h3','Merged pull requests · '+links.length,'group'),linkList(links));
+  for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.push(element('h3','Previews','group'),box);}
+  return {parts,count:all.length};
+}
+function openAgent(a){
+  const nd=nodes.find(n=>n.agentInfo?.id===a.id);
+  if(nd)return openNode(nd);
+  go({kind:'node',parent:focus.kind==='node'?focus.parent:focus,node:{type:'h-'+a.health,id:a.id,name:a.name,agentInfo:a}},{fly:false});
+}
+function agentRow(a){
+  const [label,tint]=HEALTH[a.health]||HEALTH.unproven;
+  return goRow(a.name,label,a.line+(/PA PC/.test(a.home)?' · also on the PA PC':/Base44/.test(a.home)?' · on Base44':''),tint,()=>openAgent(a),a.health==='failing');
 }
 function agentView(list){
   const sum=(field,period='current')=>list.reduce((n,a)=>n+a[period][field],0);
@@ -940,57 +989,84 @@ function renderPanel(){
     if(f.kind==='all'){
       const pages=data.projects.slice(1);
       out.push(section('Projects',...pages.map(p=>{const st=stateOf(p);return goRow(p.name,st,p.view[1].replace(p.name+' · ','')+'. '+p.view[2],colors[st],()=>go({kind:'project',key:p.key}));})));
-      const files=pages.reduce((n,p)=>n+(p.library?.length||0),0);
-      out.push(section('Explore',goRow('Library',String(files),'Published videos, guides and test files.','#ffd27a',()=>go({kind:'library'})),
-        goRow('Agents',String((data.agents||[]).length),'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
+      const files=pages.reduce((n,p)=>n+(p.library?.length||0)+(p.outputs?.length||0),0),rs=data.roster?.summary;
+      out.push(section('Explore',goRow('Artifacts',String(files),'Presentations, documents, videos, images, data and build outputs from every project.','#ffd27a',()=>go({kind:'library'})),
+        goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
         goRow('Talk to Jarvis','Core','Type or talk below, like a message in HQ.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
       const extra=items.filter(r=>!pages.some(p=>p.name===r[0]));
       if(extra.length)out.push(section('HQ',...extra.map(([a,b,c])=>row(a,b,c))));
       out.push(section('Recent activity',...timeline(page.events)));
     }else{
       const p=page;
-      out.push(section('Details',...items.map(([a,b,c])=>row(a,b,c))));
-      const live=[...(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker)),...(p.faults||[]).map(([id,status])=>row(id,status,p.view.find(v=>Array.isArray(v)&&v[0]===id)?.[2]||'Review check evidence.',true)),
-        ...(p.helpers||[]).map(n=>row('Helper','Built',n))];
-      out.push(section('Workers & issues',...live.length?live:[element('p','No current worker, helper or unresolved check recorded here.')]));
-      if(p.library?.length||p.preview)out.push(section('Files',fileButtons(p)));
-      const agents=(data.agents||[]).filter(a=>a.key===p.key);
-      if(agents.length)out.push(section('Agent outcomes · 14 days',...agentView(agents)));
-      out.push(section('Last 7 days',...timeline(p.events)));
+      // Dec 16 (owner): one organized view per project. The chips jump to each part.
+      const parts=[],add=(id,title,children)=>{const el=section(title,...children);el.id='part-'+id;parts.push([title,el]);};
+      const rows=items.filter(r=>Array.isArray(r));
+      const waiting=rows.filter(([,b,c])=>/ready to merge|needs? (?:your )?review|awaiting|approve|decide|confirm|waiting on you/i.test(b+' '+c));
+      const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
+      add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
+        ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
+      const art=artifactParts([p]);
+      add('artifacts','Artifacts'+(art.count?' · '+art.count:''),art.parts.length?art.parts:[element('p','No artifacts yet. Files a build leaves for `files T<n>`, files in this project\'s brain library folder on the Mac and merged pull requests show up here.')]);
+      add('work','Work',rows.length?rows.map(([a,b,c])=>row(a,b,c)):[element('p','No recent tasks.')]);
+      const faults=(p.faults||[]).map(([id,status])=>row(id,status,p.view.find(v=>Array.isArray(v)&&v[0]===id)?.[2]||'Review check evidence.',true));
+      const checks=p.checks||[],passed=checks.filter(([,o])=>o==='passed').length,failed=checks.filter(([,o])=>o==='failed').length;
+      add('health','Health',[...checks.length?[row('Checks',passed+' passed · '+failed+' failed','Latest recorded check per task.',failed>0)]:[],
+        ...faults.length?faults:[element('p','No failed or unverified checks.')]]);
+      const mine=(data.roster?.agents||[]).filter(a=>a.project===p.key),outcomes=(data.agents||[]).filter(a=>a.key===p.key);
+      add('agents','Agents',[...mine.map(agentRow),...(!data.roster?(p.helpers||[]).map(n=>row('Helper','Built',n)):[]),...outcomes.length?agentView(outcomes).slice(0,data.roster?2:undefined):[],
+        ...(!mine.length&&!outcomes.length?[element('p','No helpers or specialist roles for '+p.name+' yet. Claude Code or Codex builds here when you approve a plan.')]:[])]);
+      add('timeline','Timeline',timeline(p.events));
+      const nav=element('div','','nav');
+      for(const [title,el] of parts){const b=element('button',title.replace(/ · \d+$/,''));b.onclick=()=>el.scrollIntoView({behavior:'smooth',block:'start'});nav.append(b);}
+      out.push(nav,...parts.map(([,el])=>el));
     }
   }else if(f.kind==='library'){
-    $('#phase').textContent='Library · visual cortex';$('#title').textContent='Published files';
-    const pages=data.projects.slice(1).filter(p=>p.library?.length||p.preview);
-    $('#answer').textContent=pages.length?'Videos, guides and test files your projects published. Tap one to open it.':'No published files yet. Put files in a project\'s brain library folder on the Mac.';
-    for(const p of pages)out.push(section(p.name,fileButtons(p)));
+    $('#phase').textContent='Artifacts · visual cortex';$('#title').textContent='Everything your projects made';
+    const art=artifactParts(data.projects.slice(1));
+    $('#answer').textContent=art.parts.length?(art.count?art.count+' files, ':'')+'grouped by kind. Tap one to open it. Build outputs come from finished tasks; published files from each project\'s brain library folder on the Mac.':
+      'No artifacts yet. Files a build leaves for `files T<n>`, files in a project\'s brain library folder on the Mac and merged pull requests show up here.';
+    if(art.parts.length)out.push(section('All projects',...art.parts));
   }else if(f.kind==='agents'){
-    $('#phase').textContent='Agents · cerebellum';$('#title').textContent='How the agents are doing';
+    $('#phase').textContent='Agents · cerebellum';$('#title').textContent=data.roster?'Every agent on Jarvis':'How the agents are doing';
     $('#answer').textContent='Builds, verified results and specialist roles over the last 14 days.';
-    // Dec 16: the voice agent keeps hearing and speaking loaded, checks them hourly and repairs them.
-    const v=data.voice,secs=ms=>ms==null?'':(ms/1000).toFixed(1)+' s · ';
-    if(v)out.push(section('Voice agent',
-      row('Speaking',v.speaking?(v.speaking.ok?'Working':'Not working'):'Not checked yet',v.speaking?secs(v.speaking.ms)+'Kokoro, Jarvis\'s voice':'Send “voice check” in HQ.',v.speaking&&!v.speaking.ok),
-      row('Hearing',v.hearing?(v.hearing.ok?'Working':'Not working'):'Not checked yet',v.hearing?secs(v.hearing.ms)+'Whisper, for the mic and voice notes':'Send “voice check” in HQ.',v.hearing&&!v.hearing.ok),
-      row('Models',v.workers==='off'?'Off':'Kept loaded',v.workers==='off'?'Each request loads the model (about 10 s).':v.workers),
-      row('Last 24 h','',v.usage)));
-    out.push(section('All projects',...agentView(data.agents||[])));
+    const r=data.roster;
+    if(r){
+      const s=r.summary;
+      $('#answer').textContent=s.total+' agents: '+s.healthy+' healthy'+(s.watch+s.failing?', '+(s.watch+s.failing)+' need a look':'')+'. Health comes from verified checks, your ratings and failures, never from what an agent says about its own work.';
+      const m=element('div','','metrics');
+      for(const [label,n] of [['Healthy',s.healthy],['Need a look',s.watch+s.failing],['Unproven or idle',s.unproven+s.idle]]){const el=element('div','');el.append(element('b',String(n)),element('small',label));m.append(el);}
+      out.push(section('Overview',m,element('p','All of them live on '+JARVIS+(s.remote?', except Sixes and Crease builds, which run on the PA PC':'')+'. Claude Code and Codex run their tools here and think in Anthropic\'s and OpenAI\'s clouds through your subscriptions.','where')));
+      for(const g of r.groups){const list=r.agents.filter(a=>a.group===g);if(list.length)out.push(section(g,...list.map(agentRow)));}
+      out.push(section('Build outcomes by project · 14 days',...agentView(data.agents||[])));
+    }else{
+      out.push(section('All projects',...agentView(data.agents||[])));
+    }
   }else if(f.kind==='chat'){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';
     $('#answer').textContent='Type or tap the mic: it works like a message in HQ #general, so Jarvis can check things and start work. Your message and his replies also post in HQ, and approvals, merges and updates are confirmed there.';
     out.push(section('This session',...chat.length?chat.map(t=>element('div',t.text,'turn '+t.who)):[element('p','Nothing asked yet.')]));
   }else if(f.kind==='node'){
     const nd=f.node,p=nd.project;
+    if(nd.agentInfo){
+      const a=nd.agentInfo,[label]=HEALTH[a.health]||HEALTH.unproven;
+      $('#phase').textContent='Agent · '+a.group;$('#title').textContent=a.name;
+      $('#answer').textContent=label+' · lives on '+a.home+'\n'+a.line;
+      const ev=element('div','','evidence');for(const line of a.detail||[])ev.append(element('p',line));
+      out.push(section('Evidence',ev));
+      if(a.project){const q=data.projects.find(x=>x.key===a.project);if(q)out.push(section('Project',goRow(q.name,stateOf(q),q.view[2],colors[stateOf(q)],()=>go({kind:'project',key:q.key}))));}
+      $('#sections').replaceChildren(...out);return;
+    }
     $('#phase').textContent=(p?p.name+' · ':'')+({worker:'Working now',queued:'Queued',Failed:'Check failed',Unverified:'Unverified',task:'Task',review:'Needs review',file:'File',helper:'Research helper',memory:'Memory',agent:'Agent',role:'Specialist role'}[nd.type]||nd.type);
     $('#title').textContent=nd.name;
     if(/^T\d+$/.test(nd.id)){
       const [,text]=answerView(data,p.key,nd.id);
       $('#answer').textContent=(nd.detail?nd.detail+'\n':'')+text;
     }else if(nd.type==='memory')$('#answer').textContent=new Date(nd.at).toLocaleString()+' · '+nd.name;
-    else if(nd.type==='file')$('#answer').textContent=nd.item.type+' · '+Math.round(nd.item.size/1024)+' KB';
+    else if(nd.type==='file')$('#answer').textContent=[kindOf(nd.item),sizeOf(nd.item.size),nd.item.task?'made by '+nd.item.task:'published to the brain library'].join(' · ');
     else if(nd.type==='agent')$('#answer').textContent='';
     else $('#answer').textContent=nd.detail||'';
     if(nd.type==='agent'||nd.type==='role')out.push(section('Outcomes',...agentView([nd.agent])));
-    if(nd.type==='file')out.push(section('Open',fileButtons({...p,library:[nd.item],preview:null})));
+    if(nd.type==='file')out.push(section('Open',fileList([{p,item:nd.item}])));
   }
   $('#sections').replaceChildren(...out);
 }
@@ -1012,23 +1088,23 @@ async function openAsset(p,item){
   if(innerWidth<=820)$('#sheet').classList.remove('min');
   burst[LIB]=1.4;
   try{
-    const r=await fetch('/library/'+p.key+'/'+item.id,{headers:headers(),signal:controller.signal});
+    const r=await fetch((item.task?'/outputs/':'/library/')+p.key+'/'+item.id,{headers:headers(),signal:controller.signal});
     if(!r.ok)throw Error();
     const blob=await r.blob();
     if(controller!==transfer)return;
     if(blob.size!==item.size||blob.type!==item.type)throw Error();
     const close=element('button','Close file','btn');close.onclick=clearAsset;
     viewer.replaceChildren(close);
-    if(item.type==='text/plain'){
+    if(['text/plain','text/csv','application/json'].includes(item.type)){
       const text=await blob.text();
       if(controller===transfer)viewer.append(element('pre',text));
       return;
     }
     objectUrl=URL.createObjectURL(blob);
-    if(item.type==='application/pdf'){
-      const link=element('a','Save PDF','btn');link.download=item.name;link.href=objectUrl;viewer.append(link);
+    if(!/^(?:video|image|audio)\//.test(item.type)){
+      const link=element('a','Save '+kindOf(item)+' file','btn');link.download=item.name;link.href=objectUrl;viewer.append(link);
     }else{
-      const media=element(item.type.startsWith('video')?'video':'img','');
+      const media=element(item.type.startsWith('video')?'video':item.type.startsWith('audio')?'audio':'img','');
       media.controls=true;media.playsInline=true;media.alt=item.name;media.src=objectUrl;viewer.append(media);
     }
   }catch{if(controller===transfer)viewer.textContent='File unavailable. Refresh and try again.';}
