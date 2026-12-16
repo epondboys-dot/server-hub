@@ -154,9 +154,9 @@ test('miss examples show the route and its next steps compactly',async()=>{
   const data=path.join(dir,'brief'),digest='e'.repeat(64);
   const inventory=async()=>[{name:'test:3',digest}];
   const extra=c=>c.group==='question'?JSON.stringify({...c.expected,task:'none',order_matters:false,corrected:c.text,
-    then:[{...c.expected,request:'Where is the main entry point'},{intent:'work',project:c.expected.project,action:'none',request:'Add docs'}]}):answer(c);
+    then:[{...c.expected,request:'Where is the main entry point'},{intent:'work',project:c.expected.project,action:'none',request:'Document where the main entry point is'}]}):answer(c);
   const signal=new AbortController().signal,infer=async(name,c)=>extra(c);
   await screen({OLLAMA_FAST_MODEL:'test:3'},{dir:data,manual:true,explicit:[],inventory,infer,signal});
   const report=await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:3'},{dir:data,inventory,infer,signal});
-  assert.match(report,/2 steps \(want 1\)\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Add docs” · order false`/);
+  assert.match(report,/2 steps \(want 1\)\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Document where the main entry point[^”]*” · order false`/);
 });

@@ -50,3 +50,22 @@ test('refusals run nothing',()=>{
   }
   assert.deepEqual(steps(shape(s('chat'),[s('look','hub',null,'check hub')],'Not now, but check hub')),['chat','look hub']);
 });
+
+test('next steps must come from the owner\'s words; task questions ignore the project',()=>{
+  const text='Add a regression test to x3 for an empty name.';
+  let r=shape(s('work','x3',null,text),[s('work','x3',null,text),s('action','x3','x3_status','Check the X3 gym Discord bot status'),
+    s('action','x3','x3_schedule','Show the X3 gym schedule for today and upcoming'),s('action','trading','desk_report','Show the live trading desk report: equity')],text);
+  assert.deepEqual(steps(r),['work x3'],'three invented reports dropped');
+  r=shape(s('task','hub',null,'What did T108 change?','T108'),[s('task','hub',null,'Explain the T108 change','T108')],'What did T108 change?');
+  assert.deepEqual(steps(r),['task T108']);
+  assert.equal(r.main.project,null);
+  r=shape(s('action','hub','machine_health'),[s('task','hub',null,'Explain why T200 stopped.','T200')],'Is the backup battery charged? Then explain why T200 stopped.');
+  assert.deepEqual(steps(r),['action hub','task T200']);
+  assert.equal(r.then[0].project,null);
+  r=shape(s('action',null,'usage'),[s('action','trading','desk_report','Show the live trading desk report')],'Show usage and the desk report');
+  assert.deepEqual(steps(r),['action usage','action trading'],'grounded by the action name');
+  r=shape(s('look','retro',null,'check retro save handling'),[s('work','retro',null,'Look into how retro handles saves and plan fixes')],'check retro save handling and plan fixes');
+  assert.deepEqual(steps(r).length,2,'paraphrased but grounded');
+  r=shape(s('look','hub'),[s('look','hub')],'check the hub and the crease');
+  assert.deepEqual(steps(r),['look hub'],'an empty repeat is still a repeat');
+});

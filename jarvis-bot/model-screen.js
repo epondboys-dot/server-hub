@@ -37,8 +37,8 @@ for(const [i,project] of projects.entries()){
     'none',{next:route('task'),nextTask:task});
 }
 const schema=router.schema();
-// Suite 4 (Dec 15): routes are scored after the same clean-up live routing applies (router-normalize).
-const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,4])).digest('hex').slice(0,12);
+// Suite 5 (Dec 15): routes are scored after the same clean-up live routing applies (router-normalize).
+const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPrompt(),schema,5])).digest('hex').slice(0,12);
 const {shape}=require('./router-normalize');
 const fmt=v=>v==null?'none':String(v);
 const none=v=>v==='none'||v===''||v===undefined?null:v;
