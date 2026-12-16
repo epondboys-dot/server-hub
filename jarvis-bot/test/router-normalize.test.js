@@ -69,3 +69,12 @@ test('next steps must come from the owner\'s words; task questions ignore the pr
   r=shape(s('look','hub'),[s('look','hub')],'check the hub and the crease');
   assert.deepEqual(steps(r),['look hub'],'an empty repeat is still a repeat');
 });
+
+test('a reworded step for another project the owner named is kept',()=>{
+  let r=shape(s('action','trading','desk_report','Show the desk'),[s('look','retro',null,'Report on the status of the retro project')],'check the desk and tell me how the arcade is doing');
+  assert.deepEqual(steps(r),['action trading','look retro'],'named by alias');
+  r=shape(s('look','hub'),[s('look','bridges-test',null,'Summarize recent changes')],'check hub and the bridges test copy');
+  assert.deepEqual(steps(r),['look hub','look bridges-test']);
+  r=shape(s('work','x3',null,'Add a regression test to x3 for an empty name.'),[s('look','retro',null,'Summarize recent changes')],'Add a regression test to x3 for an empty name.');
+  assert.deepEqual(steps(r),['work x3'],'a project the owner never named stays out');
+});

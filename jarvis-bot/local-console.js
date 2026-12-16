@@ -43,9 +43,10 @@ function manifest(){
 async function readJson(req,limit=4096){
   const size=Number(req.headers['content-length']);
   if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||!Number.isSafeInteger(size)||size<2||size>limit)return null;
-  let body='';
-  for await(const chunk of req){body+=chunk;if(body.length>limit)return null;}
-  try{const value=JSON.parse(body);return value&&typeof value==='object'&&!Array.isArray(value)?value:null;}catch{return null;}
+  // Join bytes before decoding so a character split across chunks survives.
+  const chunks=[];let total=0;
+  for await(const chunk of req){total+=chunk.length;if(total>limit)return null;chunks.push(chunk);}
+  try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));return value&&typeof value==='object'&&!Array.isArray(value)?value:null;}catch{return null;}
 }
 async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote,ask,speak}={}){
   const page=await fs.readFile(path.join(__dirname,'local-console.html'));
@@ -118,7 +119,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     const live=()=>!closed&&Date.now()<expires&&(!remote||current()?.active);
     if(req.method==='POST'&&req.url==='/ask'){
       if(!ask||h.origin!==origin)return send(404);
-      const body=await readJson(req);
+      const body=await readJson(req,8192);
       const question=typeof body?.question==='string'?body.question.trim():'';
       if(!question||question.length>QUESTION_CHARS||/[\x00-\x1f]/.test(question))return send(400);
       if(asking)return send(429);
@@ -136,7 +137,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     }
     if(req.method==='POST'&&req.url==='/speak'){
       if(!speak||h.origin!==origin)return send(404);
-      const body=await readJson(req,4096);
+      const body=await readJson(req,8192);
       const text=typeof body?.text==='string'?body.text.trim():'';
       if(!text||text.length>1500)return send(400);
       if(speaking)return send(429);
@@ -233,6 +234,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     clearTimeout(timer);
     const left=expires-Date.now();
     timer=setTimeout(()=>Date.now()>=expires?close():arm(),Math.max(0,Math.min(left,20*86400000)));
+    timer.unref?.();
     timer.unref();
   }
   function extend(until){

@@ -42,7 +42,8 @@ const suite=createHash('sha256').update(JSON.stringify([cases,router.systemPromp
 const {shape}=require('./router-normalize');
 const fmt=v=>v==null?'none':String(v);
 const none=v=>v==='none'||v===''||v===undefined?null:v;
-const pick=v=>({intent:v.intent,action:none(v.action),project:none(v.project),task:none(v.task),request:typeof v.request==='string'?v.request:''});
+// Live routing turns an "action" without a known action into chat (tasks.js step()); mirror that here.
+const pick=v=>({intent:v.intent==='action'&&!none(v.action)?'chat':v.intent,action:none(v.action),project:none(v.project),task:none(v.task),request:typeof v.request==='string'?v.request:''});
 // Field checks on the model's own answer (shape and types), before any clean-up.
 function invalid(v,fields){
   if(!v||typeof v!=='object'||Array.isArray(v))return 'not an object';

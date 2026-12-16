@@ -160,3 +160,10 @@ test('miss examples show the route and its next steps compactly',async()=>{
   const report=await require('../model-screen').misses({OLLAMA_FAST_MODEL:'test:3'},{dir:data,inventory,infer,signal});
   assert.match(report,/2 steps \(want 1\)\n  `look \w[\w-]* · then 2: look \w[\w-]* “Where is the main entry point” \| work \w[\w-]* “Document where the main entry point[^”]*” · order false`/);
 });
+test('an action with no known action scores the way live routing runs it (as chat)',()=>{
+  const c=cases.find(x=>x.group==='cross-project');
+  const raw=JSON.stringify({intent:'action',action:'none',project:c.expected.project,order_matters:false,
+    then:[{intent:c.expected.intent,action:'none',project:c.expected.project,request:c.text.split(',')[0]},
+      {intent:c.next.intent,action:'none',project:c.next.project,request:c.text.split(', then ')[1]}]});
+  assert.equal(score(c,raw),true);
+});

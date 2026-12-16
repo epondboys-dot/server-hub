@@ -32,6 +32,15 @@ function grounded(step,text){
   if(step.action&&String(step.action).split('_').some(p=>p.length>=3&&has(p)))return true;
   return !req.length&&!step.task&&!step.action;
 }
+// A step for another project the owner named ("check the desk and tell me how retro is doing") is grounded even when
+// the model reworded its request.
+const {PROJECTS,NAME_OF}=require('./project-catalog');
+const ALIASES={};
+for(const [alias,repo] of Object.entries(PROJECTS)){const k=NAME_OF[repo];if(k)(ALIASES[k]||=new Set([k])).add(alias);}
+const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/[-_]/g,'[-_ ]?');
+function named(project,text){
+  return [...(ALIASES[project]||[project])].some(a=>new RegExp('(?:^|[^a-z0-9])'+escape(a)+'(?![a-z0-9])','i').test(text));
+}
 // Questions about a task, undo and merge use the task ID; a project on them changes nothing.
 const TASKLIKE=new Set(['task','undo','merge']);
 const plain=s=>TASKLIKE.has(s.intent)&&s.project?{...s,project:null}:s;
@@ -43,7 +52,8 @@ const repeat=(a,b)=>same(a,b)&&similar(a.request,b.request);
 function shape(main,then,text,flag=false){
   const said=String(text||'').trim();
   main=plain(main);
-  const steps=(then||[]).filter(s=>s&&s.intent&&s.intent!=='chat').map(plain).filter(s=>grounded(s,said));
+  const steps=(then||[]).filter(s=>s&&s.intent&&s.intent!=='chat').map(plain)
+    .filter(s=>grounded(s,said)||s.project&&s.project!==main.project&&named(s.project,said));
   const orderMatters=flag===true||ORDER.test(said);
   // "No thanks", "Please do not merge anything": nothing to run.
   if(main.intent==='chat'&&REFUSAL.test(said))return {main,then:[],orderMatters:false};
