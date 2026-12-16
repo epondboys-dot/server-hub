@@ -13,7 +13,10 @@ $hub = Join-Path $env:USERPROFILE 'hub'
 New-Item -ItemType Directory -Force -Path $hub | Out-Null
 $script = Join-Path $hub 'jarvis-health-push.ps1'
 Copy-Item -Force (Join-Path $PSScriptRoot 'jarvis-health-push.ps1') $script
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+# conhost --headless (Windows 10 21H2+ / 11) runs it with no window at all; -WindowStyle Hidden alone still flashes one.
+$ps = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+$action = if ([Environment]::OSVersion.Version.Build -ge 19044) { New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless $ps" }
+          else { New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ($ps -replace '^powershell\.exe ', '') }
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'JarvisHealthPush' -Action $action -Trigger $trigger -Settings $settings -Description 'Sends this PC''s health readings to Jarvis every 10 minutes (read-only).' -Force | Out-Null
