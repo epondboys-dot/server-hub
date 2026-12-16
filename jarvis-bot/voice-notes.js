@@ -34,18 +34,20 @@ async function transcribe(audio) {
   return transcribeBuffer(await download(audio));
 }
 
-async function transcribeBuffer(data,{signal,short=false}={}) {
+async function transcribeBuffer(data,{signal,short=false,seconds,raw=false}={}) {
+  const limit=Number.isInteger(seconds)&&seconds>0&&seconds<=300?seconds:null;
   if(!Buffer.isBuffer(data)||!data.length||data.length>maxBytes)throw Error('Invalid audio');
   const python = path.join(os.homedir(),'hub/mlx/voice/bin/python');
   const output = await new Promise((resolve,reject)=>{
-    const child = execFile(python,[path.join(__dirname,'voice-transcribe.py'),...(short?['--short']:[])], {
-      signal,timeout:short?45000:180000,killSignal:'SIGKILL',maxBuffer:64000,
+    const child = execFile(python,[path.join(__dirname,'voice-transcribe.py'),...(limit?['--limit',String(limit)]:short?['--short']:[])], {
+      signal,timeout:limit?30000+limit*1000:short?45000:180000,killSignal:'SIGKILL',maxBuffer:64000,
       env:{...process.env,HF_HUB_OFFLINE:'1',PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin'}
     },(err,out)=>err ? reject(Error('Transcription failed')) : resolve(out));
     child.stdin.on('error',()=>{});
     child.stdin.end(data);
   });
-  return safeTranscript(JSON.parse(output).text);
+  const text = JSON.parse(output).text;
+  return raw ? String(text || '') : safeTranscript(text);
 }
 
 function remember(key,id,text) {
