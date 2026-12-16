@@ -19,7 +19,9 @@ const PLACES=[
 ];
 // Names that may hold personal, legal or money details: listed by name only, never copied unless the owner says so.
 const PRIVATE=/\b(?:tax(?:es)?|w-?2|1099|passport|l+icen[cs]e|filing|concussion|diagnos\w*|ssn|social security|bank|statement|payroll|invoice|receipt|medical|patient|hipaa|password|credential|secret|token|insurance|lease|mortgage|consent|approval|contract|signed|id card|birth)\b/i;
-const NOISE=/\\(?:Fortnite|FortniteGame|Steam|Riot Games)\\/i;
+// Installed engines and games, not work. Dec 16: the first PA PC sweep listed 12,325 "to sort", nearly all of them the
+// Unreal Engine 5.8 install (G:\UE_5.8\Engine\…) and game launchers; game anti-cheat LICENSE files also read as private.
+const NOISE=/\\(?:Fortnite|FortniteGame|Steam|steamapps|Riot Games|Epic Games|UE_\d[\d.]*|Ubisoft Game Launcher|RogueCompany|OffTheGrid\w*|FallGuys|EasyAntiCheat|XDefiant|Battle\.net|EA Games|Origin Games)\\/i;
 
 function readLines(file){
   try{return fs.readFileSync(file,'utf8').replace(/^﻿/,'').split(/\r?\n/).filter(Boolean).map(l=>{try{return JSON.parse(l.replace(/^﻿/,''));}catch{return null;}}).filter(Boolean);}
@@ -127,4 +129,4 @@ function savePa(output,dir=path.join(os.homedir(),'hub','sweep')){
   fs.renameSync(tmp,file);
   return lines.length;
 }
-module.exports={load,summary,text,current,savePa,placeOf,repoState,PRIVATE};
+module.exports={load,summary,text,current,savePa,placeOf,repoState,PRIVATE,NOISE};

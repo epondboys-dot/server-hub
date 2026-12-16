@@ -64,3 +64,12 @@ test('the PA PC inventory is saved from the worker output and merged in', () => 
   assert.throws(() => sweep.savePa('PA PC inventory skipped: Not an allowed worker command', dir), /Not an allowed worker command/);
   assert.equal(sweep.summary(sweep.load(path.join(dir, 'missing'))), null);
 });
+
+test('Dec 16: engine and game installs on the PA PC are noise, project files are not', () => {
+  const { NOISE } = require('../sweep');
+  for (const p of ['G:\\UE_5.8\\Engine\\Plugins\\x\\icon.png', 'G:\\Ubisoft Game Launcher\\data\\loc\\a.txt', 'G:\\RogueCompany\\EasyAntiCheat\\Licenses\\LICENSE.txt',
+    'G:\\OffTheGridLRLT8\\G01\\Content\\a.png', 'G:\\Fortnite\\FortniteGame\\Content\\a.png', 'D:\\Epic Games\\UE_5.4\\Engine\\b.wav'])
+    assert.ok(NOISE.test(p), p);
+  for (const p of ['G:\\AI-Projects\\lax-sixes\\Content\\Anim\\a.png', 'G:\\AI-Projects\\server-hub\\README.md', 'C:\\Users\\ebutc\\Documents\\Codex\\a.md'])
+    assert.ok(!NOISE.test(p), p);
+});
