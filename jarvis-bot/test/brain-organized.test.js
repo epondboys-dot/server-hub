@@ -157,6 +157,9 @@ test('Drive files show per project from the Jarvis Brain folder, and Bridges onl
   assert.equal(d.status().count, 5);
   assert.equal(drive.projectFor('Lacrosse'), 'sixes');
   assert.equal(drive.projectFor('Receipts'), null);
+  // The owner's actual folder names (Dec 16).
+  assert.deepEqual(['Trading Robot', 'The crease ', 'Retro game platform ', 'Lacrosse SIXES game', 'X3', 'Hub', 'Bridges test', 'Retro and X3 notes'].map(drive.projectFor),
+    ['trading', 'crease', 'retro', 'sixes', 'x3', 'hub', 'bridges-test', null]);
   const missing = drive.create({ connect: async () => ({ findFolder: async () => null, list: async () => [] }), now: () => 1 });
   await missing.refresh({});
   assert.equal(missing.status().folder, 'missing');

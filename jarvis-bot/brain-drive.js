@@ -17,10 +17,19 @@ const DECK=/\b(?:deck|slides?|presentation|pitch)\b/i;
 const FOLDER='Jarvis Brain';
 const link=url=>{try{const u=new URL(url);return u.protocol==='https:'&&['docs.google.com','drive.google.com'].includes(u.hostname)?u.href:null;}catch{return null;}};
 
+// Folder names are matched loosely: "Retro game platform", "The crease", "Lacrosse SIXES game", "Trading Robot".
 function projectFor(name){
-  const n=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
-  const key=NAME_OF[PROJECTS[n]]||Object.values(NAME_OF).find(k=>k===n);
-  return key||(n==='bridges-test'?'bridges-test':null);
+  const words=String(name||'').trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const n=words.join('-');
+  if(n==='bridges-test')return 'bridges-test';
+  const exact=NAME_OF[PROJECTS[n]]||Object.values(NAME_OF).find(k=>k===n);
+  if(exact)return exact;
+  const hits=new Set();
+  for(let i=0;i<words.length;i++)for(const w of [words[i],words.slice(i,i+2).join('-'),words.slice(i,i+3).join('-')]){
+    const key=NAME_OF[PROJECTS[w]]||(['hub','bridges'].includes(w)?w:null);
+    if(key)hits.add(key);
+  }
+  return hits.size===1?[...hits][0]:null;
 }
 function item(file,account,project){
   const kind=KINDS[file.mimeType],url=link(file.webViewLink);
