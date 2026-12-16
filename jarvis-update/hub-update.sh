@@ -213,7 +213,9 @@ WATCHDOG=$!; trap 'kill $WATCHDOG 2>/dev/null' EXIT
 bot_running() { launchctl print "system/$LABEL" 2>/dev/null | awk '$1=="state" && $2=="=" && !s {s=$3} $1=="pid" && $2=="=" && !p {p=$3} END{ if (s=="running") print p }'; }
 # Stop-then-start can race on macOS ("Bootstrap failed: 5"): retry, then fall back to kickstart.
 restart_bot() {
-  launchctl bootout "system/$LABEL" 2>/dev/null; sleep 3
+  launchctl bootout "system/$LABEL" 2>/dev/null
+  # Wait until launchd has really let go (up to 10 s) instead of a fixed 3 s; same steps as install.sh restart_job.
+  for i in $(seq 1 10); do launchctl print "system/$LABEL" >/dev/null 2>&1 || break; sleep 1; done
   for i in 1 2 3; do launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist" 2>/dev/null && break; sleep 5; done
   launchctl kickstart -k "system/$LABEL" 2>/dev/null || true
 }
