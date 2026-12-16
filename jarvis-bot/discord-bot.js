@@ -239,6 +239,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
@@ -305,6 +306,7 @@ client.once(Events.ClientReady, async c => {
   brain.boot().catch(()=>{});
   // Load the voice models in the background so the first brain question or spoken reply is fast.
   setTimeout(()=>require('./voice-agent').shared().warm(),30000).unref?.();
+  setTimeout(()=>{require('./brain-drive').shared().refresh(cfg,{force:true}).catch(()=>{});require('./supabase-status').shared().check(cfg).catch(()=>{});},20000).unref?.();
   knowledge.reindex({startup:true,idle:()=>!busy && !tasks.busyLabel()}).catch(error=>{
     if(error.name!=='AbortError')console.error('Search index refresh stopped. Check learn status. Previous index retained.');
   });
@@ -351,8 +353,11 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     if(liveOwners.join(',')!==owners.join(',')||!owners.includes(viewer)||home!==channelId||live.BRAIN_HOST!==cfg.BRAIN_HOST)
       throw Error('Private brain scope changed');
     const agents=require('./specialists').analyze(tasks.allTasks(),channelId),voice=require('./voice-agent').shared().snapshot();
-    return {...tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID),
-      agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live)};
+    const view=tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID);
+    // Dec 16: Drive files per project (names and links, refreshed in the background) and backend state.
+    const drive=require('./brain-drive').shared(),supa=require('./supabase-status').shared();
+    for(const p of view.projects.slice(1)){p.drive=drive.files(p.key);const b=supa.get(p.key);if(b)p.backend=b;}
+    return {...view,agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
 client.on(Events.InteractionCreate, async i => {
@@ -493,6 +498,18 @@ async function onMessage(msg) {
     if(brainReply)return send(msg.channel,brainReply);
     if(/^(?:pair brain|close brain)\b/i.test(text)||require('./brain-access').openRequest(text))
       return send(msg.channel,'Send `pair brain` with the 10-character code shown on your screen, or “close brain”.');
+    if(/^(?:supabase(?: status)?|(?:retro|arcade) backend(?: status)?|is (?:the )?(?:retro |arcade )?(?:backend|supabase) (?:up|running|paused)\??)[.!?]*$/i.test(text.trim())){
+      const s=require('./supabase-status').shared();
+      return withTyping(msg.channel,async()=>send(msg.channel,s.text(await s.check(cfg))));
+    }
+    if(/^brain (?:drive|docs|files)(?: status)?[.!?]*$/i.test(text.trim())){
+      const d=require('./brain-drive').shared();
+      return withTyping(msg.channel,async()=>{
+        const st=(await d.refresh(cfg,{force:true}),d.status());
+        return send(msg.channel,st.folder==='missing'?'No “'+require('./brain-drive').FOLDER+'” folder in epondboys@gmail.com Drive yet. Make one with a subfolder per project (Retro, X3, Hub, Sixes, Crease, Trading); Docs, Slides, Sheets and PDFs inside show under that project in the brain. Bridges files come from the Bridges folder.'
+          :'Brain Drive: '+st.count+' file'+(st.count===1?'':'s')+' across projects.'+(st.error?' Problems: '+st.error+'.':'')+' Add files to the project subfolders in “'+require('./brain-drive').FOLDER+'”; the brain refreshes every 10 minutes.');
+      });
+    }
     if(/^(?:automatic helpers|(?:which|what) (?:agents|helpers) (?:have you built|did you build|have you created))[?!.]*$/i.test(text))
       return send(msg.channel,tasks.automaticHelpers());
     if(/^(?:agent outcomes|agent performance|how are (?:my |the )?agents (?:doing|improving)|which agents do you need)[?!.]*$/i.test(text)){
@@ -916,6 +933,12 @@ setInterval(async () => {
     const a = health.alerts(lastHealth);
     if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
   } catch (e) { console.error('health:', e.message); }
+  // Dec 16: Drive files for the brain (every 10 minutes at most) and backend state, posted only when it changes.
+  require('./brain-drive').shared().refresh(cfg).catch(e=>console.error('brain drive:',e.message));
+  require('./supabase-status').shared().check(cfg).then(async list=>{
+    const changed=list.filter(s=>s.changed);
+    if(changed.length)await send(await homeChannel(),require('./supabase-status').shared().text(changed));
+  }).catch(e=>console.error('supabase status:',e.message));
   // The voice agent checks itself hourly, repairs what it can and posts only when voice breaks or recovers.
   require('./voice-agent').shared().watch({post:async text=>send(await homeChannel(),text)}).catch(e=>console.error('voice agent:',e.message));
 }, 10 * 60 * 1000);
