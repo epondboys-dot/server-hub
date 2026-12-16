@@ -87,6 +87,7 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 .turn{margin:8px 0;padding:9px 12px;border-radius:14px;font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 .turn.you{background:#10264a;margin-left:18%}
 .turn.jarvis{background:#071a2c;border:1px solid #1d4260}
+.turn code,#bubble code{font:12.5px ui-monospace,Menlo,monospace;background:#0c2440;padding:0 4px;border-radius:4px}
 #budget{display:block;color:#7f97b4;margin-top:16px;font-size:12px}
 #dock{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(640px,calc(100vw - 32px - min(390px,38vw) - 16px))}
 #bubble{margin:0 0 10px;padding:12px 15px;border-radius:16px;background:#051226e8;border:1px solid #21486e;color:#dff3ff;font-size:14.5px;white-space:pre-line;
@@ -978,7 +979,7 @@ function agentView(list){
   for(const [label,key] of [['Builds','total'],['Verified','passed'],['First try','first']]){const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));m.append(el);}
   const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
   return [m,element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
-    ...roles.length?roles:[element('p',list.length?'No recurring specialist assignments.':'No eligible HQ builds here. Only Hub, X3 and Retro are measured.')]];
+    ...roles.length?roles:[element('p',list.length?'No recurring specialist assignments.':'No Autopilot builds here yet. Only Autopilot builds on Hub, X3 and Retro are measured; the builder counts above include every build.')]];
 }
 function timeline(events){
   return events.length?events.map(([at,name,id,label])=>row(name+' · '+id,new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label)))
@@ -1066,7 +1067,7 @@ function renderPanel(){
       }
       out.push(section('Overview',m,element('p','All of them live on '+JARVIS+(s.remote?', except Sixes and Crease builds, which run on the PA PC':'')+'. Claude Code and Codex run their tools here and think in Anthropic\'s and OpenAI\'s clouds through your subscriptions.','where')));
       for(const g of r.groups){const list=r.agents.filter(a=>a.group===g);if(list.length)out.push(section(g,...list.map(agentRow)));}
-      out.push(section('Build outcomes by project · 14 days',...agentView(data.agents||[])));
+      out.push(section('Autopilot builds · Hub, X3 and Retro · 14 days',...agentView(data.agents||[])));
     }else{
       out.push(section('All projects',...agentView(data.agents||[])));
     }
@@ -1102,7 +1103,7 @@ function renderPanel(){
   }else if(f.kind==='chat'){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';
     $('#answer').textContent='Type or tap the mic: it works like a message in HQ #general, so Jarvis can check things and start work. Your message and his replies also post in HQ, and approvals, merges and updates are confirmed there.';
-    out.push(section('This session',...chat.length?chat.map(t=>element('div',t.text,'turn '+t.who)):[element('p','Nothing asked yet.')]));
+    out.push(section('This session',...chat.length?chat.map(t=>md(element('div','','turn '+t.who),t.text)):[element('p','Nothing asked yet.')]));
   }else if(f.kind==='node'){
     const nd=f.node,p=nd.project;
     if(nd.agentInfo){
@@ -1197,6 +1198,22 @@ $('#voice').onclick=()=>{
   $('#voice').setAttribute('aria-pressed',String(speakOn));
   if(speakOn){unlockAudio();notice('Spoken answers on.');say('Voice on.');}else{stopAudio();notice('Spoken answers off. Tap the speaker to hear answers again.');}
 };
+// Discord-style markdown in Jarvis's replies (Dec 16 test pass showed raw **stars** and `ticks`).
+// Built with DOM nodes only, never innerHTML: replies can quote file names and task text.
+function md(target,text){
+  const frag=document.createDocumentFragment();
+  String(text||'').split('\n').forEach((line,i)=>{
+    if(i)frag.append('\n');
+    line=line.replace(/^#{1,3}\s+/,'').replace(/^(\s*)[-*]\s+/,'$1• ');
+    for(const part of line.split(/(\*\*[^*]+\*\*|`[^`]+`)/)){
+      if(/^\*\*[^*]+\*\*$/.test(part))frag.append(element('b',part.slice(2,-2)));
+      else if(/^`[^`]+`$/.test(part))frag.append(element('code',part.slice(1,-1)));
+      else if(part)frag.append(part);
+    }
+  });
+  target.replaceChildren(frag);
+  return target;
+}
 function mentioned(text){
   const t=text.toLowerCase();
   return data.projects.slice(1).filter(p=>t.includes(p.name.toLowerCase())||t.includes(p.key.replace('-',' ')));
@@ -1224,7 +1241,7 @@ async function askJarvis(q,spoken=false){
     const r=await fetch('/ask',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({question:q,spoken}),signal:AbortSignal.timeout(80000)});
     if(version!==voiceVersion)return;
     const text=r.ok?(await r.json()).text:{404:'Chat needs a Jarvis update. Send `update` in HQ.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'Jarvis couldn\'t answer right now. Try again, or send it in HQ.';
-    $('#bubble').classList.remove('thinking');$('#bubble').textContent=text;
+    $('#bubble').classList.remove('thinking');md($('#bubble'),text);
     chat.push({who:'jarvis',text});
     const hits=mentioned(text);
     for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}

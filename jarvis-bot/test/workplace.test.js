@@ -136,3 +136,28 @@ test('saved training examples teach too, but only accepted, approved or merged p
   const merged = workplace.merge(all, [{ job: 'questions', id: 'T1', at: 5 }, { job: 'questions', id: 'T9', at: 9 }]);
   assert.equal(merged.length, 6, 'the same task and job counts once');
 });
+
+test('Dec 16 test pass: short paid runs add up instead of each rounding to 0 min', () => {
+  const wp=workplace.create({file:path.join(fs.mkdtempSync(path.join(os.tmpdir(),'wp-')),'a.json'),now:()=>Date.parse('2026-12-16T12:00:00Z')});
+  const usage=Array.from({length:6},()=>({agent:'claude',kind:'plan',repo:'retro-game-platform',ms:20000,cost:0.1,at:'2026-12-15T12:00:00Z'}));
+  const [r]=wp.costs(usage);
+  assert.equal(r.runs,6);assert.equal(r.minutes,2);
+});
+
+test('Dec 16 test pass: the agent gets the request, not the paid agent\'s standing instructions', () => {
+  assert.equal(workplace.requestOf('Read AGENTS.md first.\nNever deploy.\nRequest: another step past Firefox checks'),'another step past Firefox checks');
+  assert.equal(workplace.requestOf('what is next for trading'),'what is next for trading');
+});
+
+test('Dec 16 test pass: grades from an older grader are redone, and agents get project notes', async () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wp-')),file=path.join(dir,'a.json');
+  fs.writeFileSync(file,JSON.stringify({agents:{'retro-questions':{id:'retro-questions',job:'questions',project:'retro',status:'shadow',prompt:'p',
+    graded:{T1:{pass:false,how:'local judge',at:1}},score:{runs:1,passed:0}}},announced:{}}));
+  const seen=[];
+  const wp=workplace.create({file,ask:async({system,user})=>{seen.push({system,user});return 'answer';},judge:async()=>true,contextOf:async()=>'HANDOFF.md:\nstore is live'});
+  const r=await wp.audit('retro-questions',[{id:'T1',job:'questions',project:'retro',input:'Rules first.\nRequest: where do games load from?',reference:'Supabase'}]);
+  assert.deepEqual(r.agent.score,{runs:1,passed:1});
+  assert.equal(r.agent.graded.T1.v,workplace.GRADER);
+  assert.match(seen[0].system,/store is live/);
+  assert.equal(seen[0].user,'Question: where do games load from?');
+});

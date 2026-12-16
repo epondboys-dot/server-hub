@@ -38,3 +38,12 @@ test('Drive selections cannot cross account, owner, channel or expiration',async
   assert.match(await command('drive ask 1 why','a/home',cfg,{...opts,now:600010}),/Search this account/);
   assert.match(await command('bridges drive search agenda','a/home',{},opts),/Set BRIDGES/);
 });
+
+test('Dec 16 test pass: Office files, text and images in a Jarvis Brain folder show as links', () => {
+  const {item}=require('../brain-drive');
+  const f=(mimeType,name)=>({id:'x'+name,name,mimeType,webViewLink:'https://drive.google.com/file/d/abc/view',modifiedTime:'2026-12-16T12:00:00Z'});
+  assert.equal(item(f('application/vnd.openxmlformats-officedocument.presentationml.presentation','Deck.pptx'),'personal','x3').group,'Presentations');
+  assert.equal(item(f('application/vnd.openxmlformats-officedocument.wordprocessingml.document','Plan.docx'),'personal','x3').kind,'Word file');
+  assert.equal(item(f('image/png','logo.png'),'personal','x3').group,'Images');
+  assert.equal(item(f('application/zip','a.zip'),'personal','x3'),null);
+});
