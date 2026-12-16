@@ -13,7 +13,13 @@ if not model.is_dir():
 audio = sys.stdin.buffer.read(12 * 1024 * 1024 + 1)
 if len(audio) > 12 * 1024 * 1024:
     sys.exit("Attachment too large.")
-limit = 16 if sys.argv[1:] == ["--short"] else 300
+args = sys.argv[1:]
+if args == ["--short"]:
+    limit = 16
+elif len(args) == 2 and args[0] == "--limit" and args[1].isdigit() and 1 <= int(args[1]) <= 300:
+    limit = int(args[1])
+else:
+    limit = 300
 pcm = subprocess.run(
     ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe",
      "-i", "pipe:0", "-t", str(limit + 1), "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"],

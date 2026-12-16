@@ -30,7 +30,8 @@ function reader(home=os.homedir()){
   };
 }
 
-const maxAudio=2*1024*1024;
+// Dec 15 (owner): brain questions can run a minute (was 15 seconds).
+const maxAudio=8*1024*1024,QUESTION_SECONDS=62,QUESTION_CHARS=1000;
 // Dec 15 (owner): the brain is a full-screen 3D view that can be added to the Home Screen, remembers a paired device
 // for a few days, answers read-only questions with the local model and can speak its answers.
 const icons={'/icon.png':180,'/icon-512.png':512,'/favicon.ico':180};
@@ -119,7 +120,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       if(!ask||h.origin!==origin)return send(404);
       const body=await readJson(req);
       const question=typeof body?.question==='string'?body.question.trim():'';
-      if(!question||question.length>240||/[\x00-\x1f]/.test(question))return send(400);
+      if(!question||question.length>QUESTION_CHARS||/[\x00-\x1f]/.test(question))return send(400);
       if(asking)return send(429);
       asking=true;
       const abort=new AbortController();
@@ -191,8 +192,15 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       }
       if(total!==size || closed || remote&&!current()?.active)return send(400);
       const signal=AbortSignal.any([abort.signal,lifetime.signal]);
-      const text=safeTranscript(await transcribe(Buffer.concat(chunks),{short:true,signal}));
-      if(text.length>240)return send(422);
+      // Say why nothing usable came back, so the page can tell the owner what to do.
+      const why=reason=>send(422,JSON.stringify({reason}),'application/json');
+      let heard;
+      try{heard=String(await transcribe(Buffer.concat(chunks),{short:true,seconds:QUESTION_SECONDS,signal,raw:true})||'').trim();}
+      catch{if(signal.aborted)throw Error('cancelled');return why('failed');}
+      if(!heard)return why('empty');
+      let text;
+      try{text=safeTranscript(heard);}catch{return why('excluded');}
+      if(text.length>QUESTION_CHARS)return why('long');
       await read(); // A setting can change while Whisper is running.
       if(signal.aborted || closed || Date.now()>=expires || remote&&!current()?.active)return send(401);
       return send(200,JSON.stringify({text}),'application/json');

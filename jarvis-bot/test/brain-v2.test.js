@@ -112,7 +112,8 @@ test('the brain serves its Home Screen manifest and icon, chat and speech only t
   assert.equal((await ask(pair.key,{question:'hi'})).status,403,'not before approval');
   await b.command('pair brain '+pair.code,'me','hq');
   assert.equal((await ask(pair.key,{question:''})).status,400);
-  assert.equal((await ask(pair.key,{question:'x'.repeat(241)})).status,400);
+  assert.equal((await ask(pair.key,{question:'x'.repeat(1001)})).status,400);
+  assert.equal((await ask(pair.key,{question:'a minute of speech '.repeat(30).trim()})).status,200);
   assert.equal((await call('/ask',{key:pair.key,body:'{"question":"hi"}',headers:{Origin:'https://evil.example'}})).status,403);
   assert.deepEqual(JSON.parse((await ask(pair.key,{question:'What failed?'})).body),{text:'Answer to What failed?'});
   const slow=ask(pair.key,{question:'slow'});
@@ -125,7 +126,7 @@ test('the brain serves its Home Screen manifest and icon, chat and speech only t
   assert.equal(audio.headers['content-type'],'audio/mpeg');
   assert.equal(audio.body.toString(),'ID3Hello there');
   assert.equal((await call('/speak',{key:pair.key,body:JSON.stringify({text:'x'.repeat(1501)})})).status,400);
-  assert.equal(spoken,1);assert.equal(asked,2,'a busy request is refused before asking');
+  assert.equal(spoken,1);assert.equal(asked,3,'a busy request is refused before asking');
 });
 
 test('spoken text drops markup, links and say commands; voices resolve by name',()=>{
@@ -222,4 +223,25 @@ test('the 3D page keeps one script, its question helpers and no outside resource
   assert.match(html,/getContext\('webgl2'/);
   assert.match(html,/function questionView\(/);
   assert.match(html,/X-Brain-Device/);
+});
+
+test('brain voice questions run up to a minute and say why nothing usable was heard',async t=>{
+  const fsx=require('node:fs'),osx=require('node:os'),pathx=require('node:path');
+  const home=fsx.mkdtempSync(pathx.join(osx.tmpdir(),'brain-voice-'));
+  t.after(()=>fsx.rmSync(home,{recursive:true,force:true}));
+  const answers=['','How is X three doing?','x'.repeat(1001),'What failed in Retro today and what should I look at first?'];
+  const seen=[];
+  const {origin,key,close}=await require('../local-console').start({read:async()=>({projects:[]}),
+    transcribe:async(buf,opts)=>{seen.push(opts);return answers.shift();}});
+  t.after(close);
+  const send=(size=10)=>fetch(origin+'/voice',{method:'POST',body:Buffer.alloc(size,1),
+    headers:{Authorization:'Bearer '+key,Origin:origin,'Content-Type':'audio/mp4'}});
+  for(const reason of ['empty','excluded','long']){
+    const r=await send();
+    assert.equal(r.status,422);
+    assert.deepEqual(await r.json(),{reason});
+  }
+  assert.deepEqual(await (await send(3*1024*1024)).json(),{text:'What failed in Retro today and what should I look at first?'},'a minute of iPhone audio fits');
+  assert.equal(seen[0].seconds,62);assert.equal(seen[0].raw,true);assert.equal(seen[0].short,true);
+  assert.equal((await send(9*1024*1024)).status,413);
 });
