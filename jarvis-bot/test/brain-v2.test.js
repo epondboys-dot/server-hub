@@ -245,3 +245,19 @@ test('brain voice questions run up to a minute and say why nothing usable was he
   assert.equal(seen[0].seconds,62);assert.equal(seen[0].raw,true);assert.equal(seen[0].short,true);
   assert.equal((await send(9*1024*1024)).status,413);
 });
+test('brain chat keeps characters split across request chunks',async t=>{
+  let got;
+  const {origin,key,close}=await require('../local-console').start({read:async()=>({projects:[]}),ask:async q=>{got=q;return 'ok';}});
+  t.after(close);
+  const question='Wie läuft’s mit X3? “Schnell” 🚀 '.repeat(20).trim();
+  const body=Buffer.from(JSON.stringify({question}));
+  const http=require('node:http'),u=new URL(origin);
+  const status=await new Promise((resolve,reject)=>{
+    const req=http.request({hostname:u.hostname,port:u.port,path:'/ask',method:'POST',headers:{Authorization:'Bearer '+key,Origin:origin,
+      'Content-Type':'application/json','Content-Length':body.length}},res=>{res.resume();resolve(res.statusCode);}).on('error',reject);
+    const cut=body.indexOf(Buffer.from('🚀'))+2;
+    req.write(body.subarray(0,cut));setTimeout(()=>req.end(body.subarray(cut)),20);
+  });
+  assert.equal(status,200);
+  assert.equal(got,question);
+});
