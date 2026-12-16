@@ -129,7 +129,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       try{
         const data=await read();
         if(!live())return send(401);
-        const text=await ask(question,data,{signal:AbortSignal.any([abort.signal,lifetime.signal])});
+        const text=await ask(question,data,{spoken:body.spoken===true,signal:AbortSignal.any([abort.signal,lifetime.signal])});
         if(!live())return send(401);
         return send(200,JSON.stringify({text:String(text||'').slice(0,1500)}),'application/json');
       }catch{return send(503);}

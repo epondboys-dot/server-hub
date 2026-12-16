@@ -28,5 +28,13 @@ pcm = subprocess.run(
 if not pcm or len(pcm) > limit * 16000 * 2:
     sys.exit("Invalid voice note duration.")
 samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(model), verbose=None, fp16=True)
+# Dec 16: a muted microphone sends silence, and Whisper can invent words ("Thank you.") from silence. Brain requests
+# can now start work, so audio whose loudest 20 ms is below about -50 dB counts as empty.
+frames = samples[: len(samples) // 320 * 320].reshape(-1, 320)
+if not len(frames) or float(np.sqrt((frames ** 2).mean(axis=1)).max()) < 0.003:
+    print(json.dumps({"text": ""}))
+    sys.exit(0)
+# The prompt teaches Whisper the name it hears most ("Java's voice check" was "Jarvis voice check").
+result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(model), verbose=None, fp16=True,
+                                initial_prompt="Jarvis,")
 print(json.dumps({"text": result["text"]}))
