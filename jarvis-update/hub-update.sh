@@ -242,7 +242,10 @@ echo "requested:$modes"
 
 note() { echo "$*"; report+=("$*"); }
 bad() { echo "FAILED: $*"; report+=("FAILED: $*"); ok=0; }
-as_j() { sudo -u "$J" -H bash -lc "$1"; }
+# Dec 16: git as jarvis under this root daemon cannot write jarvis's login keychain, so every fetch printed
+# "fatal: failed to store: -61" (270 lines by Dec 16) although the fetch worked; repair agents read this log.
+# Only that exact line is dropped; exit codes and every other message are unchanged.
+as_j() { sudo -u "$J" -H bash -lc "$1" 2> >(grep -v '^fatal: failed to store: -61$' >&2); }
 g() { git -c safe.directory='*' "$@"; }
 
 update_hub() {
