@@ -198,7 +198,8 @@ function format(result, { now = Date.now() } = {}) {
 
 // ---------- collecting ----------
 const run = (cmd, args, timeout) => new Promise(resolve => execFile(cmd, args, { timeout, maxBuffer: 1 << 21 }, (e, out, err) => resolve({ ok: !e, out: String(out || ''), err: String(err || e?.message || '') })));
-async function jarvis(cfg, { exec = run, fetchJson } = {}) {
+async function jarvis(cfg, deps = {}) {
+  const { exec = run, fetchJson } = deps;
   const items = [], notes = [];
   const sw = await exec('/usr/sbin/softwareupdate', ['-l'], 180000);
   const major = parts((await exec('/usr/bin/sw_vers', ['-productVersion'], 10000)).out)[0];
@@ -208,8 +209,12 @@ async function jarvis(cfg, { exec = run, fetchJson } = {}) {
   try {
     const have = (await get((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/version')).version;
     const latest = String((await get('https://api.github.com/repos/ollama/ollama/releases/latest')).tag_name || '').replace(/^v/, '');
+    // Dec 17: Jarvis runs the Ollama app as a service (jarvis-ollama/install.sh). The app is never opened, so its own
+    // updater never runs, and `update tools` only upgrades a Homebrew Ollama. Say which applies.
+    const brew = (deps.exists || fs.existsSync)('/opt/homebrew/bin/ollama');
     if (have && latest && newer(have, latest)) items.push({ machine: 'Jarvis', name: 'Ollama', key: 'ollama', from: have, to: latest, kind: 'app', level: 'recommended',
-      when: 'nightly when idle (`update tools` does it now)', why: 'local AI runtime; models stay. Send `health` afterwards.' });
+      when: brew ? 'nightly when idle (`update tools` does it now)' : 'at the Mac when no model is busy: put the new Ollama from ollama.com in Applications (don\'t open it), then `sudo launchctl kickstart -k system/com.pondboys.ollama`',
+      why: 'local AI runtime; models stay. Send `health` afterwards.' + (brew ? '' : ' It does not update itself here.') });
   } catch { notes.push('Jarvis: could not compare Ollama with its latest release.'); }
   return { items, notes };
 }
@@ -226,7 +231,7 @@ function windows(machine, w, { now = Date.now(), at = null } = {}) {
 }
 async function tradingserver(cfg, { remote } = {}) {
   const r = await (remote || require('./desk').remote)(cfg, 'updates', 60000);
-  if (/REFUSED/.test(r.out)) return { items: [], notes: ['tradingserver: needs the updated desk key script (one-time: `sudo bash ~/desk-remote/setup-desk-remote.sh` on Jarvis\'s admin account).'] };
+  if (/REFUSED/.test(r.out)) return { items: [], notes: ['tradingserver: needs the updated desk key script. Once, on Jarvis\'s admin account: `sudo cp -R /Users/jarvis/projects/server-hub/desk-remote ~/ && sudo chown -R $USER ~/desk-remote && sudo bash ~/desk-remote/setup-desk-remote.sh`'] };
   if (!r.ok && !r.out) return { items: [], notes: ['tradingserver: did not answer.'] };
   const a = parseApt(r.out), items = a.items.map(classifyApt);
   if (a.reboot) items.push({ machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' });

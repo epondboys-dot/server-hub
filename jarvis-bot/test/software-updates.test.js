@@ -86,6 +86,19 @@ test('check: all four machines, busy and missing readings explained, skips remem
   assert.match(old.notes.join('\n'),/worker updates itself tonight/);
 });
 
+test('Jarvis: macOS from softwareupdate; Ollama advice depends on how it is installed',async()=>{
+  const exec=async cmd=>cmd.endsWith('softwareupdate')?{ok:true,out:'\tTitle: macOS 27.3, Version: 27.3, Size: 1KiB, Recommended: YES, Action: restart, \n',err:''}:{ok:true,out:'27.2.1',err:''};
+  const fetchJson=async url=>url.includes('github')?{tag_name:'v0.40.23'}:{version:'0.40.21'};
+  const app=await S.jarvis({},{exec,fetchJson,exists:()=>false});
+  assert.equal(app.items[0].name,'macOS 27.3');
+  const o=app.items.find(i=>i.key==='ollama');
+  assert.match(o.when,/kickstart -k system\/com\.pondboys\.ollama/);assert.match(o.why,/does not update itself here/);
+  const brew=await S.jarvis({},{exec,fetchJson,exists:()=>true});
+  assert.match(brew.items.find(i=>i.key==='ollama').when,/update tools/);
+  const current=await S.jarvis({},{exec,fetchJson:async url=>url.includes('github')?{tag_name:'v0.40.21'}:{version:'0.40.21'},exists:()=>false});
+  assert.equal(current.items.some(i=>i.key==='ollama'),false);
+});
+
 test('the FL PC push may carry update readings; the intake keeps them apart from health',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'intake-'));
   const intake=require('../health-intake');
