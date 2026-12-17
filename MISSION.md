@@ -33,8 +33,9 @@ Jarvis is PondBoys's own local AI hub: a plain-language assistant on the Mac min
 - **Agent evals:** `workplace-eval.js` grades the agents' lessons, `review-eval.js` measures how well reviewers catch planted bugs, and router screens and model bake-offs cover the local models.
 - **Owner-verified outcomes:** merged work, corrections the owner made, and checks that passed on the real machine.
 
-## Known gaps (Dec 16, 2026)
+## Known gaps (updated Dec 17, 2026)
 
 1. **Paid-agent limits.** When Claude Code or Codex rests, work waits. Fallback review stages now give an early answer, but builds still need a paid agent.
-2. **A weak local model for code.** Qwen 4 handles routing, voice and summaries. In code review it cleared 9 of 11 clean changes but caught only 6 of 11 planted bugs, and research tools did not improve its plans.
-3. **Reliability is still being earned.** It runs on one Mac. This week fixed an update rollback, false "Stale" readings and heat handling.
+2. **Local code skill has limits.** The Dec 17 model exam (`exam <model>` in HQ) found Qwen 4 the best local model on every test, so no coding partner was added. It fixes 10 of 15 planted bugs in real Jarvis code, catches 12 of 26 in review, and writes clean patches only 6 times in 15, so local code changes come back as whole lines, not diffs.
+3. **Few owner examples.** The router test has 4 of the 20 held-out examples it needs and the plan test needs 10 approved plans. Every "no, I meant ..." correction teaches it.
+4. **Reliability is still being earned.** It runs on one Mac. Dec 16-17 fixed an update rollback, false "Stale" readings, heat handling, and task records lost to a test run (now guarded, with daily copies).

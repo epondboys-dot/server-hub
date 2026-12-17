@@ -14,8 +14,9 @@ function workspace(srcDir){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'exam-repo-')),dir=path.join(root,'jarvis-bot'),home=path.join(root,'home');
   fs.mkdirSync(home);
   fs.cpSync(srcDir,dir,{recursive:true,filter:s=>!/node_modules/.test(path.relative(srcDir,s))});
-  const nm=path.join(srcDir,'node_modules');
-  if(fs.existsSync(nm))fs.symlinkSync(fs.realpathSync(nm),path.join(dir,'node_modules'));
+  // A hub checkout has no node_modules; `exam` passes the installed bot's (EXAM_NODE_MODULES).
+  const nm=fs.existsSync(path.join(srcDir,'node_modules'))?path.join(srcDir,'node_modules'):process.env.EXAM_NODE_MODULES||'';
+  if(nm&&fs.existsSync(nm))fs.symlinkSync(fs.realpathSync(nm),path.join(dir,'node_modules'));
   return {root,dir,home};
 }
 function runTest(ws,testFile,timeout=60000){
