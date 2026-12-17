@@ -105,6 +105,7 @@ test('task ages use the newest date a task has, never 1970; long lists say how m
   const text=L.planText(plan,h);
   assert.doesNotMatch(text,/\d{4,} days ago/);
   assert.match(text,/…and 3 more \(12 MB\)/);
+  assert.match(text,/All finished task copies in one message: `discard T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11`/);
 });
 test('model answers are validated; Bridges stays put; protected paths',()=>{
   assert.equal(L.parseDecision('{"action":"delete","project":"hub"}'),null);

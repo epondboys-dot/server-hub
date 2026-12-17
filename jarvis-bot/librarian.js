@@ -238,6 +238,7 @@ function planText(plan,h,{limit=12}={}){
     ...moves.slice(0,limit).map(line),moves.length>limit?'…and '+(moves.length-limit)+' more.':'',
     plan.suggestions.length?'**Needs your command** (these delete):':'',
     ...plan.suggestions.slice(0,8).map(s=>'- `'+s.command+'` · '+s.reason+(s.size?' · '+mb(s.size):'')),
+    plan.suggestions.filter(s=>s.kind==='task').length>1?'All finished task copies in one message: `discard '+plan.suggestions.filter(s=>s.kind==='task').map(s=>s.id).join(' ')+'`':'',
     plan.suggestions.length>8?'…and '+(plan.suggestions.length-8)+' more ('+mb(plan.suggestions.slice(8).reduce((a,s)=>a+(s.size||0),0))+'). `librarian plan` after these lists the rest.':'',
     moves.length?'`librarian apply` moves these (deletes nothing; `librarian undo` puts them back).':'Nothing to move.'].filter(Boolean).join('\n').slice(0,1950);
 }
