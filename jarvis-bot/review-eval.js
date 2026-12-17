@@ -7,7 +7,9 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const {loadEnv}=require('./bot-settings');
 const pilot=require('./autopilot'),heat=require('./heat-guard'),localReview=require('./local-review');
-const OPS=[[/===/,'!=='],[/!==/,'==='],[/&&/,'||'],[/<=/,'<'],[/>=/,'>'],[/\btrue\b/,'false']];
+// Dec 17: more kinds of planted bug (dropped await, swapped min/max, some/every, off-by-one, and/or both ways).
+const OPS=[[/===/,'!=='],[/!==/,'==='],[/&&/,'||'],[/\|\|/,'&&'],[/<=/,'<'],[/>=/,'>'],[/\btrue\b/,'false'],[/\bfalse\b/,'true'],
+  [/\.some\(/,'.every('],[/\.every\(/,'.some('],[/\bMath\.max\(/,'Math.min('],[/\bMath\.min\(/,'Math.max('],[/\bawait\s+/,''],[/\+\s*1\b/,'- 1']];
 function mutate(patch){
   let file='',line=0;const out=patch.split('\n');
   for(let i=0;i<out.length;i++){
