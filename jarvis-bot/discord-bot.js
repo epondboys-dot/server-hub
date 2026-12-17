@@ -268,6 +268,7 @@ const HELP = [
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
+  '- `exam <model>`: compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
   '- `librarian`: the files manager. `librarian scan` plans, `librarian apply` moves files (nothing is deleted; `librarian undo` reverses), `librarian delete` asks before emptying its holding folder, `librarian auto on` runs it nightly',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
@@ -827,6 +828,16 @@ async function onText(msg, text) {
         return send(msg.channel,result);
       });
     }
+    // Dec 17: `exam <model>` compares a model with the brain on the full model exam (owner, HQ only).
+    const exam = /^exam(?:\s+(status|stop|[\w./:-]+(?:\s+[\w./:-]+)?))?$/.exec(cmd);
+    if (exam) {
+      if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId !== channelId)) return send(msg.channel, 'Exams run from HQ, for the owner.');
+      const runner = examRunner ||= require('./exam-command').create();
+      if (!exam[1]) return send(msg.channel, runner.status());
+      if (exam[1] === 'status') return send(msg.channel, runner.status());
+      if (exam[1] === 'stop') return send(msg.channel, runner.stop());
+      return send(msg.channel, await runner.start(exam[1].split(/\s+/), cfg, { busy: () => tasks.busyLabel(), post: async text => send(await homeChannel(), text) }));
+    }
     const restartWord = require('./reload').restartIntent(cmd);
     if (restartWord === 'ask') return send(msg.channel, require('./reload').RESTART_CHOICES);
     if (cmd === 'reload' || cmd === 'reload settings' || restartWord === 'jarvis') {
@@ -1076,6 +1087,7 @@ async function onText(msg, text) {
 // Machine health every 10 minutes; only problems (and their recovery) are posted.
 // The Librarian (Dec 16). The local model reasons about files only when Jarvis is cool; otherwise rules alone decide.
 let librarianPending=null;
+let examRunner=null;
 function librarianAsk(){
   if (heat.blocks('background')) return null;
   return async (prompt, { images } = {}) => {
