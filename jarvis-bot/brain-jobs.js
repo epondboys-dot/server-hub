@@ -11,6 +11,9 @@ function schedule(cfg){
   const digest=/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (.+)$/.exec(cfg.BRIDGES_DIGEST||'Mon 09:00');
   return {
     backup:['PC checkpoint','02:00'],
+    // Dec 17: software updates scout (owner: weekly digest plus urgent alerts).
+    swurgent:['Urgent software updates',cfg.SOFTWARE_UPDATES!=='off' && (cfg.SOFTWARE_URGENT_TIME||'12:10')],
+    swupdates:['Software updates digest',cfg.SOFTWARE_UPDATES!=='off' && (cfg.SOFTWARE_UPDATES_TIME||'17:40'),cfg.SOFTWARE_UPDATES_DAY||'Sun'],
     update:['Update check',cfg.AUTO_UPDATE!=='off' && (cfg.UPDATE_TIME||'03:15')],
     morning:['Morning report',cfg.BRIEFING_TIME||'07:30'],
     brief:['X3 brief',x && (cfg.X3_BRIEF_TIME||'07:00')],
@@ -95,4 +98,4 @@ function create(dir,cfg,log=console.error){
   const issues=now=>inspect(now).filter(r=>r.issue).map(r=>r.line);
   return {run,report,issues};
 }
-module.exports={clock,create};
+module.exports={clock,create,schedule};

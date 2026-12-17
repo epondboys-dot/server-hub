@@ -273,6 +273,7 @@ const HELP = [
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
+  '- `software updates`: what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.',
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30). `learn status`: check the latest step and the last completed index.',
   '- `reviewer check`: test six examples. `reviewer details`: see each practice verdict. `reviewer T<n>`: review a local hub task. `reviewer last`: recall the latest result. `reviewer progress`: see owner-checked outcomes.',
   '- `knowledge`: what the knowledge base holds and when it last learned',
@@ -314,6 +315,8 @@ async function homeChannel() {
 // Dec 16 (owner): heat safety (heat-guard.js). Checks every minute; warm holds background work, hot also holds new
 // Autopilot builds and tells HQ, emergency stops local AI, voice and builds on the Mac until the owner resumes.
 const heat=require('./heat-guard');
+// What the software updates scout reads from each machine (all read-only).
+const softwareUpdateDeps=()=>({workerOp:tasks.workerOp,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
 async function heatChanged({from,to,level,hold,why,reading}){
   const home=await homeChannel().catch(()=>null);
   const post=text=>home?send(home,text).catch(()=>{}):null;
@@ -828,6 +831,15 @@ async function onText(msg, text) {
         return send(msg.channel,result);
       });
     }
+    // Dec 17: `software updates` checks all four machines and sorts what needs updating (owner, HQ or DM).
+    const swu = /^software updates?(?:\s+(skip)\s+(.+))?$/.exec(cmd);
+    if (swu) {
+      if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId !== channelId)) return send(msg.channel, 'Software updates are for the owner, in HQ or a DM.');
+      const S = require('./software-updates');
+      if (swu[1]) return send(msg.channel, S.skip(swu[2], S.last()?.items || []));
+      await send(msg.channel, 'Checking Jarvis, the PA PC, the FL PC and tradingserver (a minute or two)…');
+      return withTyping(msg.channel, async () => send(msg.channel, S.format(await S.check(cfg, softwareUpdateDeps()))));
+    }
     // Dec 17: `exam <model>` compares a model with the brain on the full model exam (owner, HQ only).
     const exam = /^exam(?:\s+(status|stop|[\w./:-]+(?:\s+[\w./:-]+)?))?$/.exec(cmd);
     if (exam) {
@@ -1288,6 +1300,16 @@ setInterval(()=>{
     return pending.error?'partial':'queued';
   });
   if(!client.isReady())return;
+  // Software updates scout: urgent ones daily (each version once), the full digest weekly.
+  run('swurgent',async()=>{
+    const S=require('./software-updates'),text=S.newUrgent(await S.check(cfg,softwareUpdateDeps()));
+    if(text)await send(await homeChannel(),text);
+  });
+  run('swupdates',async()=>{
+    const S=require('./software-updates'),r=await S.check(cfg,softwareUpdateDeps());
+    S.newUrgent(r);
+    await send(await homeChannel(),S.format(r));
+  });
   run('schedule',async()=>{
     const message=await require('./x3-schedule').nightly(client,cfg);
     if(message)await send(await x3Channel(),message);
