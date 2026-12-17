@@ -104,6 +104,78 @@ Not now: `qwen3-coder-next` (needs 64 GB or more) and `qwen3.8-flash-next` (113 
    setting (for example `OLLAMA_CODE_MODEL`); that wiring is a separate change.
 6. After that, try the local coder as the model behind a coding CLI, for small builds while the paid agents rest.
 
+## Dec 17: Qwen 4 vs Qwen3.8 27B vs Flint 40B (measured on Jarvis)
+
+Owner: keep Qwen 4 as the brain for now (newer models are coming), find a coding partner, and test both Qwens
+on the brain's jobs too. All runs were on Jarvis with the heat level normal. Both candidates swap with Qwen 4; none
+of them fits next to it.
+
+| Job (test) | Qwen 4 (brain) | Qwen3.8 27B | Flint 40B |
+|---|---|---|---|
+| Speed, plain code answer | 71–73 tok/s | 67–73 tok/s | 122 tok/s |
+| Memory loaded | 25.7 GB | 20 GB (23–28 GB peak in bake-offs) | 22.7 GB |
+| Cold load | already loaded | 5 s | 8 s |
+| Router, owner examples (`bakeoff fast`) | 4/4 | 4/4 | — |
+| Router screen, 96 synthetic (`bakeoff screen`) | **92/96** | 87/96 (follow-ups 4/8, ordered tasks 4/8) | — |
+| Photos (`bakeoff vision`) | 8/8 | 8/8 | — |
+| Code choice, 16 cases (`bakeoff coding`) | 14/16 | **15/16** | 0/16 as scored; 11/16 when allowed to finish |
+| Research checks (`bakeoff agent`) | 3/3 | 1/3 | 3/3 |
+| Plans judged by Claude (`bakeoff agent`) | 0/9 | 0/9 | 0/9 |
+| Planted-bug review (`review-eval.js`, shipped prompt) | **6 caught, 4 at the line** | 1 caught | 0 caught |
+| Planted-bug review, plain "find the bug" prompt | 6 caught, 4 at the line | 4 caught, 1 at the line | 2 caught, 0 at the line |
+
+**Findings**
+- **Qwen 4 stays the brain.** It wins the router screen and code review, ties on the router and photos, and
+  passes all research checks. Qwen3.8 27B is as fast here (not the 17 tok/s seen elsewhere), lighter and sees
+  photos, so it stays the first candidate when the brain is revisited.
+- **Qwen3.8 27B is the coding-partner candidate.** It is the best at the coding choices (15/16, fastest run), but
+  it lost the review and research tests, so it gets no review or research job.
+- **Flint is out for now.** It is fast, but it writes its reasoning before answering even with thinking off, and
+  only the closing `</think>` tag reaches the reply, which Jarvis's stripping misses. Its coding score was the
+  lowest once allowed to finish, and it waved through almost every planted bug.
+- **The plan test does not separate the models** (0/9 for all three, and Jarvis wants 10+ held-out examples).
+  It needs more owner-approved plans before it can decide anything.
+- **Not tested yet:** writing real code. That is the job a coding partner is for: small builds while Claude Code
+  and Codex rest. Next test: one small real task per model in a throwaway copy, scored by the repo's own tests.
+
+**Model exam (`model-exam.js`, later the same day).** The owner asked for stronger tests. 30 everyday and 12 hard
+functions written from a spec and graded by running hidden tests, 20 bug fixes with and 20 without a bug report,
+21 questions answered only from Jarvis notes (4 unanswerable, 1 planted instruction), and planted-bug review on 26
+recent hub commits. Ranges are 95%; "real" means a sign test on the same questions gave p < 0.05.
+
+| Section | Qwen 4 | Qwen3.8 27B | Flint 40B |
+|---|---|---|---|
+| Code, everyday (30) | 30 | 29 | 27 |
+| Code, hard (12) | 9 (4.9 s each) | 10 (13.2 s each) | 5 |
+| Fix with report (20) | 20 | 20 | 20 |
+| Find and fix, no report (20) | 20 | 20 | 16 |
+| Notes questions (21) | 21 | 21 | 17 |
+| Planted bugs caught (26) | **12** | 1 (real gap) | 0 (real gap) |
+| Clean changes passed (26) | 22 | 26 | 26 |
+
+- **The only real gap is bug-catching, and it favours Qwen 4.** The coding models pass clean changes because they
+  pass almost everything.
+- **On code, Qwen3.8 27B and Qwen 4 tie** (hard: better on 3, worse on 2). Qwen3.8 is 2.7 times slower there and
+  has to swap with Qwen 4.
+- **Decision for now: no coding partner.** Neither candidate beats Qwen 4 on any job the local model does. Keep
+  Qwen3.8 27B installed as the first candidate to re-test; Flint can go (confirmed by the real-code scenarios).
+- **New scenarios (owner: test more before removing a model).** These are graded by Jarvis's own tests and the Mac's
+  Python sandbox:
+
+  | Scenario | Qwen 4 | Qwen3.8 27B | Flint 40B |
+  |---|---|---|---|
+  | Fix a planted bug in real Jarvis code, return the lines (15) | 10 | 9 | 1 (real gap) |
+  | The same bugs, fixed as a patch (15) | 6 | 4 | 1 |
+  | Python, X3 and booking style (11) | 11 | 11 | 10 |
+
+  Flint fails real Jarvis code: of its 15 patches, 4 were not diffs and 5 did not apply. Patches are hard for every
+  local model, so a local coder should hand back whole lines, not diffs. On real code Qwen3.8 27B is no better than
+  Qwen 4 and is slower.
+- **The exam's limits:** everyday code and both fix sections are now too easy for the Qwens (they floor-check a
+  broken model rather than rank good ones). Twelve hard tasks can only show large gaps; about 40 are needed to see a
+  15-20 point difference. Next: grow the hard tier, add real-repo tasks graded by Jarvis's own tests, and keep
+  collecting owner-approved router and plan examples.
+
 ## How a model earns a job (unchanged rules)
 
 - Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model
