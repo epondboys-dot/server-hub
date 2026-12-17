@@ -47,7 +47,7 @@ dscl . -read /Groups/admin GroupMembership 2>/dev/null | grep -qw "$AGENT_USER" 
 say "1. Code -> $APP (root-owned)"
 mkdir -p "$APP"
 # Every module in the folder (Dec 7: a fixed list left out x3-status.js, bridges-status.js and x3-schedule.js).
-install -m 644 "$SRC"/*.js "$SRC/jarvis-channels.example.json" "$SRC/voice-transcribe.py" "$SRC/voice-speak.py" "$SRC/package.json" "$APP/"
+install -m 644 "$SRC"/*.js "$SRC/jarvis-channels.example.json" "$SRC/voice-transcribe.py" "$SRC/voice-speak.py" "$SRC/exam_runner.py" "$SRC/package.json" "$APP/"
 install -m 644 "$SRC/../docs/jarvis-mobile.html" "$APP/"
 install -m 644 "$SRC/local-console.html" "$APP/"
 install -m 644 "$SRC/../MISSION.md" "$APP/"
