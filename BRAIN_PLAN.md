@@ -190,7 +190,7 @@ This is the rule the code follows (`jarvis-bot/tasks.js`: `DEFAULT_PREFS`, `pick
 4. **Pick the model:** the project's tier (top for Sixes and the hub, mid for the rest; questions one lower), unless you name a model or say "best" or "quick".
 5. **Backup:** if the chosen agent is at its usage limit, hangs to the time limit, or answers with nothing, the other agent takes over once and Jarvis says so.
 6. **Approval:** plans are read-only (10 minutes). Builds run on a branch (45 minutes) only after your "go"; push and merge each need your confirmation.
-7. **Learning:** after tasks and nightly, `learn` records how each task went (agent, model, files changed, switches, whether you merged it) and the phrases you taught or corrected. The local model writes these up as the **agents playbook** (`playbook` in Discord). It informs answers; it does not change these rules on its own.
+7. **Learning:** after tasks and every night at 02:30, `learn` records how each task went (agent, model, files changed, switches, whether you merged it) and the phrases you taught or corrected. The local model writes these up as the **agents playbook** (`playbook` in Discord). It informs answers; it does not change these rules on its own.
 
 ## Phase 0: built October 29, 2026
 
