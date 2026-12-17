@@ -126,7 +126,9 @@ const SYSTEM = [
   'Keep answers short and easy to read on a phone.',
   'Questions and hypotheticals are not permission to act. Refusals mean acknowledge and stop, not propose a new feature. Never invent a confirmation prompt: only command handlers can create a pending action.',
   'Machine recovery depends on current configuration. Do not say someone must be physically present to sign in; automatic sign-in or a verified remote desktop may be available. Never promise recovery from command help alone.',
-].join(' ');
+  // Dec 16 (owner): Jarvis should know the goal and what it is trying to achieve.
+  require('./mission').brief() && 'Your mission, from the owner (use it when asked what you are for or what to improve next): '+require('./mission').brief(),
+].filter(Boolean).join(' ');
 
 // Conversation memory per channel, kept on disk so a restart or update doesn't make Jarvis forget (stage 1, Nov 28).
 const INBOX = `${os.homedir()}/hub/inbox`;
@@ -265,6 +267,7 @@ const HELP = [
   '- `research <question>` searches the web with sources.',
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
+  '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
@@ -878,6 +881,8 @@ async function onText(msg, text) {
       return send(msg.channel, `Forgot "${gone.text}".`);
     }
     if (cmd === 'status') { await msg.channel.sendTyping(); return send(msg.channel, await statusText()); }
+    if (cmd === 'mission' || cmd === 'goal' || cmd === 'your goal' || cmd === 'what is your goal' || cmd === 'what is your mission')
+      return send(msg.channel, require('./mission').reply());
     if (cmd === 'summary' || cmd === 'daily summary' || cmd === 'what happened today' || cmd === 'what happened today?') {
       await tasks.reconcileMerged(cfg).catch(() => 0);
       return send(msg.channel, [tasks.dailyDigest(), health.oneLine(lastHealth) || ''].filter(Boolean).join('\n'));
