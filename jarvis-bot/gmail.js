@@ -4,8 +4,18 @@ const crypto=require('node:crypto'),http=require('node:http');
 const {mask}=require('./training');
 const accounts={personal:'epondboys@gmail.com',bridges:'bridges.to.brilliance01@gmail.com'};
 const root=path.join(os.homedir(),'hub/secrets');
-function scopesFor(drive,calendar=false) {
-  return ['gmail.readonly','gmail.compose',...(drive?['drive.readonly']:[]),...(calendar?['calendar.freebusy']:[])].map(s=>'https://www.googleapis.com/auth/'+s);
+// --drive-write (Dec 16, owner): full Drive scope so the Librarian can file things into the Jarvis Brain folder; the
+// code only ever writes inside that folder (google-drive.js brainWriter). Personal account only.
+function scopesFor(drive,calendar=false,write=false) {
+  return ['gmail.readonly','gmail.compose',...(drive?[write?'drive':'drive.readonly']:[]),...(calendar?['calendar.freebusy']:[])].map(s=>'https://www.googleapis.com/auth/'+s);
+}
+async function driveWriter(cfg={}) {
+  const access=await accessFor('personal');
+  await verified('personal',access);
+  const lib=require('./google-drive'),brain=require('./brain-drive');
+  const root=cfg.BRAIN_DRIVE_FOLDER_ID || await (await lib.verifiedDrive(access,accounts.personal,fetch,null)).findFolder(brain.FOLDER);
+  if (!root) throw Error('No Jarvis Brain folder in Drive');
+  return lib.brainWriter(access,accounts.personal,{root,allowedId:cfg.BRAIN_DRIVE_FOLDER_ID||null});
 }
 async function availability(access,request=json,now=Date.now()){
   const end=now+24*3600000;
@@ -155,9 +165,10 @@ async function command(text,scope,cfg,{open=connect,write=compose,label=null}={}
   return account+' draft saved for review. <https://mail.google.com/mail/u/?authuser='+encodeURIComponent(accounts[account])+'#drafts?compose='+encodeURIComponent(result.message.id)+'>';
 }
 async function authorize(account,option) {
-  const withCalendar=option==='--drive-calendar'&&account==='personal';
+  const write=option==='--drive-write'&&account==='personal';
+  const withCalendar=(option==='--drive-calendar'||write)&&account==='personal';
   if (option && option!=='--drive'&&!withCalendar) throw Error();
-  const scopes=scopesFor(!!option,withCalendar);
+  const scopes=scopesFor(!!option,withCalendar,write);
   if (!Object.hasOwn(accounts,account)) throw Error();
   const client=read('gmail-desktop').installed;
   const verifier=crypto.randomBytes(48).toString('base64url'),state=crypto.randomUUID();
@@ -184,8 +195,8 @@ async function authorize(account,option) {
     const dest=path.join(root,'gmail-'+account+'.json'),tmp=dest+'.'+crypto.randomUUID();
     fs.writeFileSync(tmp,JSON.stringify({refresh_token:auth.refresh_token}),{mode:0o600,flag:'wx'});
     fs.renameSync(tmp,dest);
-    console.log('Verified '+account+' Gmail'+(option?' and read-only Drive':'')+(withCalendar?' and calendar availability':'')+'.');
+    console.log('Verified '+account+' Gmail'+(option?write?' and Drive (Jarvis writes only inside the Jarvis Brain folder)':' and read-only Drive':'')+(withCalendar?' and calendar availability':'')+'.');
   } finally {server.close();}
 }
 if (require.main===module) authorize(process.argv[2],process.argv[3]).catch(()=>{console.error('Gmail setup failed. Check account, consent and permissions.');process.exitCode=1;});
-module.exports={entities,command,verified,scopesFor,driveConnection,connect,clean,calendar,availability,answerDocument:(cfg,data)=>compose(cfg,data,true)};
+module.exports={entities,command,verified,scopesFor,driveConnection,driveWriter,connect,clean,calendar,availability,answerDocument:(cfg,data)=>compose(cfg,data,true)};

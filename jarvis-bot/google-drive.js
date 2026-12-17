@@ -92,4 +92,64 @@ async function command(text,scope,cfg,{open=gmail.driveConnection,mail=gmail.con
   return account+' · '+gmail.clean(row.name)+' · '+types.get(row.mimeType)[0]+' · first 12 KB only\n'+
     result.replace(/https?:\/\/\S+|www\.\S+/gi,'[link]').slice(0,1500);
 }
-module.exports={verifiedDrive,command};
+// Dec 16 (owner): the Librarian may write to the Jarvis Brain folder, and only there. Google can't limit an app to one
+// folder, so this checks before every write that the target folder is the brain folder or sits inside it.
+const FOLDER_TYPE='application/vnd.google-apps.folder';
+const LABELS={hub:'Hub',x3:'X3',retro:'Retro',crease:'The Crease',sixes:'Sixes',trading:'Trading',general:'General'};
+async function brainWriter(access,expected,{root,allowedId=null,request=fetch}={}) {
+  if (!access || !expected || !validId(root)) throw Error('Missing brain folder');
+  async function call(url,options={}) {
+    const res=await request(url,{...options,headers:{Authorization:'Bearer '+access,...(options.headers||{})},
+      redirect:'error',signal:AbortSignal.timeout(120000)});
+    if (res.status===401 || res.status===403) throw Error('Drive write not allowed: reconnect with --drive-write');
+    if (!res.ok) throw Error('Drive unavailable');
+    return res.json();
+  }
+  const meta=id=>call(base+'files/'+id+'?'+new URLSearchParams({fields:'id,name,mimeType,ownedByMe,trashed,parents'}));
+  const info=await call(base+'about?'+new URLSearchParams({fields:'user(emailAddress)'}));
+  if (info.user?.emailAddress?.toLowerCase()!==expected) throw Error('Wrong Drive account');
+  const top=await meta(root);
+  if (top.mimeType!==FOLDER_TYPE || top.ownedByMe!==true || top.trashed!==false ||
+    !(root===allowedId || /^jarvis brain$/i.test(String(top.name||'').trim()))) throw Error('Not the Jarvis Brain folder');
+  async function inside(id) {
+    let cur=id;
+    for (let i=0;i<12 && validId(cur);i++) {
+      if (cur===root) return true;
+      let m;
+      try { m=await meta(cur); } catch { return false; } // a parent Jarvis can't read is outside by definition
+      if (m.trashed || !m.parents?.length) return false;
+      cur=m.parents[0];
+    }
+    return false;
+  }
+  const folders=new Map();
+  async function folderFor(project) {
+    const key=Object.hasOwn(LABELS,project)?project:'general';
+    if (folders.has(key)) return folders.get(key);
+    const q="'"+root+"' in parents and trashed = false and mimeType = '"+FOLDER_TYPE+"'";
+    const list=await call(base+'files?'+new URLSearchParams({q,fields:'files(id,name)',pageSize:'100'}));
+    const {projectFor}=require('./brain-drive');
+    let hit=(list.files||[]).find(f=>validId(f.id) && (f.name===LABELS[key] || projectFor(f.name)===key));
+    if (!hit) hit=await call(base+'files?fields=id,name,parents',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:LABELS[key],mimeType:FOLDER_TYPE,parents:[root]})});
+    if (!validId(hit?.id) || !(await inside(hit.id))) throw Error('Outside the Jarvis Brain folder');
+    folders.set(key,hit.id);
+    return hit.id;
+  }
+  return {
+    inside,folderFor,
+    async upload({project='general',name,data,mimeType='application/octet-stream'}) {
+      const parent=await folderFor(project);
+      if (!(await inside(parent))) throw Error('Outside the Jarvis Brain folder');
+      const boundary='jarvis'+require('node:crypto').randomUUID().replace(/-/g,'');
+      const body=Buffer.concat([Buffer.from('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+
+        JSON.stringify({name:String(name).slice(0,200),parents:[parent]})+'\r\n--'+boundary+'\r\nContent-Type: '+mimeType+'\r\n\r\n'),
+        Buffer.from(data),Buffer.from('\r\n--'+boundary+'--')]);
+      const up=await call('https://www.googleapis.com/upload/drive/v3/files?'+new URLSearchParams({uploadType:'multipart',
+        fields:'id,name,parents,webViewLink'}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+      if (!validId(up?.id) || !up.parents?.includes(parent)) throw Error('Drive did not confirm the upload');
+      return {id:up.id,link:typeof up.webViewLink==='string'&&up.webViewLink.startsWith('https://')?up.webViewLink:null};
+    }
+  };
+}
+module.exports={verifiedDrive,command,brainWriter};
