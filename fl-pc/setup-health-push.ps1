@@ -18,7 +18,7 @@ $ps = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Fi
 $action = if ([Environment]::OSVersion.Version.Build -ge 19044) { New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless $ps" }
           else { New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ($ps -replace '^powershell\.exe ', '') }
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 6) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'JarvisHealthPush' -Action $action -Trigger $trigger -Settings $settings -Description 'Sends this PC''s health readings to Jarvis every 10 minutes (read-only).' -Force | Out-Null
 $pub = (Get-Content "$key.pub" -Raw).Trim()
 Write-Output 'Task JarvisHealthPush registered. Add this ONE line to /Users/jarvis/.ssh/authorized_keys on Jarvis:'

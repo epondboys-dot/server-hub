@@ -15,6 +15,7 @@
 #              this PC's own GitHub sign-in, never sent by Jarvis), after a syntax check; the old copy is kept as .prev
 #   tools      update Claude Code and Codex on this PC
 #   inventory  read-only file sweep: work files and git repos, one JSON line each (Dec 16)
+#   updates    read-only: Windows Update items, winget upgrades and the GPU driver, one @@updates JSON line (Dec 17)
 # 'Continue' on purpose: Windows PowerShell turns any stderr line from git/claude into a terminating error under
 # 'Stop' (git prints progress there even on success). Failures are checked through exit codes instead.
 $ErrorActionPreference = 'Continue'
@@ -43,7 +44,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|updates|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -81,7 +82,47 @@ function Checkpoint($label) {
   return [pscustomobject]@{ Ref = $ref; Commit = $commit; Tree = $tree }
 }
 
+# Read-only update readings (Dec 17, software updates scout): Windows Update items with category, severity and restart,
+# winget upgrades, the GPU driver and the OS build. One JSON object; every part is best-effort and nothing is installed.
+function Get-JarvisUpdates {
+  $u = [ordered]@{ wu = @(); apps = @(); gpu = @() }
+  try { $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+        $u.os = "$((Get-CimInstance Win32_OperatingSystem).Caption) $($cv.DisplayVersion)"; $u.build = "$($cv.CurrentBuild).$($cv.UBR)" } catch {}
+  try {
+    $r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
+    $u.wu = @(foreach ($x in $r.Updates) { [ordered]@{ title = "$($x.Title)"; kb = (@($x.KBArticleIDs) -join ','); cats = @($x.Categories | ForEach-Object { "$($_.Name)" })
+      sev = "$($x.MsrcSeverity)"; reboot = [bool]$x.RebootRequired; driver = ($x.Type -eq 2) } })
+  } catch { $u.wu = @(@{ error = "$($_.Exception.Message)" }) }
+  try {
+    $w = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+    if (-not $w) { $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe' }
+    if (-not (Test-Path -LiteralPath $w)) { $u.appsError = 'winget not found' } else {
+      $lines = @(& $w upgrade --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
+      $hi = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'Name\s+Id\s+Version\s+Available') { $hi = $i; break } }
+      if ($hi -lt 0) { $u.appsError = (($lines | Where-Object { $_.Trim() } | Select-Object -Last 1) -as [string]).Trim() } else {
+        $h = $lines[$hi]; $h = $h.Substring($h.IndexOf('Name'))
+        $cId = $h.IndexOf(' Id ') + 1; $cVer = $h.IndexOf('Version'); $cAv = $h.IndexOf('Available'); $cSrc = $h.IndexOf('Source')
+        foreach ($l in $lines[($hi + 1)..($lines.Count - 1)]) {
+          if ($l -match '^-+$' -or $l.Length -le $cAv -or $l -match '^\d+ upgrades? available' -or $l -match 'package\(s\)') { continue }
+          $end = if ($cSrc -gt 0 -and $l.Length -gt $cSrc) { $cSrc } else { $l.Length }
+          $u.apps += [ordered]@{ name = $l.Substring(0, $cId).Trim(); id = $l.Substring($cId, $cVer - $cId).Trim()
+            version = $l.Substring($cVer, $cAv - $cVer).Trim(); available = $l.Substring($cAv, $end - $cAv).Trim() }
+        }
+      }
+    }
+  } catch { $u.appsError = "$($_.Exception.Message)" }
+  try { $nv = "$(& nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>$null | Select-Object -First 1)".Trim() } catch { $nv = '' }
+  try { $u.gpu = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual' } | ForEach-Object {
+        [ordered]@{ name = "$($_.Name)"; version = "$($_.DriverVersion)"; date = $(if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { '' }); nv = $(if ($_.Name -match 'NVIDIA') { $nv } else { '' }) } }) } catch {}
+  $u.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+  return $u
+}
+
 switch ($action) {
+  'updates' {
+    # Read-only readings for Jarvis's software updates scout (owner, Dec 17). Nothing is installed.
+    Write-Output ('@@updates ' + ((Get-JarvisUpdates) | ConvertTo-Json -Compress -Depth 5)); exit 0
+  }
   'selfupdate' {
     $env:GCM_INTERACTIVE = 'never'; $env:GIT_TERMINAL_PROMPT = '0'
     $src = 'C:\ProgramData\jarvis-worker\src'
