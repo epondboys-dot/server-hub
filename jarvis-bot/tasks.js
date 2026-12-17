@@ -220,7 +220,8 @@ function backgroundWork(cfg,channel,owners,notify) {
         }});
     }),
     agentsReady:only=>(only?[only]:['claude','codex']).some(agent=>restingUntil(agent)<=Date.now()),
-    recheck:(t,allowed)=>exclusive('review '+t.id,async()=>{},async()=>{
+    restingUntil,
+    recheck:(t,allowed,{fallback=false}={})=>exclusive('review '+t.id,async()=>{},async()=>{
       const wt=path.join(WORK_DIR,t.id);
       function guard(){
         if(!allowed() || git(wt,['branch','--show-current'])!=='jarvis/'+t.id ||
@@ -229,9 +230,18 @@ function backgroundWork(cfg,channel,owners,notify) {
       }
       guard();
       const review=await pilot.review(t,{
-        available:()=>allowed() && autopilot.available() && !queue.length && !idleWaiters.length,
+        available:agent=>allowed() && autopilot.available() && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),
         diff:()=>git(wt,['diff','--no-ext-diff','--no-textconv',t.base+'..HEAD']),
-        run:async(agent,prompt)=>(await runAuto([agent],cfg,wt,prompt,false,5*60000,t.id)).out
+        run:async(agent,prompt)=>(await runAuto([agent],cfg,wt,prompt,false,5*60000,t.id)).out,
+        // Stage 3: Jarvis's local model. Free; refused while the heat guard holds local AI.
+        local:async prompt=>{
+          const model=cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL;
+          if(!model || !allowed() || await require('./heat-guard').currentLevel({cfg})>0)return '';
+          const res=await require('./local-chat').post(cfg,{model,stream:false,think:false,keep_alive:'30m',options:{temperature:0.1,num_predict:260,num_ctx:16384},
+            messages:[{role:'system',content:'You review code changes. Answer in exactly the format the request asks for.'},{role:'user',content:prompt}]},120000);
+          return res.ok?String((await res.json())?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim():'';
+        },
+        fallback
       });
       guard();
       return {...review,head:t.checkedHead};
@@ -1551,6 +1561,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.localPrep) lines.push('Local file shortlist · '+(t.suggestedFiles?.join(', ') || t.localPrep));
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
+    if (t.fallbackReview && t.fallbackReview.head===t.checkedHead) lines.push(['Fallback pre-review (not independent)',pilot.reviewLabel(t.fallbackReview),t.fallbackReview.result,t.fallbackReview.note].filter(Boolean).join(' · '));
     if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
