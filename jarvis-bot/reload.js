@@ -21,4 +21,13 @@ function check(home, envFile, ownerChannel) {
     return 'Channels file is invalid (check the JSON, commas, and that it is owned by jarvis with mode 600). Nothing restarted.';
   return null;
 }
-module.exports = { check };
+// Dec 17 (owner sent "restart", Jarvis asked "Jarvis or the trading desk?", and the reply "jarvis" was routed as a desk
+// command). Restart words are answered without the language model: Jarvis restarts with `reload`, the desk has its own.
+function restartIntent(cmd) {
+  const c = String(cmd || '').toLowerCase().replace(/[.!?]+$/, '').trim();
+  if (/^(?:restart|reboot|relaunch)\s+(?:jarvis|yourself|the bot|bot|you)$|^jarvis\s+restart$/.test(c)) return 'jarvis';
+  if (/^(?:restart|restart please|please restart)$/.test(c)) return 'ask';
+  return null;
+}
+const RESTART_CHOICES = 'Which one? Restart Jarvis: send `reload`. Restart the trading desk: send `restart desk` (it asks you to confirm).';
+module.exports = { check, restartIntent, RESTART_CHOICES };

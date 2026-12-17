@@ -826,7 +826,9 @@ async function onText(msg, text) {
         return send(msg.channel,result);
       });
     }
-    if (cmd === 'reload' || cmd === 'reload settings') {
+    const restartWord = require('./reload').restartIntent(cmd);
+    if (restartWord === 'ask') return send(msg.channel, require('./reload').RESTART_CHOICES);
+    if (cmd === 'reload' || cmd === 'reload settings' || restartWord === 'jarvis') {
       if (msg.guild && msg.channelId !== channelId) return;
       if (tasks.busyLabel()) return send(msg.channel, 'Busy with ' + tasks.busyLabel() + '. Reload when it finishes.');
       const problem = require('./reload').check(os.homedir(), ENV_FILE, configuredHome);
