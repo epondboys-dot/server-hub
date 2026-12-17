@@ -216,6 +216,23 @@ test('goal reviews require evidence from an added line, not a file name or bare 
   assert.equal(r.agent,'claude');
 });
 
+test('a sentence before the only verdict line no longer turns a clear review into a concern',async()=>{
+  const t={goalReview:true,files:['app.js'],doneBy:'codex',request:'Fix',plan:'Verify the export'};
+  const diff=()=>'diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1,2 +1,2 @@\n context\n-removed\n+fixed';
+  const check=answer=>pilot.review(t,{available:()=>true,diff,run:async()=>answer});
+  let r=await check("I've finished reading the code.\n\nCLEAR app.js:2 - Now exports the right value.");
+  assert.deepEqual([r.result,r.goalLine],['clear','app.js:2']);
+  r=await check('Checked it.\nBUG app.js:2 - Returns the wrong value.');
+  assert.deepEqual([r.result,r.location,r.note],['concern','app.js:2','BUG app.js:2 - Returns the wrong value.']);
+  // Still strict: two verdicts, a verdict that is not last, or a verdict that is not verifiable.
+  for(const a of ['Hm.\nCLEAR app.js:2 - Now exports the right value.\nBUG app.js:2 - Wrong.',
+    'CLEAR app.js:2 - Now exports the right value.\nBut the test misses the empty case.',
+    'Done.\nNEEDS OWNER the scope grew.'])assert.notEqual((await check(a)).result,'clear',a);
+  assert.equal((await check('Read it.\nCLEAR app.js:1 - This is context, not added.')).result,'manual review required');
+  r=await pilot.review({...t,goalReview:false},{available:()=>true,diff,run:async()=>'Looked at everything.\nCLEAR'});
+  assert.equal(r.result,'clear');
+});
+
 test('review retry is read-only, scoped, time and budget limited, and persisted once',async()=>{
   for(const mode of ['ready','changed','paused','budget','expired','pushed','resting','unavailable']){
     const f=fixture();f.enable('hub');
@@ -252,6 +269,98 @@ test('review retry is read-only, scoped, time and budget limited, and persisted 
     assert.equal(state.autopilot.jobs.hub.count,1);
     if(mode==='ready')assert.match(p.summary(),/waiting for merge/);
     if(mode==='unavailable')assert.match(p.summary(),/review needs attention/);
+  }
+});
+
+test('fallback review stages: same agent in a fresh session, then the local model, never without the flag',async()=>{
+  const diff=()=>'diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-old\n+new';
+  const t={files:['app.js'],doneBy:'codex',request:'Fix'};
+  const prompts=[];
+  const run=async(agent,prompt)=>{prompts.push([agent,prompt]);return 'CLEAR';};
+  // Claude (the independent reviewer for Codex work) rests.
+  const free=a=>a==='codex';
+  let r=await pilot.review(t,{available:free,diff,run,local:async()=>'CLEAR'});
+  assert.deepEqual([r.agent,r.stage,r.result,prompts.length],['claude','independent','unavailable',0]);
+  r=await pilot.review(t,{available:free,diff,run,local:assert.fail,fallback:true});
+  assert.deepEqual([r.agent,r.stage,r.result],['codex','same-agent','clear']);
+  assert.match(prompts[0][1],/You did not write this change/);
+  assert.equal(pilot.reviewLabel(r),'Codex in a fresh session');
+  // Both paid agents rest: the local model reviews, clearly labelled.
+  const asked=[];
+  r=await pilot.review(t,{available:()=>false,diff,run:assert.fail,local:async p=>{asked.push(p);return 'BUG app.js:1 - Breaks the export.';},fallback:true});
+  assert.deepEqual([r.agent,r.stage,r.result,r.location],['local','local','concern','app.js:1']);
+  assert.match(asked[0],/first-pass bug finder/);
+  assert.doesNotMatch(asked[0],/NEEDS OWNER/);
+  assert.equal(pilot.reviewLabel(r),"Jarvis's local model, first-pass bug check");
+  r=await pilot.review(t,{available:()=>false,diff,run:assert.fail,local:async()=>'**CLEAR**',fallback:true});
+  assert.deepEqual([r.stage,r.result],['local','clear']);
+  r=await pilot.review(t,{available:a=>a==='codex',diff,run:async()=>'**CLEAR**',fallback:true});
+  assert.equal(r.result,'concern','paid agents keep the strict format');
+  r=await pilot.review({...t,goalReview:true},{available:()=>false,diff,run:assert.fail,local:async()=>'CLEAR',fallback:true});
+  assert.deepEqual([r.stage,r.result],['local','clear']);
+  assert.match(r.note,/first-pass/);
+  // A silent local model (busy, hot) is no review at all.
+  r=await pilot.review(t,{available:()=>false,diff,run:assert.fail,local:async()=>'',fallback:true});
+  assert.deepEqual([r.agent,r.stage,r.result],['claude','independent','unavailable']);
+  // Claude's work: Codex is independent, Claude a fresh-session fallback.
+  r=await pilot.review({...t,doneBy:'claude'},{available:a=>a==='claude',diff,run,fallback:true});
+  assert.deepEqual([r.agent,r.stage],['claude','same-agent']);
+  // Secret-looking patches still stop every stage.
+  r=await pilot.review(t,{available:()=>false,diff:()=>'+password=exampleexample',run:assert.fail,local:assert.fail,fallback:true});
+  assert.equal(r.result,'manual review required');
+});
+
+test('a long-resting reviewer gets a fallback pre-review once; only the independent review opens the draft',async()=>{
+  for(const mode of ['long','short','concern','none']){
+    const f=fixture();f.enable('hub');
+    await f.tick({handle:async(cmd,c)=>{
+      if(cmd.startsWith('plan ')){
+        const t=f.state.tasks.T1={id:'T1',repo:c.pilot.repo,profile:'owner',channel:'hq',kind:'plan',
+          plan:ready,status:'planned',training:'off',request:c.pilot.goal,plannedOn:'a'.repeat(40)};
+        c.register(t);t.workflow=require('../project-flow').propose(t);return;
+      }
+      Object.assign(f.state.tasks.T1,{approvedBy:'Autopilot',status:'done',files:['a.js'],base:f.state.tasks.T1.plannedOn,doneBy:'codex',
+        checkedHead:'b'.repeat(40),checkedTree:'c'.repeat(40),checkResults:[{key:'hub',status:'passed'}],
+        reviewRequired:true,review:{agent:'claude',head:'b'.repeat(40),result:'unavailable'}});
+    }});
+    const state=structuredClone(f.state),t=state.tasks.T1,job=state.autopilot.jobs.hub;
+    job.drafts=true;
+    let time=1800000+1001;
+    const calls=[],published=[],notes=[];
+    let claudeBack=time+(mode==='short'?20:90)*60000;
+    const p=pilot.create({projects:tasks._test.PROJECTS,state,save:()=>{},now:()=>time});
+    const tick=()=>p.tick({channel:'hq',owners:['1'],idle:()=>true,notify:x=>notes.push(x),handle:assert.fail,
+      agentsReady:a=>!a || a!=='claude' || time>=claudeBack,restingUntil:a=>a==='claude'?claudeBack:0,
+      publish:async(j,task)=>{published.push(task.review);return 'Draft ready';},
+      recheck:async(task,allowed,{fallback=false}={})=>{
+        assert.equal(allowed(),true);p.reserve(task.id);calls.push(fallback);
+        if(!fallback)return {agent:'claude',stage:'independent',head:t.checkedHead,result:'clear',goalLine:'a.js:2'};
+        if(mode==='none')return {agent:'claude',stage:'independent',head:t.checkedHead,result:'unavailable'};
+        return {agent:'codex',stage:'same-agent',head:t.checkedHead,result:mode==='concern'?'concern':'clear',note:'Looks fine'};
+      }});
+    await tick();await tick();
+    if(mode==='short'){
+      // Back within 45 minutes: no fallback, just wait for Claude.
+      assert.deepEqual(calls,[]);
+      time=claudeBack;await tick();
+      assert.deepEqual(calls,[false]);assert.equal(published.length,1);
+      continue;
+    }
+    assert.deepEqual(calls,[true],mode);
+    assert.equal(t.review.result,'unavailable');
+    assert.equal(published.length,0,'a fallback review never opens a draft');
+    assert.match(notes.at(-1),mode==='none'?/no fallback reviewer was free/:/Fallback pre-review \(Codex in a fresh session\)/);
+    assert.match(notes.at(-1),/Not independent\. Claude Code reviews when back/);
+    assert.match(p.summary(),/review retry/);
+    // No second fallback while Claude still rests.
+    time+=60001;await tick();assert.deepEqual(calls,[true]);
+    // Claude returns: the independent review runs and the draft opens.
+    time=claudeBack;await tick();
+    assert.deepEqual(calls,[true,false],mode);
+    assert.equal(t.review.result,'clear');
+    assert.equal(published.length,1);
+    assert.equal(published[0].agent,'claude');
+    await tick();assert.equal(calls.length,2);
   }
 });
 

@@ -1,0 +1,54 @@
+'use strict';
+// Measures Autopilot's review stages without paid runs: recent merged hub commits as clean changes, plus the same
+// patch with one injected bug (flipped comparison or condition) on an added line. Read-only; waits while Jarvis is warm.
+// Usage: node review-eval.js [cases=14] [--repo=/path]   Writes ~/hub/last-review-eval.json.
+// Dec 16 baseline (local stage, qwen4:35b-a3b, 11 reviewable cases): clean cleared 10/11, bugs flagged 4/11, 3 at the line.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
+const {loadEnv}=require('./bot-settings');
+const pilot=require('./autopilot'),heat=require('./heat-guard'),localReview=require('./local-review');
+const OPS=[[/===/,'!=='],[/!==/,'==='],[/&&/,'||'],[/<=/,'<'],[/>=/,'>'],[/\btrue\b/,'false']];
+function mutate(patch){
+  let file='',line=0;const out=patch.split('\n');
+  for(let i=0;i<out.length;i++){
+    const l=out[i];
+    if(l.startsWith('+++ b/')){file=l.slice(6);continue;}
+    const h=/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);if(h){line=Number(h[1])-1;continue;}
+    if(l.startsWith('-')||l.startsWith('\\'))continue;
+    if(l.startsWith('+')||l.startsWith(' '))line++;
+    if(!l.startsWith('+')||!/\.js$/.test(file)||/(^|\/)test\//.test(file)||/^\+\s*(\/\/|\*)/.test(l))continue;
+    for(const [re,to] of OPS)if(re.test(l)){out[i]=l.replace(re,to);return {patch:out.join('\n'),at:file+':'+line,op:re.source+' -> '+to};}
+  }
+  return null;
+}
+function score(rows){
+  const seen=rows.filter(r=>r.result!=='manual review required'),clean=seen.filter(r=>r.kind==='clean'),bug=seen.filter(r=>r.kind==='bug');
+  const near=r=>r.location&&r.at&&r.location.split(':')[0]===r.at.split(':')[0]&&Math.abs(r.location.split(':')[1]-r.at.split(':')[1])<=1;
+  return {reviewed:clean.length,cleanCleared:clean.filter(r=>r.result==='clear').length,
+    bugsFlagged:bug.filter(r=>r.result!=='clear').length,bugsAtLine:bug.filter(near).length,guarded:rows.length-seen.length};
+}
+async function main(){
+  const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
+  const limit=Math.max(1,Math.min(30,Number(process.argv[2])||14));
+  const repo=(process.argv.find(a=>a.startsWith('--repo='))||'').slice(7)||path.join(os.homedir(),'projects','server-hub');
+  const git=a=>execFileSync('git',['-C',repo,...a],{encoding:'utf8',maxBuffer:8e6});
+  const cases=[];
+  for(const sha of git(['log','--no-merges','--format=%H','-n','300','--','jarvis-bot']).trim().split('\n')){
+    if(cases.length>=limit)break;
+    const patch=git(['diff','--no-ext-diff','--no-textconv',sha+'^',sha,'--','jarvis-bot']);
+    const m=patch.length>=1500&&patch.length<=14000&&mutate(patch);
+    if(m)cases.push({sha,subject:git(['show','-s','--format=%s',sha]).trim(),patch,files:[...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(x=>x[1]),m});
+  }
+  const local=localReview.create({cfg,level:async()=>0}),rows=[];
+  for(const c of cases)for(const kind of ['clean','bug']){
+    for(let i=0;i<20&&await heat.currentLevel({cfg}).catch(()=>0)>=1;i++){console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));}
+    const r=await pilot.review({files:c.files,doneBy:'codex',request:c.subject},{available:()=>false,run:()=>{throw Error('no paid runs');},
+      fallback:true,local,diff:()=>kind==='bug'?c.m.patch:c.patch});
+    const row={sha:c.sha.slice(0,9),kind,result:r.result,location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
+    rows.push(row);console.log(JSON.stringify(row));
+  }
+  const out={at:new Date().toISOString(),model:cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL,score:score(rows),rows};
+  fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval.json'),JSON.stringify(out,null,1));
+  console.log('SCORE',JSON.stringify(out.score));
+}
+if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={mutate,score};

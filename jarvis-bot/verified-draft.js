@@ -9,6 +9,8 @@ function eligible(j,t) {
     t.repo===PROJECTS[j.name] && t.repo===j.repo && t.channel===j.channel && t.request===j.goal &&
     t.kind==='plan' && t.profile==='owner' && t.training==='off' && t.approvedBy==='Autopilot' &&
     t.goalReview && t.reviewRequired && verified(t) && !t.merged && !t.pushed && !t.queued &&
+    // Dec 16: a draft needs a clear independent review of exactly this commit. Fallback pre-reviews never count.
+    t.review?.result==='clear' && t.review.head===t.checkedHead && (t.review.stage||'independent')==='independent' &&
     !t.dismissed && !t.cancelRequested && t.files?.length && t.plannedOn===t.base &&
     [t.checkedHead,t.base,t.checkedTree].every(v=>/^[a-f0-9]{40}$/.test(v)));
 }

@@ -31,6 +31,7 @@ test('draft publication pins revision and never copies owner text',async()=>{
 });
 test('permissions, review, pause, paths and stale revisions stop writes',async()=>{
   for(const change of [f=>f.job.drafts=false,f=>f.job.paused=true,f=>f.job.name='crease',f=>f.task.review.agent='claude',
+    f=>f.task.review.result='unavailable',f=>f.task.review.head=tree,f=>f.task.review.stage='same-agent',f=>f.task.review.stage='local',
     f=>f.task.checkedHead=tree,f=>f.task.dismissed=true,f=>f.task.checkResults=[],
     f=>f.opts.allowed=()=>false,f=>f.opts.request=async()=>({object:{sha}})]){
     const f=fixture();change(f);await publish(f.opts);assert.deepEqual(f.calls,[]);
