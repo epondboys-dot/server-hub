@@ -94,6 +94,19 @@ test('cleanup suggestions: finished task copies and unused models need an owner 
   assert.match(L.planText(plan,h),/Needs your command.*\n- `discard T9` · merged 12 days ago · 500 MB/);
   assert.ok(fs.existsSync(path.join(h,'work/T9')),'task copies are never moved');
 });
+test('task ages use the newest date a task has, never 1970; long lists say how many more',async()=>{
+  const {h}=home();
+  const ids=[...Array(11)].map((_,i)=>'T'+(i+1));
+  for(const id of ids)fs.mkdirSync(path.join(h,'work',id),{recursive:true});
+  const tasks=ids.map((id,i)=>({id,status:i===0?'failed':'done',...(i===0?{}:{created:new Date(now-30*DAY).toISOString(),finished:new Date(now-(10+i)*DAY).toISOString()})}));
+  const plan=await L.scan({home:h,now,tasks,sizeOf:()=>4e6});
+  assert.match(plan.suggestions.find(s=>s.id==='T1').reason,/^failed, date unknown$/);
+  assert.match(plan.suggestions.find(s=>s.id==='T2').reason,/^done 11 days ago$/);
+  const text=L.planText(plan,h);
+  assert.doesNotMatch(text,/\d{4,} days ago/);
+  assert.match(text,/…and 3 more \(12 MB\)/);
+  assert.match(text,/All finished task copies in one message: `discard T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11`/);
+});
 test('model answers are validated; Bridges stays put; protected paths',()=>{
   assert.equal(L.parseDecision('{"action":"delete","project":"hub"}'),null);
   assert.equal(L.parseDecision('no json'),null);

@@ -2154,26 +2154,37 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     return reply(`${v === 'dismiss' ? 'Dismissed' : 'Restored'} ${done.length ? done.join(', ') : 'nothing'}${skip.length ? ` (skipped ${skip.join(', ')}: not found or running)` : ''}.${v === 'dismiss' && done.length ? ' Nothing was deleted; `restore <id>` brings one back.' : ''}`);
   }
   if (v === 'discard') {
+    // Dec 17: the Librarian lists ~20 finished task copies, so `discard T3 T6 T8 …` handles several in one message,
+    // each exactly as a single discard.
+    const ids = [...new Set(rest.map(x => String(x).replace(/[,.;]+$/, '').toUpperCase()).filter(x => /^T\d+$/.test(x)))];
+    if (ids.length > 1) {
+      const lines = [];
+      for (const id of ids) lines.push(state.tasks[id] ? await discardOne(state.tasks[id]) : `No such task: ${id}.`);
+      return reply(lines.join('\n'));
+    }
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
-    if (!t) return reply('Usage: `discard <id>`');
-    if (running && running.id === t.id) return reply(`${t.id} is running; \`cancel ${t.id}\` first.`);
+    if (!t) return reply('Usage: `discard <id>` or `discard T3 T6 T8 …`');
+    return reply(await discardOne(t));
+  }
+  async function discardOne(t) {
+    if (running && running.id === t.id) return `${t.id} is running; \`cancel ${t.id}\` first.`;
     const machine = taskMachine(t, cfg);
     if (machine && machine.base44) { // nothing to clean up on Base44; the checkpoints stay in its version history
       try { fs.rmSync(path.join(BRIDGES_TEST_DIR, t.id), { recursive: true, force: true }); } catch {}
       t.status = 'discarded'; save();
-      return reply(`${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`);
+      return `${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`;
     }
     if (machine) {
       try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, '',false); }
-      catch (e) { return reply(`Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`); }
+      catch (e) { return `Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`; }
       t.status = 'discarded'; save();
-      return reply(`${t.id} discarded on the ${machine.name}.`);
+      return `${t.id} discarded on the ${machine.name}.`;
     }
     const src = path.join(PROJECTS_DIR, t.repo);
     try { git(src, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
     try { git(src, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
     t.status = 'discarded'; save();
-    return reply(`${t.id} discarded.`);
+    return `${t.id} discarded.`;
   }
 
   return null; // not a task command
