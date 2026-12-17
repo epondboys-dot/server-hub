@@ -122,8 +122,43 @@ for (const t of Object.values(state.tasks || {})) {
   delete t.queued; // The in-memory queue does not survive a restart.
   if (t.status === 'working' || t.status === 'planning') { t.status = t.plan ? 'interrupted' : 'failed'; t.error = 'Jarvis restarted while this task was running'; interruptedAtStart.push(t.id); }
 }
+// Dec 17: a test run replaced these records with two fixtures, the bot then saved its two-task memory over the restored
+// file, and nobody was told. Jarvis never deletes task records, so a big drop is always wrong:
+// - warn at start when the records look truncated (task numbers far above the tasks on disk);
+// - keep a copy of the previous file once a day (14 days) before overwriting it;
+// - refuse to overwrite the file with a state that lost most of its tasks, and say so in HQ.
+const BACKUP_DIR = path.join(STATE_DIR, 'backups');
+let integrity = null;
+function recordsCheck(s) {
+  const count = Object.keys(s?.tasks || {}).length, highest = (Number(s?.next) || 1) - 1;
+  return highest >= 20 && count < highest * 0.3 ? 'Task records look truncated: ' + count + ' tasks on disk, but task numbers go up to T' + highest +
+    '. Daily copies are in ~/hub/tasks/backups and Time Machine keeps hourly ones. Restore before Jarvis saves again, then send `reload`.' : null;
+}
+integrity = recordsCheck(state);
+if (integrity) console.error('task records: ' + integrity);
+function integrityNote() { const n = integrity; integrity = null; return n; }
 function save() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
+  let previous = null;
+  try { previous = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
+  const had = Object.keys(previous?.tasks || {}).length, has = Object.keys(state.tasks || {}).length;
+  if (had >= 10 && has < had * 0.5) {
+    fs.writeFileSync(STATE_FILE + '.refused-' + Date.now(), JSON.stringify(state, null, 2), { mode: 0o600 });
+    integrity = 'Task records: the file on disk has ' + had + ' tasks but Jarvis has ' + has + ' in memory, so it did not overwrite them. ' +
+      'Send `reload` so Jarvis loads the records from disk.';
+    console.error('task records: refused to save ' + has + ' over ' + had);
+    return;
+  }
+  if (had) {
+    const copy = path.join(BACKUP_DIR, 'tasks-' + new Date().toISOString().slice(0, 10) + '.json');
+    if (!fs.existsSync(copy)) {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 });
+      fs.copyFileSync(STATE_FILE, copy);
+      fs.chmodSync(copy, 0o600);
+      for (const old of fs.readdirSync(BACKUP_DIR).filter(f => /^tasks-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().slice(0, -14))
+        fs.rmSync(path.join(BACKUP_DIR, old), { force: true });
+    }
+  }
   const temporary = STATE_FILE + '.tmp';
   fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
   fs.renameSync(temporary, STATE_FILE);
@@ -2876,5 +2911,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  integrityNote, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
