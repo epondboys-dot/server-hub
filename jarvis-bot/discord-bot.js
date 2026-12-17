@@ -349,7 +349,8 @@ client.once(Events.ClientReady, async c => {
   const resumable = tasks.interruptedAtStart.length ? `\nInterrupted by the restart: ${tasks.interruptedAtStart.map(id => `**${id}**`).join(', ')}. Send \`approve <id>\` to run it again from a clean copy, or \`discard <id>\`.` : '';
   try {
     const home=await homeChannel();
-    await send(home, 'Jarvis is online. Type `help` for commands.' + resumable, [], pocket.launcher(home.id));
+    const records = tasks.integrityNote();
+    await send(home, 'Jarvis is online. Type `help` for commands.' + resumable + (records ? '\n⚠️ ' + records : ''), [], pocket.launcher(home.id));
   } catch (e) {
     console.error('Could not post the online message:', e.message);
   }
@@ -1168,6 +1169,9 @@ setInterval(async () => {
       if(lines.length)await send(await homeChannel(),lines.join('\n\n'));
     })().catch(e=>console.error('workplace:',e.message));
   }
+  // Task records refused a truncating save since the last check: say so (Dec 17 incident).
+  const records = tasks.integrityNote();
+  if (records) send(await homeChannel(), '⚠️ ' + records).catch(() => {});
   // The Librarian's nightly pass (owner: `librarian auto on`): once around 1 AM, idle and cool, reversible moves only.
   try {
     const L = require('./librarian'), s = L.state();
