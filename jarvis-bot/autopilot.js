@@ -759,6 +759,10 @@ async function reviewWith(t,{agent,stage},{diff,run}) {
       'Goal: '+t.request,flow.report(t),patch];
     let answer=String(await run(agent,prompt.filter(Boolean).join('\n'))||'').trim();
     // The local model often bolds its verdict (seen live on T84/T85). Paid agents keep the strict format.
+    // Claude's T85 review (Dec 16) put one sentence before a valid CLEAR line and was recorded as a concern. When the
+    // last line is the only verdict line in the answer, that line is the verdict; anything else keeps the strict reading.
+    const lines=answer.split('\n').map(l=>l.trim()).filter(Boolean),verdicts=lines.filter(l=>/^(?:CLEAR|BUG|NEEDS OWNER)\b/.test(l));
+    if(lines.length>1 && verdicts.length===1 && verdicts[0]===lines.at(-1) && /^(?:CLEAR|BUG)\b/.test(lines.at(-1)))answer=lines.at(-1);
     if(stage==='local'){
       answer=answer.replace(/^\*\*(CLEAR|BUG|NEEDS OWNER)\*\*:?/,'$1');
       if(answer==='CLEAR')return {agent,stage,result:'clear',note:'No obvious bug (first-pass check only).'};

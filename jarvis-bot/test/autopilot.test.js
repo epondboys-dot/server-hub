@@ -216,6 +216,23 @@ test('goal reviews require evidence from an added line, not a file name or bare 
   assert.equal(r.agent,'claude');
 });
 
+test('a sentence before the only verdict line no longer turns a clear review into a concern',async()=>{
+  const t={goalReview:true,files:['app.js'],doneBy:'codex',request:'Fix',plan:'Verify the export'};
+  const diff=()=>'diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1,2 +1,2 @@\n context\n-removed\n+fixed';
+  const check=answer=>pilot.review(t,{available:()=>true,diff,run:async()=>answer});
+  let r=await check("I've finished reading the code.\n\nCLEAR app.js:2 - Now exports the right value.");
+  assert.deepEqual([r.result,r.goalLine],['clear','app.js:2']);
+  r=await check('Checked it.\nBUG app.js:2 - Returns the wrong value.');
+  assert.deepEqual([r.result,r.location,r.note],['concern','app.js:2','BUG app.js:2 - Returns the wrong value.']);
+  // Still strict: two verdicts, a verdict that is not last, or a verdict that is not verifiable.
+  for(const a of ['Hm.\nCLEAR app.js:2 - Now exports the right value.\nBUG app.js:2 - Wrong.',
+    'CLEAR app.js:2 - Now exports the right value.\nBut the test misses the empty case.',
+    'Done.\nNEEDS OWNER the scope grew.'])assert.notEqual((await check(a)).result,'clear',a);
+  assert.equal((await check('Read it.\nCLEAR app.js:1 - This is context, not added.')).result,'manual review required');
+  r=await pilot.review({...t,goalReview:false},{available:()=>true,diff,run:async()=>'Looked at everything.\nCLEAR'});
+  assert.equal(r.result,'clear');
+});
+
 test('review retry is read-only, scoped, time and budget limited, and persisted once',async()=>{
   for(const mode of ['ready','changed','paused','budget','expired','pushed','resting','unavailable']){
     const f=fixture();f.enable('hub');
