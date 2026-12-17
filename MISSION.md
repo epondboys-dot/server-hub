@@ -23,6 +23,7 @@ Jarvis is PondBoys's own local AI hub: a plain-language assistant on the Mac min
 - The brain stays on the private tailnet: no Funnel, no port forwarding. The local model stays on the Mac.
 - Bridges' live app and client data stay on Base44. Agents use only the TEST copy and `jarvis/T` branches, and Bridges learning stays in its own space.
 - Email is drafts only. X3 posts need a preview and the owner's confirm.
+- Files: nothing is deleted without the owner's confirm, and Jarvis writes to Google Drive only inside the Jarvis Brain folder.
 - Builds, pushes, merges, restarts and the kill switch wait for the owner's confirmation, sent in Discord.
 - Free first. No new paid services without the owner.
 
