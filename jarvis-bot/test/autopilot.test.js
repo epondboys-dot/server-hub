@@ -274,6 +274,10 @@ test('fallback review stages: same agent in a fresh session, then the local mode
   assert.deepEqual([r.agent,r.stage,r.result,r.location],['local','local','concern','app.js:1']);
   assert.match(asked[0],/careful code reviewer/);
   assert.equal(pilot.reviewLabel(r),"Jarvis's local model");
+  r=await pilot.review(t,{available:()=>false,diff,run:assert.fail,local:async()=>'**CLEAR**',fallback:true});
+  assert.deepEqual([r.stage,r.result],['local','clear']);
+  r=await pilot.review(t,{available:a=>a==='codex',diff,run:async()=>'**CLEAR**',fallback:true});
+  assert.equal(r.result,'concern','paid agents keep the strict format');
   // A silent local model (busy, hot) is no review at all.
   r=await pilot.review(t,{available:()=>false,diff,run:assert.fail,local:async()=>'',fallback:true});
   assert.deepEqual([r.agent,r.stage,r.result],['claude','independent','unavailable']);
