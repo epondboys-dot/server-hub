@@ -82,7 +82,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 - `bakeoff fast|agent [tags...] · bakeoff memory <helper-tag> · bakeoff thinking [fresh]`: compare installed models on held-out examples. Agent plans and optional answer replays use the paid Claude judge.
 - `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)
 - `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)
-- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch
+- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch (several at once: `discard T3 T6 T8 …`)
 - Ask “how did that go?” for results or “keep going” for the next plan. Review included checks before saying “go ahead with the retro plan” (use your project name).
 - `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.
 - Projects: trading, retro, x3, bridges, hub (Jarvis's own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)
