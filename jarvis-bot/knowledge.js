@@ -17,6 +17,7 @@ const PROJECTS = process.env.KB_PROJECTS || path.join(HOME, 'projects');
 const KB_DIR = process.env.KB_DIR || path.join(HOME, 'hub', 'knowledge');
 const TASKS_FILE = path.join(HOME, 'hub', 'tasks', 'tasks.json');
 const BRIEFINGS = path.join(HOME, 'hub', 'briefings');
+const LESSONS = path.join(HOME, 'hub', 'lessons'); // notes Jarvis keeps for good, e.g. the lessons from archived tasks
 let OLLAMA = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
 const legacyModel='nomic-embed-text';
 let EMBED_MODEL = process.env.KB_EMBED_MODEL || legacyModel;
@@ -196,6 +197,11 @@ function usageMaterial(tasks) {
   return [{ project: 'server-hub', source: 'agent usage, last 30 days (usage.jsonl)', text: `Agent runs (agent · model · kind · project · machine):\n${lines.join('\n')}` }];
 }
 
+// Lessons notes (Dec 17: written by `tasks reset` before the task records are archived and later deleted).
+function lessonsMaterial() {
+  let files = []; try { files = fs.readdirSync(LESSONS).filter(f => f.endsWith('.md')).sort(); } catch { return []; }
+  return files.flatMap(f => { try { return [{ project: 'server-hub', source: 'lessons/' + f, text: mask(fs.readFileSync(path.join(LESSONS, f), 'utf8')).slice(0, 20000) }]; } catch { return []; } });
+}
 function briefingMaterial() {
   try { const f = path.join(BRIEFINGS, 'latest.md'); return [{ project: 'hub', source: 'latest daily briefing', text: mask(fs.readFileSync(f, 'utf8')).slice(0, 20000) }]; } catch { return []; }
 }
@@ -342,7 +348,7 @@ async function refreshIndex(d, cards, log, progress,model,rebuild) {
   }
   const talk = phraseMaterial(), usage = usageMaterial(taskState.tasks || {});
   const stagedCards=new Map();
-  const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage, ...modelsMaterial()];
+  const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage, ...modelsMaterial(), ...lessonsMaterial()];
   for (const name of repos) {
     progress(`Reading project ${name}`);
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
@@ -646,7 +652,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
+module.exports = { lessonsMaterial, modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

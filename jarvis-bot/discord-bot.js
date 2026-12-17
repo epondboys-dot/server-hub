@@ -1184,6 +1184,9 @@ setInterval(async () => {
   // Task records refused a truncating save since the last check: say so (Dec 17 incident).
   const records = tasks.integrityNote();
   if (records) send(await homeChannel(), '⚠️ ' + records).catch(() => {});
+  // Task archives (`tasks reset`): a heads-up 3 days before, then the planned delete after 30 days. Idle only.
+  try { const swept = await tasks.archiveSweep(cfg); if (swept) send(await homeChannel(), swept).catch(() => {}); }
+  catch (e) { console.error('task archive:', e.message); }
   // The Librarian's nightly pass (owner: `librarian auto on`): once around 1 AM, idle and cool, reversible moves only.
   try {
     const L = require('./librarian'), s = L.state();

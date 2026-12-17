@@ -42,6 +42,8 @@ const {PROJECTS,NAME_OF,STALE_DAYS,lastTouched,isStale}=require('./project-catal
 const REMOTE = { 'lax-sixes': 'pa-pc', 'the-crease': 'pa-pc', 'bridges-test': 'base44' }; // the owner's working folders on the PA PC
 const B44 = path.join(__dirname, 'b44');
 const BRIDGES_TEST_DIR = path.join(HOME, 'hub', 'bridges-test');
+const LESSONS_DIR = path.join(HOME, 'hub', 'lessons'); // notes the knowledge base keeps for good (task lessons)
+const archive = require('./task-archive');
 function machineFor(repo, cfg) {
   if (REMOTE[repo] === 'base44') return { id: 'base44', name: 'Base44 test copy', base44: true, appId: cfg.BRIDGES_TEST_APP_ID || '' };
   if (REMOTE[repo] !== 'pa-pc') return null;
@@ -130,19 +132,21 @@ for (const t of Object.values(state.tasks || {})) {
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 let integrity = null;
 function recordsCheck(s) {
-  const count = Object.keys(s?.tasks || {}).length, highest = (Number(s?.next) || 1) - 1;
-  return highest >= 20 && count < highest * 0.3 ? 'Task records look truncated: ' + count + ' tasks on disk, but task numbers go up to T' + highest +
+  // After `tasks reset` the archived numbers are expected to be missing: count only tasks after the archive.
+  const count = Object.keys(s?.tasks || {}).length, highest = (Number(s?.next) || 1) - 1, span = highest - (Number(s?.archivedThrough) || 0);
+  return span >= 20 && count < span * 0.3 ? 'Task records look truncated: ' + count + ' tasks on disk, but task numbers go up to T' + highest +
     '. Daily copies are in ~/hub/tasks/backups and Time Machine keeps hourly ones. Restore before Jarvis saves again, then send `reload`.' : null;
 }
 integrity = recordsCheck(state);
 if (integrity) console.error('task records: ' + integrity);
 function integrityNote() { const n = integrity; integrity = null; return n; }
-function save() {
+function save(opts = {}) {
   fs.mkdirSync(STATE_DIR, { recursive: true });
   let previous = null;
   try { previous = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
   const had = Object.keys(previous?.tasks || {}).length, has = Object.keys(state.tasks || {}).length;
-  if (had >= 10 && has < had * 0.5) {
+  // The one allowed drop: `confirm tasks reset`, after an archive that holds every task on disk was written and read back.
+  if (had >= 10 && has < had * 0.5 && !(opts.archive && archive.holds(opts.archive, previous))) {
     fs.writeFileSync(STATE_FILE + '.refused-' + Date.now(), JSON.stringify(state, null, 2), { mode: 0o600 });
     integrity = 'Task records: the file on disk has ' + had + ' tasks but Jarvis has ' + has + ' in memory, so it did not overwrite them. ' +
       'Send `reload` so Jarvis loads the records from disk.';
@@ -162,6 +166,110 @@ function save() {
   const temporary = STATE_FILE + '.tmp';
   fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
   fs.renameSync(temporary, STATE_FILE);
+}
+
+// ---- task reset and archive (owner, Dec 17: "archive and delete after like 30 days"; see task-archive.js) ----
+// Removes a task's working copy: the Mac worktree and its local branch, the PA PC copy, or the Bridges TEST folder.
+// Returns null when done, or why not (the PA PC was unreachable). Pushed branches on GitHub are left alone.
+async function removeCopy(t, cfg) {
+  const machine = taskMachine(t, cfg);
+  if (machine && machine.base44) { try { fs.rmSync(path.join(BRIDGES_TEST_DIR, t.id), { recursive: true, force: true }); } catch {} return null; }
+  if (machine) {
+    try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, '',false); }
+    catch (e) { return `Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`; }
+    return null;
+  }
+  const src = path.join(PROJECTS_DIR, t.repo);
+  try { git(src, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
+  try { git(src, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
+  return null;
+}
+function resetBlocker() {
+  if (busy() || queue.length) return `Wait until ${busyLabel() || 'the waiting jobs'} finish${queue.length ? ' and the queue is empty' : 'es'} (or \`cancel\` it), then reset.`;
+  const live = Object.values(state.tasks).filter(t => t.queued || ['working', 'planning'].includes(t.status)).map(t => t.id);
+  return live.length ? `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} still marked as running. \`cancel\` ${live.length === 1 ? 'it' : 'them'} first, then reset.` : null;
+}
+function autopilotJobs(now = Date.now()) { return Object.values(state.autopilot?.jobs || {}).filter(j => (j.until || 0) > now); }
+function resetPreview() {
+  const p = archive.preview(state, { stateDir: STATE_DIR, workDir: WORK_DIR });
+  const jobs = autopilotJobs().map(j => j.name);
+  return { p, text: [`**Reset the task list?** All ${p.count} task records (T1-T${p.through}) move to an archive. Nothing is deleted today.`,
+    `- In them: ${archive.list(p.status)}. ${p.merged} merged; ${p.waiting} plans still waiting for a decision.`,
+    '- A lessons note (counts and why tasks stopped) stays in Jarvis\'s knowledge for good. The detailed task notes leave it at the next `learn`; training examples stay.',
+    ...(p.strays.length ? [`- The ${p.strays.length} leftover restore file${p.strays.length === 1 ? '' : 's'} beside the records go${p.strays.length === 1 ? 'es' : ''} into the archive too.`] : []),
+    ...(jobs.length ? [`- Autopilot ${jobs.join(', ')} end${jobs.length === 1 ? 's' : ''}: ${jobs.length === 1 ? 'it points' : 'they point'} at archived tasks. Start new goals when you're ready.`] : []),
+    `- On ${archive.nice(p.deleteOn)} the archive and its task copies${p.copies.length ? ` (${p.copies.length} on this Mac)` : ''} are deleted automatically and HQ is told. \`keep tasks archive\` stops that.`,
+    `- New tasks continue at T${state.next}.`,
+    'Type `confirm tasks reset` within 5 minutes.'].join('\n') };
+}
+function resetTasks(now = Date.now()) {
+  let disk = null; try { disk = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
+  const missing = Object.keys(disk?.tasks || {}).filter(id => !state.tasks[id]);
+  if (missing.length) return `The records on disk have tasks Jarvis doesn't have in memory (${missing.slice(0, 5).join(', ')}), so nothing was reset. Send \`reload\`, then \`tasks reset\` again.`;
+  let a;
+  try { a = archive.write(state, { stateDir: STATE_DIR, now }); } catch (e) { return 'Reset stopped before changing anything: ' + e.message; }
+  let note = 'A lessons note was saved; the knowledge base learns it at the next `learn`.';
+  try {
+    fs.mkdirSync(LESSONS_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(LESSONS_DIR, `tasks-T1-T${a.through}-${a.archivedAt.slice(0, 10)}.md`), archive.lessons(state, { now }), { mode: 0o600 });
+  } catch (e) { note = `The lessons note could not be written (${e.message}); the archive still has everything.`; }
+  const ended = autopilotJobs(now).map(j => j.name);
+  for (const j of Object.values(state.autopilot?.jobs || {})) {
+    j.until = Math.min(j.until || now, now);
+    j.paused = j.paused || `ended by the task reset on ${archive.nice(now)}`;
+    for (const k of ['task', 'inFlight', 'retryAt', 'reviewWait', 'completionAccepted', 'checkpoint']) delete j[k];
+  }
+  state.tasks = {};
+  state.archivedThrough = Math.max(Number(state.archivedThrough) || 0, a.through);
+  save({ archive: a.dir });
+  return [`Done. ${a.count} task records are archived in \`~/hub/tasks/archive/${path.basename(a.dir)}\` until ${archive.nice(Date.parse(a.deleteAfter))}` +
+    `${a.strays.length ? `, with the ${a.strays.length} leftover restore file${a.strays.length === 1 ? '' : 's'}` : ''}.`,
+    `The task list is empty; new tasks start at T${state.next}. ${note}`,
+    ...(ended.length ? [`Autopilot ended: ${ended.join(', ')}.`] : []),
+    '`tasks archive` shows it; `keep tasks archive` stops the automatic delete.'].join('\n');
+}
+function missingTask(id) {
+  const n = Number(String(id || '').replace(/^T/i, ''));
+  return Number.isInteger(n) && n > 0 && n <= (Number(state.archivedThrough) || 0)
+    ? `${String(id).toUpperCase()} was archived in the task reset and its work is not continued. \`tasks archive\` shows when the archive is deleted.`
+    : null;
+}
+// Called every 10 minutes: a heads-up 3 days before an archive is deleted, then the delete itself (copies first).
+// A PA PC that can't be reached gets two more daily tries; after that the archive goes and HQ is told which copies remain.
+async function archiveSweep(cfg, now = Date.now()) {
+  if (busy() || queue.length) return null;
+  const lines = [];
+  for (const a of archive.all(STATE_DIR)) {
+    const at = Date.parse(a.deleteAfter), name = path.basename(a.dir);
+    if (a.keep || !Number.isFinite(at)) continue;
+    if (at > now) {
+      if (!a.warned && at - now <= 3 * 86400000) {
+        archive.update(a, { warned: true });
+        lines.push(`🗂️ The task archive from ${archive.nice(Date.parse(a.archivedAt))} (${a.count} tasks) will be deleted on ${archive.nice(at)}. \`keep tasks archive\` keeps it.`);
+      }
+      continue;
+    }
+    if (a.lastTry && now - Date.parse(a.lastTry) < 20 * 3600000) continue;
+    const left = [], unreachable = new Set();
+    for (const t of archive.records(a)) {
+      if (t.status === 'discarded' || state.tasks[t.id]) continue;
+      const m = taskMachine(t, cfg);
+      if (m && !m.base44 && unreachable.has(m.name)) { left.push(t.id); continue; }
+      if (!m && !fs.existsSync(path.join(WORK_DIR, t.id))) { try { git(path.join(PROJECTS_DIR, t.repo), ['branch', '-D', `jarvis/${t.id}`]); } catch {} continue; }
+      if (await removeCopy(t, cfg)) { left.push(t.id); if (m) unreachable.add(m.name); }
+    }
+    const tries = (a.tries || 0) + 1;
+    if (left.length && tries < 3) {
+      archive.update(a, { tries, lastTry: new Date(now).toISOString() });
+      lines.push(`🗂️ Task archive ${name}: I couldn't reach ${[...unreachable].join(', ') || 'a machine'} to remove the copies of ${left.join(', ')}, so I'll try again tomorrow before deleting the archive.`);
+      continue;
+    }
+    archive.remove(a);
+    lines.push(`🗂️ Deleted the task archive from ${archive.nice(Date.parse(a.archivedAt))} as planned (${a.count} tasks, T1-T${a.through})` +
+      (left.length ? `. Copies still on ${[...unreachable].join(', ') || 'another machine'}: ${left.join(', ')}; remove them there by hand.` : ', with its task copies.') +
+      ' The lessons note stays in Jarvis\'s knowledge.');
+  }
+  return lines.length ? lines.join('\n') : null;
 }
 
 let running = null; // { id, child }
@@ -1057,6 +1165,7 @@ const USAGE = [
   '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch (several at once: `discard T3 T6 T8 …`)',
+  '- `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.',
   '- Ask “how did that go?” for results or “keep going” for the next plan. Review included checks before saying “go ahead with the retro plan” (use your project name).',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
@@ -1113,6 +1222,31 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const where = REMOTE[PROJECTS[p]] ? 'the PA PC' : 'Jarvis';
     await reply(`That's **${p}** (${PROJECTS[p]}, runs on ${where}). Starting a read-only plan; nothing changes until you approve it.`);
     return handle(`plan ${p} ${request}`, author, cfg, reply, ctx);
+  }
+
+  // `tasks reset` (owner, Dec 17): archive every task record and start a fresh list. Preview first; `confirm tasks
+  // reset` within 5 minutes does it. The archive is deleted automatically after 30 days unless `keep tasks archive`.
+  if (/^tasks\s+reset$/i.test(text.trim())) {
+    if (!ctx.ownerProfile || ctx.pilot) return reply('Only the owner can reset the task list, in HQ or a DM.');
+    const blocked = resetBlocker(); if (blocked) return reply(blocked);
+    const { p, text: preview } = resetPreview();
+    if (!p.count) return reply(`The task list is already empty. New tasks start at T${state.next}.`);
+    pendingConfirm.set(author, { action: 'tasksreset', at: Date.now(), count: p.count, next: state.next });
+    return reply(preview);
+  }
+  if (/^confirm\s+tasks\s+reset$/i.test(text.trim())) {
+    const pend = pendingConfirm.get(author);
+    if (!ctx.ownerProfile || ctx.pilot || !pend || pend.action !== 'tasksreset' || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `tasks reset` first.');
+    pendingConfirm.delete(author);
+    const blocked = resetBlocker(); if (blocked) return reply(blocked);
+    if (Object.keys(state.tasks).length !== pend.count || state.next !== pend.next) return reply('The task list changed since the preview, so nothing was reset. Type `tasks reset` again.');
+    return reply(resetTasks());
+  }
+  if (/^tasks\s+archives?$/i.test(text.trim())) return reply(archive.describe(STATE_DIR));
+  if (/^keep\s+(?:the\s+)?tasks?\s+archives?$/i.test(text.trim())) {
+    if (!ctx.ownerProfile || ctx.pilot) return reply('Only the owner can change the task archive, in HQ or a DM.');
+    const n = archive.keep(STATE_DIR);
+    return reply(n ? `Kept: ${n === 1 ? 'the task archive' : `${n} task archives`} will not be deleted automatically. Its task copies stay too.` : 'No task archive is waiting to be deleted.');
   }
 
   // ---- Sixes on the PA PC: status, backups, builds, pushes (owner, Nov 25: as automated as possible) ----
@@ -1356,7 +1490,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const showAll = /^all$/i.test(rest[0] || '');
     if (queue.length) await reply(`Waiting in line: ${queue.map(q => q.label).join(', ')}`);
     const list = Object.values(state.tasks).filter(x => showAll || !x.cleared).sort((a, b) => b.n - a.n).slice(0, showAll ? 15 : 8);
-    if (!list.length) return reply(Object.keys(state.tasks).length ? 'No tasks on the list. `tasks all` shows past ones.' : 'No tasks yet.\n\n' + USAGE);
+    if (!list.length) return reply(Object.keys(state.tasks).length ? 'No tasks on the list. `tasks all` shows past ones.' :
+      state.archivedThrough ? `No tasks since the reset. New tasks start at T${state.next}; \`tasks archive\` shows the archived ones.` : 'No tasks yet.\n\n' + USAGE);
     return reply(list.map(t => `- **${t.id}** [${t.merged ? 'merged' : t.dismissed ? `dismissed, was ${t.status}` : t.status}${showAll && t.cleared ? ', cleared' : ''}] ${t.agent || 'claude'} · ${t.repo}: ${short(t.request)}`).join('\n'));
   }
 
@@ -1885,7 +2020,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // Uses JARVIS_PUSH_TOKEN (fine-grained, Contents read/write) only for this push; agents never see it.
   if (v === 'push' && /^T\d+$/i.test(String(rest[0] || ''))) {
     const t = state.tasks[String(rest[0]).toUpperCase()];
-    if (!t) return reply('No such task. Send `tasks` to see them.');
+    if (!t) return reply(missingTask(rest[0]) || 'No such task. Send `tasks` to see them.');
     if (taskMachine(t, cfg)?.base44) return reply(`${t.id} lives in the Bridges TEST copy on Base44; there's nothing to push. A founder copies a change they like into the live app.`);
     if (taskMachine(t, cfg)) return reply(`${t.id} is on the PA PC: use \`push ${NAME_OF[t.repo] || t.repo}\` there.`);
     if (t.status !== 'done') return reply(`${t.id} is ${t.status}; only a finished task can be pushed.`);
@@ -2014,7 +2149,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if ((v === 'merge' && /^T\d+$/i.test(rest[0] || '')) || (v === 'confirm' && (rest[0] || '').toLowerCase() === 'merge' && /^T\d+$/i.test(rest[1] || ''))) {
     const confirming = v === 'confirm';
     const t = state.tasks[String(confirming ? rest[1] : rest[0]).toUpperCase()];
-    if (!t) return reply('No such task. Send `tasks` to see them.');
+    if (!t) return reply(missingTask(confirming ? rest[1] : rest[0]) || 'No such task. Send `tasks` to see them.');
     if (t.repo === 'bridges-app') return reply('Bridges is merged by a founder on GitHub (main is the live app). I only push its branches.');
     if (t.merged) return reply(`${t.id} is already merged.`);
     if(t.repo===PROJECTS.crease)return reply('Review and merge Crease into master on GitHub. I will check the result during reconciliation.');
@@ -2159,32 +2294,22 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const ids = [...new Set(rest.map(x => String(x).replace(/[,.;]+$/, '').toUpperCase()).filter(x => /^T\d+$/.test(x)))];
     if (ids.length > 1) {
       const lines = [];
-      for (const id of ids) lines.push(state.tasks[id] ? await discardOne(state.tasks[id]) : `No such task: ${id}.`);
+      for (const id of ids) lines.push(state.tasks[id] ? await discardOne(state.tasks[id]) : missingTask(id) || `No such task: ${id}.`);
       return reply(lines.join('\n'));
     }
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
-    if (!t) return reply('Usage: `discard <id>` or `discard T3 T6 T8 …`');
+    if (!t) return reply(missingTask(rest[0]) || 'Usage: `discard <id>` or `discard T3 T6 T8 …`');
     return reply(await discardOne(t));
   }
   async function discardOne(t) {
     if (running && running.id === t.id) return `${t.id} is running; \`cancel ${t.id}\` first.`;
     const machine = taskMachine(t, cfg);
-    if (machine && machine.base44) { // nothing to clean up on Base44; the checkpoints stay in its version history
-      try { fs.rmSync(path.join(BRIDGES_TEST_DIR, t.id), { recursive: true, force: true }); } catch {}
-      t.status = 'discarded'; save();
-      return `${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`;
-    }
-    if (machine) {
-      try { await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(machine, `discard ${t.id} ${t.repo} -`), 60000, `discard-${t.id}`, `the ${machine.name} worker`, '',false); }
-      catch (e) { return `Couldn't reach the ${machine.name} to discard ${t.id}: ${plainError(e, `the ${machine.name}`)}`; }
-      t.status = 'discarded'; save();
-      return `${t.id} discarded on the ${machine.name}.`;
-    }
-    const src = path.join(PROJECTS_DIR, t.repo);
-    try { git(src, ['worktree', 'remove', '--force', path.join(WORK_DIR, t.id)]); } catch {}
-    try { git(src, ['branch', '-D', `jarvis/${t.id}`]); } catch {}
+    const failed = await removeCopy(t, cfg);
+    if (failed) return failed;
     t.status = 'discarded'; save();
-    return `${t.id} discarded.`;
+    if (machine && machine.base44) // nothing to clean up on Base44; the checkpoints stay in its version history
+      return `${t.id} discarded.${t.approved ? ` Its changes stay in the TEST copy until you restore "Jarvis ${t.id}: before" in the Base44 editor.` : ''}`;
+    return machine ? `${t.id} discarded on the ${machine.name}.` : `${t.id} discarded.`;
   }
 
   return null; // not a task command
@@ -2922,5 +3047,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  integrityNote, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
