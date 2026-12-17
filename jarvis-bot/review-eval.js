@@ -1,7 +1,8 @@
 'use strict';
 // Measures Autopilot's review stages without paid runs: recent merged hub commits as clean changes, plus the same
 // patch with one injected bug (flipped comparison or condition) on an added line. Read-only; waits while Jarvis is warm.
-// Usage: node review-eval.js [cases=14] [--repo=/path]   Writes ~/hub/last-review-eval.json.
+// Usage: node review-eval.js [cases=14] [--repo=/path] [--model=<installed tag>]   Writes ~/hub/last-review-eval[-<tag>].json.
+// --model tries a candidate (for example a coding model) as the local reviewer without changing any setting.
 // Dec 16 baseline (local stage, qwen4:35b-a3b, 11 reviewable cases): clean cleared 10/11, bugs flagged 4/11, 3 at the line.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const {loadEnv}=require('./bot-settings');
@@ -38,7 +39,10 @@ async function main(){
     const m=patch.length>=1500&&patch.length<=14000&&mutate(patch);
     if(m)cases.push({sha,subject:git(['show','-s','--format=%s',sha]).trim(),patch,files:[...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(x=>x[1]),m});
   }
-  const local=localReview.create({cfg,level:async()=>0}),rows=[];
+  const model=(process.argv.find(a=>a.startsWith('--model='))||'').slice(8);
+  if(model&&!/^[\w./:-]{1,80}$/.test(model))throw Error('Bad model tag.');
+  const runCfg=model?{...cfg,OLLAMA_AGENT_MODEL:model}:cfg;
+  const local=localReview.create({cfg:runCfg,level:async()=>0}),rows=[];
   for(const c of cases)for(const kind of ['clean','bug']){
     for(let i=0;i<20&&await heat.currentLevel({cfg}).catch(()=>0)>=1;i++){console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));}
     const r=await pilot.review({files:c.files,doneBy:'codex',request:c.subject},{available:()=>false,run:()=>{throw Error('no paid runs');},
@@ -46,8 +50,8 @@ async function main(){
     const row={sha:c.sha.slice(0,9),kind,result:r.result,location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
     rows.push(row);console.log(JSON.stringify(row));
   }
-  const out={at:new Date().toISOString(),model:cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL,score:score(rows),rows};
-  fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval.json'),JSON.stringify(out,null,1));
+  const out={at:new Date().toISOString(),model:runCfg.OLLAMA_AGENT_MODEL||runCfg.OLLAMA_MODEL,score:score(rows),rows};
+  fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval'+(model?'-'+model.replace(/[^\w.-]/g,'_'):'')+'.json'),JSON.stringify(out,null,1));
   console.log('SCORE',JSON.stringify(out.score));
 }
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
