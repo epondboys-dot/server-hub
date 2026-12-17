@@ -56,14 +56,14 @@ test('failed refresh keeps the published index and releases the cross-process le
   assert.match(kb.modelStatus(),/last ask reply this session: observed-agent:1/);
   global.fetch.mock.restore();
   const previous = kb.stats();
-  put(Array.from({ length: 70 }, (_, i) => task(i + 1)));
+  put(Array.from({ length: 70 }, (_, i) => task(i + 1))); // 70 task passages; learning also adds the "Local models in use now" passage (71)
   interrupt = true;
   const refresh = learn();
   await lateBatch.promise;
   try {
     assert.deepEqual(kb.stats(), previous);
     const progress = kb.learnStatus();
-    assert.match(progress, /Last reported step.*64 of 70 staged/);
+    assert.match(progress, /Last reported step.*64 of 71 staged/);
     assert.ok(progress.includes(previous.learnedAt));
     // The scheduled learner is a separate Node process. It should return immediately.
     const result = execFileSync(process.execPath, ['-e',
@@ -74,13 +74,13 @@ test('failed refresh keeps the published index and releases the cross-process le
     assert.equal(fromAnotherProcess.trim(), progress);
   } finally { resume.resolve(); }
   await assert.rejects(refresh, /incomplete search vectors/);
-  assert.match(kb.learnStatus(), /Learning stopped during this step.*64 of 70 staged/);
+  assert.match(kb.learnStatus(), /Learning stopped during this step.*64 of 71 staged/);
   assert.deepEqual(kb.stats(), previous);
   interrupt = false;
   const retried = await learn();
-  assert.equal(retried.embedded, 70);
-  assert.match(kb.learnStatus(), /Learning completed.*70 newly indexed/);
-  assert.deepEqual(kb.stats().passages.map(r => r.n), [70]);
+  assert.equal(retried.embedded, 71);
+  assert.match(kb.learnStatus(), /Learning completed.*71 newly indexed/);
+  assert.deepEqual(kb.stats().passages.map(r => r.n), [71]);
   const repo = path.join(process.env.KB_PROJECTS, 'server-hub');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'README.md'), 'A fixture project for testing knowledge cards.');

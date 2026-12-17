@@ -55,6 +55,8 @@ Owner follow-ups can recall a project’s results and request the next plan in t
 
 ## Where things stand (November 20, 2026)
 
+> A November 20 snapshot, kept as history. The models have changed since (Qwen 4, `qwen4:35b-a3b`, became the brain on Dec 9). The current models are in [docs/MODEL_PLAN.md](docs/MODEL_PLAN.md) and in Jarvis's settings.
+
 - **Jarvis (new Mac mini, M5 Pro, 48 GB):** FileVault, firewall with stealth mode, Homebrew, Node 24.22.3, OrbStack, Tailscale (`100.92.13.90`, key expiry off), Ollama 0.40.16 with `qwen3:30b` and `nomic-embed-text`. Standard user `jarvis` created for the agent. SSH key `jarvis` (ed25519).
 - **tradingserver (2014 Mac mini, Ubuntu 24.04.5):** on the owner's Tailscale account (`100.111.197.47`, key expiry off), keys-only SSH (Jarvis's key), ufw on. The Trading Desk has **not** moved; owner decisions 5 and 10 still govern that move.
 - **Phase 1 bot** written (`jarvis-bot/`): read-only, owner-only, local model. Waiting on the owner to create the Discord application and token.
