@@ -1077,9 +1077,11 @@ async function onText(msg, text) {
 let librarianPending=null;
 function librarianAsk(){
   if (heat.blocks('background')) return null;
-  return async prompt => {
-    const res = await require('./local-chat').post(cfg, { model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL, stream: false, think: false,
-      keep_alive: '30m', options: { temperature: 0.1, num_predict: 120 }, messages: [{ role: 'user', content: prompt }] }, 60000);
+  return async (prompt, { images } = {}) => {
+    // Photos go to the vision model when one is set (Qwen 4 sees images itself).
+    const model = images ? cfg.OLLAMA_VISION_MODEL || cfg.OLLAMA_MODEL : cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL;
+    const res = await require('./local-chat').post(cfg, { model, stream: false, think: false,
+      keep_alive: '30m', options: { temperature: 0.1, num_predict: 120 }, messages: [{ role: 'user', content: prompt, ...(images ? { images } : {}) }] }, 90000);
     return res.ok ? String((await res.json())?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '') : '';
   };
 }
