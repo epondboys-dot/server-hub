@@ -18,7 +18,10 @@ const day = ms => new Date(ms).toISOString().slice(0, 10);
 const nice = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 const count = (list, key) => Object.entries(list.reduce((m, t) => { const k = key(t); m[k] = (m[k] || 0) + 1; return m; }, {}))
   .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
-const reason = t => String(t.error || '').replace(/\s+/g, ' ').replace(/\bT\d+\b/g, 'T#').replace(/\d+/g, '#').trim().slice(0, 90);
+const reason = t => {
+  const r = String(t.error || '').replace(/\s+/g, ' ').replace(/\bT\d+\b/g, 'T#').replace(/\d+/g, '#').trim();
+  return r.length > 90 ? r.slice(0, 90).replace(/\s*\S*$/, '').replace(/[\s(·,;:-]+$/, '') + ' …' : r;
+};
 
 function summary(state) {
   const tasks = Object.values(state.tasks || {});
