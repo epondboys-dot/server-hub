@@ -104,6 +104,40 @@ Not now: `qwen3-coder-next` (needs 64 GB or more) and `qwen3.8-flash-next` (113 
    setting (for example `OLLAMA_CODE_MODEL`); that wiring is a separate change.
 6. After that, try the local coder as the model behind a coding CLI, for small builds while the paid agents rest.
 
+## Dec 17: Qwen 4 vs Qwen3.8 27B vs Flint 40B (measured on Jarvis)
+
+Owner: keep Qwen 4 as the brain for now (newer models are coming), find a coding partner, and test both Qwens
+on the brain's jobs too. All runs were on Jarvis with the heat level normal. Both candidates swap with Qwen 4; none
+of them fits next to it.
+
+| Job (test) | Qwen 4 (brain) | Qwen3.8 27B | Flint 40B |
+|---|---|---|---|
+| Speed, plain code answer | 71–73 tok/s | 67–73 tok/s | 122 tok/s |
+| Memory loaded | 25.7 GB | 20 GB (23–28 GB peak in bake-offs) | 22.7 GB |
+| Cold load | already loaded | 5 s | 8 s |
+| Router, owner examples (`bakeoff fast`) | 4/4 | 4/4 | — |
+| Router screen, 96 synthetic (`bakeoff screen`) | **92/96** | 87/96 (follow-ups 4/8, ordered tasks 4/8) | — |
+| Photos (`bakeoff vision`) | 8/8 | 8/8 | — |
+| Code choice, 16 cases (`bakeoff coding`) | 14/16 | **15/16** | 0/16 as scored; 11/16 when allowed to finish |
+| Research checks (`bakeoff agent`) | 3/3 | 1/3 | 3/3 |
+| Plans judged by Claude (`bakeoff agent`) | 0/9 | 0/9 | 0/9 |
+| Planted-bug review (`review-eval.js`, shipped prompt) | **6 caught, 4 at the line** | 1 caught | 0 caught |
+| Planted-bug review, plain "find the bug" prompt | 6 caught, 4 at the line | 4 caught, 1 at the line | 2 caught, 0 at the line |
+
+**Findings**
+- **Qwen 4 stays the brain.** It wins the router screen and code review, ties on the router and photos, and
+  passes all research checks. Qwen3.8 27B is as fast here (not the 17 tok/s seen elsewhere), lighter and sees
+  photos, so it stays the first candidate when the brain is revisited.
+- **Qwen3.8 27B is the coding-partner candidate.** It is the best at the coding choices (15/16, fastest run), but
+  it lost the review and research tests, so it gets no review or research job.
+- **Flint is out for now.** It is fast, but it writes its reasoning before answering even with thinking off, and
+  only the closing `</think>` tag reaches the reply, which Jarvis's stripping misses. Its coding score was the
+  lowest once allowed to finish, and it waved through almost every planted bug.
+- **The plan test does not separate the models** (0/9 for all three, and Jarvis wants 10+ held-out examples).
+  It needs more owner-approved plans before it can decide anything.
+- **Not tested yet:** writing real code. That is the job a coding partner is for: small builds while Claude Code
+  and Codex rest. Next test: one small real task per model in a throwaway copy, scored by the repo's own tests.
+
 ## How a model earns a job (unchanged rules)
 
 - Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model
