@@ -1546,8 +1546,10 @@ function stamp(){
   if(!data)return;
   if(deadline&&Date.now()>=deadline&&!device){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
   $('#countdown').textContent=device?'Remembered':'HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
-  const age=Date.now()-data.now;
-  const stale=age>35000||age<0;
+  // Freshness is measured from when this page received the data, so a clock difference between this device and
+  // the Mac never reads as "Stale" (Dec 16: the PC clock ran a moment behind and every new load said Stale).
+  const age=Date.now()-(data.receivedAt||data.now);
+  const stale=age>35000;
   $('#fresh').classList.toggle('stale',stale);
   $('#fresh').textContent=(stale?'Stale · ':'Live · ')+new Date(data.now).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
 }
@@ -1568,6 +1570,7 @@ async function refresh(retried=false){
     deadline=Date.now()+next.remainingMs;
     pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
     const first=!data;
+    next.receivedAt=Date.now();
     data=next;
     if(first){$('#login').hidden=true;$('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#tools').hidden=$('#panelBtn').hidden=false;measureSoon();$('#hint').style.opacity='1';setTimeout(()=>$('#hint').style.opacity='0',6000);
       go(focus.kind==='all'?{kind:'all'}:focus,{fly:true,keepMode:true});if(paired)rememberDevice();}
