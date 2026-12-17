@@ -342,7 +342,7 @@ async function refreshIndex(d, cards, log, progress,model,rebuild) {
   }
   const talk = phraseMaterial(), usage = usageMaterial(taskState.tasks || {});
   const stagedCards=new Map();
-  const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage];
+  const docs = [...feedback, ...taskDocs, ...briefingMaterial(), ...talk, ...usage, ...modelsMaterial()];
   for (const name of repos) {
     progress(`Reading project ${name}`);
     const projectDocs = projectMaterial(name, path.join(PROJECTS, name));
@@ -582,7 +582,25 @@ function citedAnswer(a,hits) {
   return `${a}\n\n_Sources:_\n${sources}`;
 }
 let observedModel = null;
+// The local models Jarvis's settings use, as one passage (Dec 17). A probe asked "which local model is Jarvis's
+// brain?" and the best note was a November status line naming an old model; this passage always says what is set now.
+// Model names only; the fallbacks match the places that call each model.
+let MODELS = null;
+function modelsMaterial() {
+  if (!MODELS || !Object.values(MODELS).some(Boolean)) return []; // nothing set: say nothing rather than guess
+  const m = MODELS, base = m.OLLAMA_MODEL || 'qwen3:30b';
+  const text = ['## Local models in use now', 'Jarvis\'s local models in use now (from its settings; they all run on this Mac through Ollama):',
+    `- Main brain (answers, local agent, planning): ${m.OLLAMA_AGENT_MODEL || base}`,
+    `- Fast helper (routing messages, quick chat): ${m.OLLAMA_FAST_MODEL || base}`,
+    `- Reviewer (local first-pass review): ${m.OLLAMA_REVIEW_MODEL || m.OLLAMA_AGENT_MODEL || base}`,
+    `- Eyes (photos): ${m.OLLAMA_VISION_MODEL || base}`,
+    `- Knowledge-base search embeddings: ${EMBED_MODEL}`,
+    'Test results and the history of model changes are in docs/MODEL_PLAN.md. `exam <model>` compares another installed model with the brain.'].join('\n');
+  return [{ project: 'server-hub', source: 'Jarvis settings', text: mask(text) }];
+}
 function configure(cfg) {
+  MODELS = Object.fromEntries(['OLLAMA_MODEL','OLLAMA_AGENT_MODEL','OLLAMA_FAST_MODEL','OLLAMA_REVIEW_MODEL','OLLAMA_VISION_MODEL']
+    .map(k => [k, String(cfg[k] || '').trim()]));
   const url = cfg.OLLAMA_URL || OLLAMA;
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) throw Error('Knowledge requires local Ollama');
   OLLAMA = url;
@@ -628,7 +646,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
+module.exports = { modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
