@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 15 (owner): "Push the branch. And update" became a version check plus a new paid Hub plan (T79), and the first
 // `confirm merge T78` always stopped at "No GitHub Actions results yet" because that confirm opens the PR.
 const test = require('node:test');

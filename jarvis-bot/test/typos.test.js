@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: "capapbilities" crashed ("ask is not a function") instead of running `capabilities`.
 const test = require('node:test');
 const assert = require('node:assert/strict');

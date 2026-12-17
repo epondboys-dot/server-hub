@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: Bridges Google for founders in their channel. Bridges account only, Gmail limited to mail the owner
 // labeled Jarvis-Founders, drafts only, and the channel has to opt in with "google" in the registry.
 const test = require('node:test');

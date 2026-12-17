@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const {scan}=require('../project-manager');
 const test=require('node:test'),assert=require('node:assert/strict');
 const sha='b'.repeat(40);

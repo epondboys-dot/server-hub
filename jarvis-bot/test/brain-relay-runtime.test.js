@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 16 (owner): brain chat runs through the real Discord handler. Loads discord-bot.js with a fake Discord client.
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');

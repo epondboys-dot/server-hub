@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: `research <question>`, Perplexity by default, "with claude" for Claude Code web search.
 const test = require('node:test');
 const assert = require('node:assert/strict');

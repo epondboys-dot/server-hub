@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 2: the local model learns how the agents work and how the owner talks, so it can become the brain.
 const test = require('node:test');
 const assert = require('node:assert/strict');

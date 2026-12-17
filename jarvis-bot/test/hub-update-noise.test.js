@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 test('updater drops only the harmless keychain line and keeps exit codes and real errors',()=>{
   const src=fs.readFileSync(path.join(__dirname,'..','..','jarvis-update','hub-update.sh'),'utf8');

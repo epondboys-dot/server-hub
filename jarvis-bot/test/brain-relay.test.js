@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Dec 16 (owner): the brain chat works like a message in HQ #general. Approvals and installs stay in Discord.
 // Run: node --test jarvis-bot/test/
 'use strict';

@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Pure helpers behind plain-words choices, error messages, the daily digest and machine health.
 // Run: node --test jarvis-bot/test/
 'use strict';

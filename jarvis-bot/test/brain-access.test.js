@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
 const brain=require('../brain-access');
 

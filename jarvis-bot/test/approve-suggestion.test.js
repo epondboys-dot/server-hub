@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 15 (owner): Jarvis posted a Retro plan ending "say go ahead with the retro plan", then refused that phrase
 // because seven older Retro plans were waiting. "Confirm t68-t74 and t76" was then read as four merges plus a new plan.
 const test = require('node:test');

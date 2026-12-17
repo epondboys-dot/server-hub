@@ -22,6 +22,10 @@ const evidence = require('./repair-evidence');
 let knowledge = null; try { knowledge = require('./knowledge'); } catch {}
 let training = null; try { training = require('./training'); } catch {}
 
+// Dec 17: a test run on Jarvis overwrote ~/hub/tasks/tasks.json with fixtures. Under the test runner the real home is
+// never used for Jarvis state, even if a test forgets test/isolate-home.js.
+if ((process.env.NODE_TEST_CONTEXT || /\.test\.js$/.test(require.main?.filename || '')) && process.env.HOME === os.userInfo().homedir)
+  process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-home-'));
 const HOME = os.homedir();
 const PROJECTS_DIR = path.join(HOME, 'projects');
 const WORK_DIR = path.join(HOME, 'work');

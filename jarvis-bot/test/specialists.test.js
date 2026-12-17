@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {assign,analyze,report}=require('../specialists');
 const {provision,inventory,guidance}=require('../specialists');

@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 3: "For the health command. Can we change the temperature measurements to be in Fahrenheit" was routed
 // to Sixes (the last project). Talk about Jarvis himself goes to the hub unless another project is named.
 const test = require('node:test');

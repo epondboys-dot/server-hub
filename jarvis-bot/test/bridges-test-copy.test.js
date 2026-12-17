@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: agents work in the Bridges TEST copy on Base44 through b44 only, pinned to that copy.
 // Also: every module the bot loads is installed on Jarvis (a fixed install list once left three out).
 const test = require('node:test');

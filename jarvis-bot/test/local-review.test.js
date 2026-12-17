@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {create}=require('../local-review');
 const reply=content=>async()=>({ok:true,json:async()=>({message:{content}})});

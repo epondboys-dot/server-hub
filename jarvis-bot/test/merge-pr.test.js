@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 3: merge someone else's pull request (Codex's) from Discord, with a preview and a pinned confirm.
 const test = require('node:test');
 const assert = require('node:assert/strict');

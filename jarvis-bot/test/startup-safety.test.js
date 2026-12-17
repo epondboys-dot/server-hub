@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // The Dec 15 update (06a4a22) was rolled back after the new bot stopped silently within the updater's 45 s check.
 // Startup index work now waits until the bot has been up a while, and a rollback records how the bot exited.
 const test=require('node:test'),assert=require('node:assert/strict');

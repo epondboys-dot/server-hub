@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: `x3 status` and `bridges status` (the founder review queue). Both read-only.
 const test = require('node:test');
 const assert = require('node:assert/strict');

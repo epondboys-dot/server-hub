@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 15 (owner): 3D brain, remembered devices, Home Screen icon, read-only chat and spoken replies.
 const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');

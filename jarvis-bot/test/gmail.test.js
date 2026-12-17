@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {command,verified}=require('../gmail');
 test('account mismatches fail before mailbox access and only draft writes are available',async()=>{

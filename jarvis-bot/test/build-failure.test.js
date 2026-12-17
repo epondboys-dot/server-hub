@@ -1,3 +1,4 @@
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {buildFailure}=require('../build-failure');
 test('Sixes build keeps compiler error and log path despite trailing notes and SSH warnings',()=>{

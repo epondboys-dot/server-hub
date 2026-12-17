@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: phrases, projects and commands will be mixed and the list keeps growing. The router sees the taught
 // phrases most like the new message, not just the 40 newest.
 const test = require('node:test');

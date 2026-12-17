@@ -1,3 +1,4 @@
+require('./isolate-home');
 const test=require('node:test');
 const assert=require('node:assert');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
