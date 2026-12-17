@@ -140,10 +140,11 @@ async function scan({home:h,now=Date.now(),ask=null,tasks=[],models=null,sizeOf=
   for(const t of tasks){
     const wt=path.join(home(h),'work',String(t.id||''));
     if(!/^T\d+$/.test(t.id||'')||!fs.existsSync(wt))continue;
-    const finished=Date.parse(t.finished||'')||0;
-    if((t.merged||t.dismissed||done.has(t.status))&&now-finished>3*DAY&&!t.queued)
+    // Dec 17 live scan: T6 has no finish date and showed "failed 20805 days ago". Use the newest date the task has.
+    const when=Math.max(...['finished','merged','updated','created'].map(k=>Date.parse(typeof t[k]==='string'?t[k]:'')||0));
+    if((t.merged||t.dismissed||done.has(t.status))&&(!when||now-when>3*DAY)&&!t.queued)
       suggestions.push({kind:'task',id:t.id,size:sizeOf?sizeOf(wt):null,command:'discard '+t.id,
-        reason:(t.merged?'merged':t.dismissed?'dismissed':t.status)+' '+Math.round((now-finished)/DAY)+' days ago'});
+        reason:(t.merged?'merged':t.dismissed?'dismissed':t.status)+(when?' '+Math.round((now-when)/DAY)+' days ago':', date unknown')});
   }
   if(models){
     const used=new Set(models.roles.filter(Boolean));
@@ -237,6 +238,7 @@ function planText(plan,h,{limit=12}={}){
     ...moves.slice(0,limit).map(line),moves.length>limit?'…and '+(moves.length-limit)+' more.':'',
     plan.suggestions.length?'**Needs your command** (these delete):':'',
     ...plan.suggestions.slice(0,8).map(s=>'- `'+s.command+'` · '+s.reason+(s.size?' · '+mb(s.size):'')),
+    plan.suggestions.length>8?'…and '+(plan.suggestions.length-8)+' more ('+mb(plan.suggestions.slice(8).reduce((a,s)=>a+(s.size||0),0))+'). `librarian plan` after these lists the rest.':'',
     moves.length?'`librarian apply` moves these (deletes nothing; `librarian undo` puts them back).':'Nothing to move.'].filter(Boolean).join('\n').slice(0,1950);
 }
 function status(h){
