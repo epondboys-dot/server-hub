@@ -72,6 +72,42 @@ button,input{font:inherit;color:inherit}
   box-shadow:0 10px 60px #0008,inset 0 0 40px #1b6dff0d;scrollbar-width:thin;scrollbar-color:#24476f transparent;transition:transform .35s ease,opacity .35s ease}
 body.bare #sheet{transform:translateX(calc(100% + 28px));opacity:0;pointer-events:none}
 body[data-focus=chat] #bubble:not(.thinking),body[data-focus=chat] #heard{display:none}
+/* Working indicator */
+#work{pointer-events:auto;display:flex;align-items:center;gap:7px;max-width:42vw;min-height:30px;padding:5px 11px;border-radius:999px;border:1px solid #1f416b;background:#06122acc;color:#9fb6cf;
+  font:500 10.5px/1 ui-monospace,monospace;letter-spacing:.8px;text-transform:uppercase;cursor:pointer;white-space:nowrap;overflow:hidden}
+#work b{font-weight:700;color:#cfe7ff}#work span{overflow:hidden;text-overflow:ellipsis;color:#8fb0d3;text-transform:none;letter-spacing:.2px;font-size:11px}
+#work i{width:8px;height:8px;border-radius:50%;background:#4a6a8f;flex:none}
+#work[data-state=busy]{border-color:#2f8f8a;color:#bff}#work[data-state=busy] b{color:#7dffd4}
+#work[data-state=busy] i{background:#7dffd4;box-shadow:0 0 10px #7dffd4;animation:beat 1.2s ease-in-out infinite}
+#work[data-state=armed] i{background:#6fe7ff;box-shadow:0 0 8px #6fe7ff88}
+#work[data-state=heat]{border-color:#8a4b2a}#work[data-state=heat] b{color:#ffb27a}#work[data-state=heat] i{background:#ff9b5a;box-shadow:0 0 10px #ff9b5a;animation:beat .8s ease-in-out infinite}
+@keyframes beat{50%{transform:scale(1.6);opacity:.55}}
+body.working #ring i{animation-duration:40s;border-color:#7dffd433}
+/* The orb, its caption and Converse */
+#orb{position:fixed;z-index:1;pointer-events:none;transition:opacity .4s}
+#caption{position:fixed;left:calc(var(--stage-l,0px) + var(--stage-w,100vw) / 2);transform:translateX(-50%);top:calc(var(--orb-y2,60vh) + 4px);width:min(640px,calc(var(--stage-w,100vw) - 40px));
+  text-align:center;pointer-events:none;opacity:0;transition:opacity .4s;z-index:2}
+#capYou{display:block;color:#7f9cc0;font-size:13px;margin-bottom:6px}
+#capJarvis{margin:0;color:#e9f8ff;font-size:clamp(16px,2.1vw,21px);line-height:1.45;font-weight:400;text-shadow:0 0 24px #1fb0ff55;white-space:pre-line}
+#caption .tip{display:block;margin-top:10px;font:500 10.5px/1 ui-monospace,monospace;letter-spacing:1.2px;text-transform:uppercase;color:#5d7fa3}
+#converseX{position:fixed;top:calc(var(--stage-t,56px) + 12px);right:calc(var(--stage-r,0px) + 12px);display:none;z-index:3}
+body.converse #caption{opacity:1}
+body.converse #converseX{display:grid}
+body.converse #orb{pointer-events:auto;cursor:pointer}
+body.converse #sheet{transform:translateY(16px);opacity:0;pointer-events:none}
+body.converse #labels,body.converse #tools,body.converse #ring,body.converse #bubble,body.converse #heard,body.converse #hint{display:none}
+#converse{width:auto;padding:0 12px;gap:7px;display:flex;align-items:center}
+#converse span{font:600 10.5px/1 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase}
+#converse[aria-pressed=true]{border-color:#4fd6ff;color:#bff4ff;box-shadow:0 0 16px #36c6ff40}
+body[data-layout=tall] #converse,body[data-layout=wide] #converse{width:42px;padding:0}
+body[data-layout=tall] #converse span,body[data-layout=wide] #converse span,body[data-layout=tall] #workText{display:none}
+body[data-layout=wide] #work{display:none}
+body[data-layout=tall] #crumbs{display:none}
+/* Talk turns: short answers; the full reply under Details */
+.turn details{margin-top:8px;border-top:1px solid #173a5e;padding-top:6px}
+.turn summary{cursor:pointer;font:600 10.5px/1.6 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#6fb8d8}
+.turn .full{margin-top:6px;font-size:13px;color:#b7cde3;white-space:pre-line}
+.muted{color:#7f97b4;font-size:12px}
 #grip{display:none}
 #sheet h1{font-size:22px;line-height:1.2;margin:8px 0;letter-spacing:-.3px}
 #sheet h2{display:flex;align-items:center;gap:10px;font:600 10.5px/1.5 ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:#7fe4ff;margin:20px 0 4px}
@@ -188,7 +224,7 @@ body[data-layout=wide] #ask{padding:4px}
 body[data-layout=wide] #tools{flex-direction:row}
 body[data-layout=wide] #tools button{width:34px;height:34px}
 body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe-area-inset-right) + 16px)}
-@media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}#ring i,#ring b{animation:none}}
+@media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}#ring i,#ring b{animation:none}#work i{animation:none}}
 </style>
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="veil"></div>
@@ -196,7 +232,7 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
 <header>
   <button id="back" hidden aria-label="Zoom out">‹</button>
   <div class="brand"><b>JARVIS</b><nav id="crumbs" aria-label="Location"></nav></div>
-  <div class="right"><span id="fresh"></span><small id="countdown">Owner HQ</small>
+  <div class="right"><button id="work" hidden data-state="idle"><i></i><b id="workState">Idle</b><span id="workText"></span></button><span id="fresh"></span><small id="countdown">Owner HQ</small>
     <button id="panelBtn" class="hbtn" hidden aria-pressed="false" aria-label="Show or hide the panel" title="Panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></svg></button>
     <button id="lock" hidden>Lock</button></div>
 </header>
@@ -237,6 +273,7 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
   <div id="heard"></div>
   <div id="bubble" aria-live="polite"></div>
   <form id="ask" autocomplete="off">
+    <button type="button" class="round" id="converse" aria-pressed="false" aria-label="Converse with Jarvis" title="Converse"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5M12 20.5A8.5 8.5 0 0 1 3.5 12"/><path d="M7.2 7.2a6.8 6.8 0 0 0 0 9.6M16.8 16.8a6.8 6.8 0 0 0 0-9.6" opacity=".55"/></svg><span>Converse</span></button>
     <button type="button" class="round" id="mic" aria-pressed="false" aria-label="Ask by voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <input id="question" maxlength="1000" placeholder="Message Jarvis…" aria-label="Message Jarvis" enterkeyhint="send">
     <button class="round" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -245,6 +282,9 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
   <div id="notice" role="status"></div>
 </div>
 <div id="ring" aria-hidden="true"><i></i><b></b></div>
+<canvas id="orb" hidden aria-hidden="true"></canvas>
+<div id="caption" aria-live="polite"><small id="capYou"></small><p id="capJarvis"></p><span class="tip">Tap the orb to talk</span></div>
+<button id="converseX" class="hbtn" aria-label="Leave the conversation" title="Leave (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <div id="tools" hidden role="toolbar" aria-label="Brain view">
   <button id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -569,7 +609,7 @@ function lineArrays(lines){
 const canvas=$('#gl');
 const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'})||canvas.getContext('webgl',{antialias:false,alpha:false});
 const POINT_VS=`attribute vec3 aPos;attribute vec4 aInfo;attribute vec4 aTint;
-uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uTime,uDpr,uFocus,uHover,uDim,uDist;
+uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uTime,uDpr,uFocus,uHover,uDim,uDist,uFade;
 uniform vec3 uColor[${NREG}];uniform float uAct[${NREG}];
 varying vec3 vColor;
 void main(){
@@ -583,13 +623,13 @@ void main(){
   float inFocus=(uFocus<-0.5||abs(uFocus-aInfo.x)<0.5||aTint.w>0.5)?1.0:uDim;
   float hover=abs(uHover-aInfo.x)<0.5?1.35:1.0;
   vec3 base=mix(uColor[r],aTint.rgb,aTint.w);
-  vColor=base*(aInfo.y*hover+spike*2.6)*near*inFocus;
-  gl_PointSize=clamp(aInfo.w*uDpr*(2.4/max(depth,0.05))*(1.0+spike*1.2),1.0,30.0*uDpr);
+  vColor=base*(aInfo.y*hover+spike*2.6)*near*inFocus*(1.0-0.74*uFade);
+  gl_PointSize=clamp(aInfo.w*uDpr*(2.4/max(depth,0.05))*(1.0+spike*1.2)*(1.0-0.5*uFade),1.0,mix(30.0,9.0,uFade)*uDpr);
 }`;
 const POINT_FS=`precision mediump float;varying vec3 vColor;
 void main(){vec2 d=gl_PointCoord-0.5;float r=dot(d,d)*4.0;if(r>1.0)discard;float a=1.0-r;gl_FragColor=vec4(vColor*a*a,1.0);}`;
 const LINE_VS=`attribute vec3 aPos;attribute vec4 aLine;attribute float aKind;
-uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uFocus,uDim,uDist;
+uniform mat4 uMVP;uniform vec3 uEye;uniform vec2 uOff;uniform float uFocus,uDim,uDist,uFade;
 uniform vec3 uColor[${NREG}];uniform float uAct[${NREG}];
 uniform float uTime;
 varying vec3 vColor;varying float vT,vX,vAct,vBase;
@@ -599,7 +639,7 @@ void main(){
   float depth=distance(aPos,uEye);
   float near=clamp(1.0-(depth-uDist+0.9)/2.2,0.2,1.0);
   float inFocus=(uFocus<-0.5||abs(uFocus-aLine.w)<0.5||aKind>1.5)?1.0:uDim;
-  vColor=uColor[r]*near*inFocus;vAct=uAct[r];vT=aLine.x;vX=fract(uTime*aLine.z*(0.35+vAct)+aLine.y);
+  vColor=uColor[r]*near*inFocus*(1.0-uFade);vAct=uAct[r]*(1.0-uFade);vT=aLine.x;vX=fract(uTime*aLine.z*(0.35+vAct)+aLine.y);
   vBase=aKind<0.5?0.16:aKind<1.5?0.07:0.3;
 }`;
 const LINE_FS=`precision mediump float;varying vec3 vColor;varying float vT,vX,vAct,vBase;
@@ -682,13 +722,14 @@ function measureStage(){
   stageQueued=false;
   const W=innerWidth,H=innerHeight,body=document.body,bare=body.classList.contains('bare');
   const head=$('header').getBoundingClientRect().bottom;
-  const sh=$('#sheet').hidden||bare&&layout!=='tall'?null:$('#sheet').getBoundingClientRect();
+  const conv=body.classList.contains('converse');
+  const sh=$('#sheet').hidden||conv||bare&&layout!=='tall'?null:$('#sheet').getBoundingClientRect();
   const dk=$('#dock').hidden?null:$('#dock').getBoundingClientRect();
   // Notch side on a phone held sideways: the header's left padding is env(safe-area-inset-left) + 14px.
   let l=Math.max(0,(parseFloat(getComputedStyle($('header')).paddingLeft)||14)-14),t=head,r=W,b=H;
   if(layout==='desk'){if(sh)r=sh.left-10;if(dk)b=dk.top-6;}
   else if(layout==='tall'){b=Math.min(sh&&sh.height>6?sh.top:H,dk?dk.top:H)-4;}
-  else{if(!bare)r=Math.min(sh?sh.left:W,dk?dk.left:W)-8;b=H-4;}
+  else{if(!bare&&!conv)r=Math.min(sh?sh.left:W,dk?dk.left:W)-8;b=conv&&dk?dk.top-6:H-4;}
   if(r-l<120)r=l+120;if(b-t<120)b=t+120;
   const moved=Math.abs(r-stage.r)+Math.abs(b-stage.b)+Math.abs(t-stage.t)>2;
   stage={l,t,r,b};
@@ -826,7 +867,7 @@ function go(next,{fly=true,keepMode=false}={}){
 }
 function flyFocus(next){
   if(next.kind==='all')flyHome();
-  else if(next.kind==='chat')flyTo([0,.06,.06],null,.78);
+  else if(next.kind==='chat')flyTo([0,.02,0],null,fitDist()*(converse?.5:.6));
   else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
   else{const r=regionOf(next.kind==='project'?next.key:next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
 }
@@ -984,6 +1025,64 @@ function openNode(nd){
   go({kind:'node',parent,node:nd});
   if(nd.type==='file'&&!nd.item.url)openAsset(nd.project,nd.item);
 }
+// ── the core orb (Dec 16, owner: "something more pleasing than a cluttered mess of strings" when talking) ──
+// A glowing core, a turning shell of points and HUD rings. Idle it breathes; listening follows the mic; thinking spins
+// and sweeps; speaking sends pulses out with Jarvis's voice. The brain fades to a haze behind it.
+let coreMix=0,speakLevel=0,speakAn=null,speakBuf=null,converse=false,orbSpin=0,orbPulses=[],lastPulse=0;
+const orbC=$('#orb'),orbX=orbC.getContext('2d');
+const SHELL=(()=>{const n=300,g=Math.PI*(3-Math.sqrt(5)),out=[];for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),a=i*g;out.push([Math.cos(a)*r,y,Math.sin(a)*r,i%9===0]);}return out;})();
+function orbState(){
+  if(!$('#rec').hidden)return 'listening';
+  if(audioSource)return 'speaking';
+  if($('#bubble').classList.contains('thinking')||$('#voice').classList.contains('busy')||thinking>.6)return 'thinking';
+  return 'idle';
+}
+function orbDraw(now,dt){
+  if(coreMix<.01){if(!orbC.hidden)orbC.hidden=true;return;}
+  // In Converse the caption gets room under the orb.
+  const capH=converse?Math.min(160,(stage.b-stage.t)*.3):0,sw=stage.r-stage.l,shh=stage.b-stage.t-capH;
+  const S=Math.max(140,Math.min(sw,shh)*(converse?.86:.58)),dpr=Math.min(devicePixelRatio||1,2),px=Math.round(S*dpr);
+  const ox=(stage.l+stage.r)/2,oy=stage.t+shh/2;
+  if(orbC.hidden)orbC.hidden=false;
+  if(orbC.width!==px){orbC.width=orbC.height=px;}
+  const st=orbC.style;st.width=st.height=S+'px';st.left=(ox-S/2)+'px';st.top=(oy-S/2)+'px';st.opacity=Math.min(1,coreMix*1.15).toFixed(3);
+  document.documentElement.style.setProperty('--orb-y2',Math.round(oy+S*.42)+'px');
+  if(speakAn&&audioSource){
+    speakBuf||=new Float32Array(speakAn.fftSize);speakAn.getFloatTimeDomainData(speakBuf);
+    let sum=0;for(const v of speakBuf)sum+=v*v;
+    speakLevel=Math.max(0,Math.min(1,(20*Math.log10(Math.sqrt(sum/speakBuf.length)+1e-6)+50)/40));
+  }else speakLevel*=.9;
+  const mode=orbState(),t=now/1000,still=motion.matches,c=orbX,R=px/2;
+  const lvl=mode==='listening'?voiceLevel:mode==='speaking'?speakLevel:0;
+  orbSpin+=still?0:dt*(mode==='thinking'?1.5:mode==='listening'?.45:.2);
+  const breathe=1+(still?0:.03*Math.sin(t*1.3))+lvl*.2;
+  const hot=mode==='listening'?[255,150,185]:[120,230,255];
+  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,px,px);c.translate(R,R);c.globalCompositeOperation='lighter';
+  let g=c.createRadialGradient(0,0,0,0,0,R);
+  g.addColorStop(0,`rgba(${hot},.26)`);g.addColorStop(.28,'rgba(70,160,255,.13)');g.addColorStop(.62,'rgba(80,90,255,.045)');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.beginPath();c.arc(0,0,R,0,7);c.fill();
+  const cr=R*.15*breathe;
+  g=c.createRadialGradient(0,0,0,0,0,cr*2.3);g.addColorStop(0,'rgba(240,255,255,.95)');g.addColorStop(.32,`rgba(${hot},.72)`);g.addColorStop(1,'rgba(40,110,255,0)');
+  c.fillStyle=g;c.beginPath();c.arc(0,0,cr*2.3,0,7);c.fill();
+  const sr=R*.5*breathe,cy=Math.cos(orbSpin),sy=Math.sin(orbSpin),ct=Math.cos(.45),stl=Math.sin(.45),dot=Math.max(.7,R/230);
+  for(const [x,y,z,accent] of SHELL){
+    const x1=x*cy+z*sy,z1=-x*sy+z*cy,y2=y*ct-z1*stl,z2=y*stl+z1*ct,d=(z2+1)/2;
+    const w=mode==='thinking'&&!still?1+.045*Math.sin(t*3.1+x*8+y*5):1;
+    c.fillStyle=accent?`rgba(185,160,255,${(.1+.6*d*d).toFixed(3)})`:`rgba(${hot},${(.07+.6*d*d).toFixed(3)})`;
+    c.beginPath();c.arc(x1*sr*w,y2*sr*w,dot*(.55+1.4*d),0,7);c.fill();
+  }
+  c.lineCap='round';
+  const arcs=(r,width,color,count,start,len)=>{c.strokeStyle=color;c.lineWidth=width;for(let i=0;i<count;i++){const a=start+i*Math.PI*2/count;c.beginPath();c.arc(0,0,r,a,a+len);c.stroke();}};
+  arcs(R*.66,1.6*dpr,`rgba(${hot},.55)`,3,orbSpin*1.3,1.45);
+  arcs(R*.72,1*dpr,'rgba(111,231,255,.26)',28,-orbSpin*.6,.1);
+  arcs(R*.8,2.2*dpr,'rgba(150,130,255,.3)',2,1-orbSpin*.85,.85);
+  if(mode==='thinking'&&!still){const a=t*3.3;c.strokeStyle='rgba(215,252,255,.9)';c.lineWidth=2.6*dpr;c.beginPath();c.arc(0,0,R*.66,a,a+.55);c.stroke();}
+  if(mode==='listening'&&lvl>.03){c.strokeStyle=`rgba(255,150,185,${(.2+lvl*.6).toFixed(3)})`;c.lineWidth=(1.5+lvl*3)*dpr;c.beginPath();c.arc(0,0,R*(.56+lvl*.12),0,7);c.stroke();}
+  if(mode==='speaking'&&speakLevel>.3&&t-lastPulse>.2){orbPulses.push({t,a:speakLevel});lastPulse=t;}
+  orbPulses=orbPulses.filter(q=>t-q.t<1.5);
+  for(const q of orbPulses){const k=(t-q.t)/1.5;c.strokeStyle=`rgba(120,230,255,${((1-k)*.5*q.a).toFixed(3)})`;c.lineWidth=1.6*dpr;c.beginPath();c.arc(0,0,R*(.5+.46*k),0,7);c.stroke();}
+  c.globalCompositeOperation='source-over';
+}
 // ── render loop ──
 let lastFrame=performance.now(),frame=0;
 function draw(now){
@@ -997,10 +1096,11 @@ function draw(now){
     gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     const t=motion.matches?0:(now/1000)%20000,dpr=canvas.width/innerWidth;
     const fi=focusIndex(),dim=focus.kind==='chat'?.5:focus.kind==='node'?.22:.3;
+    coreMix+=((focus.kind==='chat'?1:0)-coreMix)*Math.min(1,dt*2.6);
     const common=(P)=>{
       gl.useProgram(P.p);
       gl.uniformMatrix4fv(P.u.uMVP,false,mvp);gl.uniform3fv(P.u.uEye,eye);
-      for(const [n,v] of [['uTime',t],['uDpr',dpr],['uFocus',fi],['uHover',hover],['uDim',dim],['uDist',cam.dist]])if(P.u[n])gl.uniform1f(P.u[n],v);
+      for(const [n,v] of [['uTime',t],['uDpr',dpr],['uFocus',fi],['uHover',hover],['uDim',dim],['uDist',cam.dist],['uFade',coreMix]])if(P.u[n])gl.uniform1f(P.u[n],v);
       gl.uniform2fv(P.u.uOff,off);
       gl.uniform3fv(P.u.uColor,regionColor);gl.uniform1fv(P.u.uAct,activity);
     };
@@ -1009,7 +1109,8 @@ function draw(now){
     for(const B of [lineBufs,childLineBufs])if(B){attrib(lines,'aPos',B.pos,3);attrib(lines,'aLine',B.line,4);attrib(lines,'aKind',B.kind,1);gl.drawArrays(gl.LINES,0,B.count);}
     common(points);
     for(const B of [brainBufs,childBufs])if(B){attrib(points,'aPos',B.pos,3);attrib(points,'aInfo',B.info,4);attrib(points,'aTint',B.tint,4);gl.drawArrays(gl.POINTS,0,B.count);}
-  }
+  }else coreMix+=((focus.kind==='chat'?1:0)-coreMix)*Math.min(1,dt*2.6);
+  orbDraw(now,dt);
   schedule();
 }
 function schedule(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);}
@@ -1106,6 +1207,13 @@ function renderPanel(){
         goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
         ...data.sweep?[goRow('Sweep',String(data.sweep.total),data.sweep.unsorted.count+' to sort · '+data.sweep.repos.filter(r=>!r.ok).length+' repos to check. Files found on your PCs and in Claude, listed by project.','#ff9ec7',()=>go({kind:'sweep'}))]:[],
         goRow('Talk to Jarvis','Core','Type or talk below, like a message in HQ.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
+      const goals=data.pilot?.goals||[];
+      if(goals.length||data.activity){
+        const ap=section('Autopilot',...data.activity?[row('Now',data.activity,'Running on Jarvis.')]:[],
+          ...goals.map(g=>{const p=pages.find(x=>x.key===g.key);return goRow(p?p.name:g.key,g.phase,(g.id?g.id+' · ':'')+(g.cycles!=null?g.cycles+' of 3 cycles this week':''),g.phase==='Running'?'#7dffd4':'#9fdcff',()=>go({kind:'project',key:g.key}));}),
+          ...data.pilot?[element('p',data.pilot.used+' of '+data.pilot.limit+' paid attempts in 24h. Pause with “pause autopilot” in HQ.','muted')]:[]);
+        ap.id='part-autopilot';out.push(ap);
+      }
       const extra=items.filter(r=>!pages.some(p=>p.name===r[0]));
       if(extra.length)out.push(section('HQ',...extra.map(([a,b,c])=>row(a,b,c))));
       out.push(section('Recent activity',...timeline(page.events)));
@@ -1204,8 +1312,12 @@ function renderPanel(){
     }
   }else if(f.kind==='chat'){
     $('#phase').textContent='Core · same as HQ';$('#title').textContent='Talk to Jarvis';
-    $('#answer').textContent='Type or tap the mic: it works like a message in HQ #general, so Jarvis can check things and start work. Your message and his replies also post in HQ, and approvals, merges and updates are confirmed there.';
-    out.push(section('This session',...chat.length?chat.map(t=>md(element('div','','turn '+t.who),t.text)):[element('p','Nothing asked yet.')]));
+    $('#answer').textContent='Type or tap the mic, like a message in HQ #general. Jarvis answers here in a few words; his full reply, approvals, merges and updates are in HQ, and under Details.';
+    out.push(section('This session',...chat.length?chat.map(t=>{
+      const d=md(element('div','','turn '+t.who),t.text);
+      if(t.full){const more=element('details','','more');more.append(element('summary','Details'),md(element('div','','full'),t.full));d.append(more);}
+      return d;
+    }):[element('p','Nothing asked yet.')]));
     requestAnimationFrame(()=>{const sh=$('#sheet');sh.scrollTop=sh.scrollHeight;});
   }else if(f.kind==='node'){
     const nd=f.node,p=nd.project;
@@ -1291,7 +1403,9 @@ async function say(text){
     if(!r.ok)throw Error(String(r.status));
     const buf=await audioCtx.decodeAudioData(await r.arrayBuffer());
     if(version!==voiceVersion)return;
-    const src=audioCtx.createBufferSource();src.buffer=buf;src.connect(audioCtx.destination);src.start();audioSource=src;
+    const src=audioCtx.createBufferSource();src.buffer=buf;
+    if(!speakAn){speakAn=audioCtx.createAnalyser();speakAn.fftSize=512;speakAn.connect(audioCtx.destination);}
+    src.connect(speakAn);src.onended=()=>{if(audioSource===src)audioSource=null;};src.start();audioSource=src;
     thinking=Math.max(thinking,.5);notice('');
   }catch(e){if(version===voiceVersion)notice(e.message==='404'?'Spoken answers need a Jarvis update.':'Voice unavailable right now.');}
   finally{$('#voice').classList.remove('busy');}
@@ -1317,6 +1431,16 @@ function md(target,text){
   target.replaceChildren(frag);
   return target;
 }
+// Said right away while Jarvis works on the real answer (owner: "have Jarvis infer what the response will be").
+function ackFor(q){
+  const t=q.toLowerCase().replace(/[’']/g,"'"),p=mentioned(q)[0];
+  if(/\b(status|working|running|busy|autopilot|doing|progress)\b/.test(t))return p?'Checking what\'s happening on '+p.name+'…':'Checking what I\'m working on…';
+  if(/^(?:please )?(?:start|build|fix|make|run|update|merge|approve|confirm|go ahead|retry|pause|resume|add|create|draft)\b/.test(t))return 'On it. Sending that to HQ…';
+  if(p)return 'Looking at '+p.name+'…';
+  if(/\?\s*$|^(?:what|how|why|when|where|who|is|are|can|could|do|does|did|should|will)\b/.test(t))return 'Let me check…';
+  return 'One moment…';
+}
+function caption(you,said){$('#capYou').textContent=you?'“'+you+'”':'';md($('#capJarvis'),said||'');}
 function mentioned(text){
   const t=text.toLowerCase();
   return data.projects.slice(1).filter(p=>t.includes(p.name.toLowerCase())||t.includes(p.key.replace('-',' ')));
@@ -1338,22 +1462,27 @@ async function askJarvis(q,spoken=false){
   }
   const askedFrom=focus.kind;
   go({kind:'chat'});
-  $('#bubble').classList.add('thinking');$('#bubble').textContent='Thinking';
+  const ack=ackFor(q);
+  $('#bubble').classList.add('thinking');$('#bubble').textContent=ack;
+  caption(q,ack);
   thinking=1;
   const version=++voiceVersion;
   try{
     const r=await fetch('/ask',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({question:q,spoken}),signal:AbortSignal.timeout(80000)});
     if(version!==voiceVersion)return;
-    const text=r.ok?(await r.json()).text:{404:'Chat needs a Jarvis update. Send `update` in HQ.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'Jarvis couldn\'t answer right now. Try again, or send it in HQ.';
+    const body=r.ok?await r.json():null;
+    const text=body?body.text:{404:'Chat needs a Jarvis update. Send `update` in HQ.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'Jarvis couldn\'t answer right now. Try again, or send it in HQ.';
+    const full=body&&typeof body.full==='string'?body.full:'';
     $('#bubble').classList.remove('thinking');md($('#bubble'),text);
-    chat.push({who:'jarvis',text});
-    const hits=mentioned(text);
+    chat.push({who:'jarvis',text,full});
+    caption(q,text);
+    const hits=mentioned(text+' '+full);
     for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}
     // Asked from the brain: fly to the one project the answer is about. Asked in Talk: stay in the conversation.
     if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
     else if(focus.kind==='chat')renderPanel();
     if(r.ok)say(text);
-  }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';}}
+  }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';caption(q,$('#bubble').textContent);}}
   finally{thinking=Math.min(thinking,.4);}
 }
 $('#ask').onsubmit=e=>{
@@ -1544,6 +1673,7 @@ $('#mic').onclick=()=>{
 // ── session and refresh ──
 function stamp(){
   if(!data)return;
+  renderWork();
   if(deadline&&Date.now()>=deadline&&!device){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
   $('#countdown').textContent=device?'Remembered':'HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
   // Freshness is measured from when this page received the data, so a clock difference between this device and
@@ -1604,6 +1734,44 @@ addEventListener('pageshow',e=>{if(e.persisted&&device&&!token)resume().then(ok=
 resize();flyHome();Object.assign(cam,{dist:goal.dist*1.5});schedule();
 if(!glOk){$('#labels').hidden=true;notice('3D view unavailable in this browser. Everything else works.');}
 $('#bubble').onclick=()=>{$('#bubble').textContent='';measureSoon();};
+// Converse (Dec 16, owner): the orb takes the stage; tap it to talk; Jarvis answers out loud in a few words.
+let converseVoice=false;
+function setConverse(on){
+  if(on===converse)return;
+  converse=on;document.body.classList.toggle('converse',on);$('#converse').setAttribute('aria-pressed',String(on));
+  if(on){
+    unlockAudio();
+    if(!speakOn){speakOn=true;converseVoice=true;$('#voice').setAttribute('aria-pressed','true');}
+    const last=[...chat].reverse().find(t=>t.who==='jarvis');
+    caption('',last?last.text:'Tap the orb and talk to me.');
+    go({kind:'chat'});
+  }else{
+    if(converseVoice){speakOn=false;converseVoice=false;$('#voice').setAttribute('aria-pressed','false');stopAudio();}
+    go({kind:'all'});
+  }
+  measureSoon();
+}
+$('#converse').onclick=()=>setConverse(!converse);
+$('#converseX').onclick=()=>setConverse(false);
+orbC.onclick=()=>{if(converse)$('#mic').click();};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&converse)setConverse(false);});
+// What Jarvis is doing right now (Dec 16, owner: "an indicator on the dashboard that it is working").
+function renderWork(){
+  const w=$('#work');
+  if(!data){w.hidden=true;return;}
+  const h=data.heat,goals=data.pilot?.goals||[],act=data.activity;
+  const armed=goals.filter(g=>!['Paused','Expired','Cycle limit reached','Owner verified','Completion reported'].includes(g.phase));
+  let state='idle',label='Idle',text='';
+  if(h&&(h.level==='hot'||h.level==='emergency')){state='heat';label=h.level==='hot'?'Hot':'Cooling';text=h.level==='hot'?'new builds wait':'work paused';}
+  else if(act){state='busy';label='Working';text=String(act).replace(/\s+/g,' ').slice(0,48);}
+  else if(armed.length){state='armed';label='Autopilot';text=armed.length+' goal'+(armed.length>1?'s':'')+' · next when idle';}
+  w.hidden=false;w.dataset.state=state;$('#workState').textContent=label;$('#workText').textContent=text;
+  w.title=[act?'Now: '+act:'Nothing running right now.',...goals.map(g=>g.key+' · '+g.phase+(g.id?' · '+g.id:'')+(g.cycles!=null?' · '+g.cycles+'/3 cycles':'')),
+    data.pilot?data.pilot.used+'/'+data.pilot.limit+' paid attempts in 24h':'',h?'Heat: '+h.level:''].filter(Boolean).join('\n');
+  w.setAttribute('aria-label',label+(text?' · '+text:''));
+  document.body.classList.toggle('working',state==='busy');
+}
+$('#work').onclick=()=>{go({kind:'all'});setTimeout(()=>$('#part-autopilot')?.scrollIntoView({behavior:'smooth',block:'start'}),60);};
 // Brain tools (Dec 16 v3): zoom and recenter without a scroll wheel or pinch.
 $('#zin').onclick=()=>{zoomBy(.78);lastInput=performance.now();};
 $('#zout').onclick=()=>{zoomBy(1.28);lastInput=performance.now();};

@@ -42,14 +42,16 @@ test('a brain message runs through the HQ handler as the owner and confirmations
   assert.ok(brainOptions?.ask,'the brain gets a chat handler');
 
   // A merge preview is fine from the brain: it is posted in HQ and the preview comes back.
-  const answer=await brainOptions.ask('Merge 116',{}, {viewer:owner});
+  // Dec 16: the brain gets a short spoken-style answer plus the full HQ reply.
+  const reply=await brainOptions.ask('Merge 116',{}, {viewer:owner}),answer=reply.full;
+  assert.match(reply.text,/confirm merge pr 116/,'the short answer keeps the confirm step');
   assert.equal(posted[0],'🧠 **From the brain:** Merge 116');
   assert.match(posted[1],/PR #116.*confirm merge pr 116/s);
   assert.match(answer,/PR #116.*confirm merge pr 116/s);
 
   // The confirmation itself is held: nothing posted, nothing merged.
   posted.length=0;
-  assert.match(await brainOptions.ask('confirm merge pr 116',{}, {viewer:owner}),/OK in Discord.*confirm merge pr 116/);
+  assert.match((await brainOptions.ask('confirm merge pr 116',{}, {viewer:owner})).text,/OK in Discord.*confirm merge pr 116/);
   assert.deepEqual(posted,[]);
 
   // Not an owner: no fallback answer either.
