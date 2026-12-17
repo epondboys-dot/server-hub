@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Dec 16 (owner): the file sweep lists work files by project, repos with work not on GitHub, Claude artifacts and
 // private-looking names. Nothing is copied. Run: node --test jarvis-bot/test/
 'use strict';

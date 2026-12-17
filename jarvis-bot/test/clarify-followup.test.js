@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 7: a clarifying question must be answered by the person it was asked of, a bare "yes" must not approve some
 // other waiting plan, and the answer is read together with the original message.
 const test = require('node:test');

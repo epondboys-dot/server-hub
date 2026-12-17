@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const mission=require('../mission');
 test('Jarvis knows its mission: the short version reaches chat, the brain view and Hub planning',()=>{

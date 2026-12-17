@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Dec 16 (owner): the agent workplace. Local agents learn jobs from Claude and Codex, the owner approves each one,
 // approved agents work in shadow mode and the Auditor grades them. Run: node --test jarvis-bot/test/
 'use strict';

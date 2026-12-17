@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 9: "pull pr 68" should SHOW the PR (read-only), and `clear tasks` empties the tasks list without deleting.
 const test = require('node:test');
 const assert = require('node:assert/strict');

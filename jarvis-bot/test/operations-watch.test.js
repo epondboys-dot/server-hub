@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {readings,ping,configured}=require('../operations-watch');
 const {availability,scopesFor}=require('../gmail');

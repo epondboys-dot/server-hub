@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const flow=require('../project-flow');

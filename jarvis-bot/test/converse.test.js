@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Phone phrases Jarvis must handle without guessing: "go" with several plans waiting, "push it" after switching
 // projects, and "no, I meant <project>". Runs against a throwaway home folder, a fake local router (Ollama) answer
 // and a stand-in for handle(), and records what Jarvis replies. Run: node --test jarvis-bot/test/

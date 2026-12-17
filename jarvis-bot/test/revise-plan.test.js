@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 2: answering a waiting plan's questions ("T49: yes. Use the policy... then I approve T49") revises that
 // plan instead of being refused as a buried command. The revised plan still needs its own go.
 const test = require('node:test');

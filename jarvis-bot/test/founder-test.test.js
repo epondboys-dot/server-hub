@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 9 live founder test: plain-words plans, finding on-screen text in the code, and email requests.
 const test = require('node:test');
 const assert = require('node:assert/strict');

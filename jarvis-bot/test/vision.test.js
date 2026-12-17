@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: photos are understood by a local vision model; project work with a picture still goes to the agents.
 const test = require('node:test');
 const assert = require('node:assert/strict');

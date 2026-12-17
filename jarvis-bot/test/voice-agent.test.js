@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Dec 16 (owner): the voice agent keeps voice loaded, checks it, repairs it and reports. Run: node --test jarvis-bot/test/
 'use strict';
 const test = require('node:test');

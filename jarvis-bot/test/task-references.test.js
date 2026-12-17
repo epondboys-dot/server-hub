@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 12 (owner): T74 was asked to plan "T68-T72" and answered "I can't find those plans anywhere". Agents work in
 // the project folder and can't read Jarvis's task list, so Jarvis resolves the IDs before planning or building.
 const test = require('node:test');

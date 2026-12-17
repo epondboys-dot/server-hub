@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {post}=require('../local-chat');
 const body={model:'local:1',messages:[{role:'user',content:'private'}]};

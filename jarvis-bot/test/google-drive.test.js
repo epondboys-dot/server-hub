@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {verifiedDrive,command}=require('../google-drive');
 const {scopesFor}=require('../gmail');

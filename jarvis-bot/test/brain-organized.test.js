@@ -1,3 +1,4 @@
+require('./isolate-home');
 // Dec 16 (owner): the brain shows every agent with its home and health, and each project's artifacts by kind.
 // Run: node --test jarvis-bot/test/
 'use strict';

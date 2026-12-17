@@ -1,3 +1,4 @@
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os');
 const {generate}=require('../imagine');

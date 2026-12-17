@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Dec 15 (owner): Qwen 4 picks the right main route but pads "then". Patterns below are from `bakeoff screen misses`.
 const test=require('node:test'),assert=require('node:assert/strict');
 const {shape}=require('../router-normalize');

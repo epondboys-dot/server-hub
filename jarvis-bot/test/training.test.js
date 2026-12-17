@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 2: step 1 toward a local model as capable as the paid agents: save what they do, with the owner's verdict.
 const test = require('node:test');
 const assert = require('node:assert/strict');

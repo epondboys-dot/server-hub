@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: Bridges (and X3) learn in their own spaces, never mixed into Jarvis's main training file.
 const test = require('node:test');
 const assert = require('node:assert/strict');

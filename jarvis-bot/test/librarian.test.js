@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const L=require('../librarian');
 const DAY=86400000,now=Date.parse('2026-12-17T06:00:00Z');

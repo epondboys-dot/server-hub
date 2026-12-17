@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: X3 morning brief, staff PT reminder, permission drift check (speaks only on change), weekly report.
 const test = require('node:test');
 const assert = require('node:assert/strict');

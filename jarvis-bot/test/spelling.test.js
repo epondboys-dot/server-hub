@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 8: full spelling/grammar help, shown as "Reading that as: …", kept for the local model to learn from.
 const test = require('node:test');
 const assert = require('node:assert/strict');

@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: PA PC builds (Sixes, Crease) are kept for training too. The worker saves each build's diff; Jarvis
 // fetches it with `diff <id>` and lists the files from it.
 const test = require('node:test');

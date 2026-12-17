@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-home');
 // Owner, Dec 7: `x3 schedule` and the 20:00 missing-post check. Apollo sessions repeat on weekdays; PT is checked every day.
 const test = require('node:test');
 const assert = require('node:assert/strict');
