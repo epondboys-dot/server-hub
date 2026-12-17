@@ -238,15 +238,7 @@ With tasks enabled, ask “What’s left?” for your own open work or “Did th
 
 In the owner channel, send `training` to refresh the local history, then `models` to see installed sizes, configured roles and last observed use. Last use is unknown until a probe or comparison observes the model. `health` checks the Ollama version, loaded VRAM, model directory size and a one-line reply from the agent and fast models within 30 seconds.
 
-On the Mac, the owner can pull a small helper and one main-brain candidate. These commands target the existing loopback daemon. Keep qwen3:30b for the baseline.
-
-```sh
-export OLLAMA_HOST=127.0.0.1:11434
-ollama pull qwen3.5:4b
-ollama pull qwen3.6:35b
-```
-
-The owner selected Qwen3.6 35B MoE for the first comparison. Run `bakeoff fast qwen3.5:4b` and `bakeoff agent qwen3.6:35b` in Discord. Each compares the candidate with the current model. Repeat monthly and after a model change. The agent comparison uses a paid, tools-disabled Claude top-tier judge for each eligible historical plan per model. After the first completed multi-model agent comparison, idle practice compares new owner-approved paid plans. The morning post groups matches by project and model. Private local drafts and one-attempt records live in ~/hub/bakeoff/practice. Set BAKEOFF_BACKGROUND=off to disable future runs. Loaded-memory and on-disk warnings default to 38 GB and 100 GB respectively.
+Qwen 4 (`qwen4:35b-a3b`) has been the brain since Dec 9; [docs/MODEL_PLAN.md](../docs/MODEL_PLAN.md) has the current roles, every comparison and the Dec 17 exam. To try a new model, the owner approves the download and pulls it on the Mac (`OLLAMA_HOST=127.0.0.1:11434 ollama pull <tag>`). Then send `exam <tag>` in HQ for the full exam (about an hour, against the brain), or `bakeoff fast <tag>` / `bakeoff agent <tag>` for the quick role checks. Each compares the candidate with the current model. Repeat monthly and after a model change. The agent comparison uses a paid, tools-disabled Claude top-tier judge for each eligible historical plan per model. After the first completed multi-model agent comparison, idle practice compares new owner-approved paid plans. The morning post groups matches by project and model. Private local drafts and one-attempt records live in ~/hub/bakeoff/practice. Set BAKEOFF_BACKGROUND=off to disable future runs. Loaded-memory and on-disk warnings default to 38 GB and 100 GB respectively.
 
 One fifth of normalized owner phrases and task families are permanently assigned by hash to evaluation. Future training exporters must exclude every family for which `heldOut` returns true. `training accept T<n>` records explicit acceptance of a completed look answer, and `training withdraw T<n>` revokes it. Only accepted answers containing file:line references enter historical citation scoring. The independent research practice checks reading a real fixture, a changed value and an unsupported question. Look replay requires exact text after whitespace normalization. Set BAKEOFF_JUDGE_ANSWERS=on to allow a paid Claude judge to assess paraphrases with matching citations. The judge compares a plan to an approved reference or assesses whether it avoids the defects of a rejected one.
 
