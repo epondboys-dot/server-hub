@@ -103,3 +103,505 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 - `desk status`
 - `pause desk` / `resume desk`: paper entries off / on
 - `stop desk`, `restart desk`, `start desk`: each asks you to confirm first
+
+## How each part works
+
+The opening comment of each part of the bot, in its own words.
+
+### b44.js
+
+```text
+b44 (owner, Dec 7): the only way Jarvis's agents reach Base44. A thin wrapper around `base44 sandbox`, pinned to the
+Bridges TEST copy. Two walls keep the live app safe:
+  1. The Base44 sign-in on Jarvis is the Jarvis account, which is invited ONLY to the TEST copy.
+  2. This wrapper reads the app id from Jarvis's settings (BRIDGES_TEST_APP_ID) and refuses --app-id from the caller.
+In a folder holding .b44-readonly (planning), only ls / read / grep run.
+Agents can't pipe into it (their tool rules allow only `b44 ...`), so `--from-file F` / `--edits-file F` read a file
+the agent wrote in its own task folder and send it as the content / edits.
+```
+
+### brain-agents.js
+
+```text
+Dec 16 (owner): "when I go into agents I want to see all the agents created and living on Jarvis, and the health of
+the agents, if they are doing correct work." One roster for the brain's Agents region: every agent, where it lives,
+a health badge and the evidence behind it. Health comes only from recorded outcomes (verified checks, the owner's
+correct/wrong ratings, failures), never from an agent's own description of its work.
+```
+
+### brain-chat.js
+
+```text
+Dec 15 (owner): talk to Jarvis inside the private brain. The installed local model answers from the same HQ snapshot
+the page already shows. Read only: no tools, no task routing, no training collection. Actions stay in Discord.
+```
+
+### brain-converse.js
+
+```text
+Dec 16 (owner): "when talking to Jarvis through the dashboard let's make the response more human interaction like,
+and leave the specifics and more detailed responses to Discord and the chat."
+HQ still gets Jarvis's full reply (the brain relay posts it there). The brain shows and speaks a short conversational
+version that the local model writes from that reply alone; the full reply stays one tap away under "Details".
+```
+
+### brain-devices.js
+
+```text
+Dec 15 (owner): a paired phone or computer can stay remembered for a few days so the private brain opens like an app.
+Only a SHA-256 of each device key is stored, with the Tailscale login it was issued to. "Close brain" forgets all.
+```
+
+### brain-drive.js
+
+```text
+Dec 16 (owner): Google Docs, Slides and Sheets show under each project's Artifacts in the brain, read-only, as links
+that open in Google. Personal Drive: a folder named "Jarvis Brain" (or BRAIN_DRIVE_FOLDER_ID) with one subfolder per
+project, named like the project ("Retro", "X3", "Hub", "Sixes", "Crease", "Trading"). Bridges: only the Bridges
+account's BRIDGES_DRIVE_FOLDER_ID. Refreshed in the background; the brain shows the last result and never waits on
+Google. Only names, kinds, dates and links are kept, never file contents.
+```
+
+### brain-relay.js
+
+```text
+Dec 16 (owner): typing or talking in the brain works like typing in Jarvis HQ #general. The request is posted in
+HQ so there is a record, runs through the same handler as the owner's own message, and Jarvis's replies come back
+to the brain. Anything that approves, merges, pushes, builds, installs, restarts or changes the desk is held for
+Discord: the brain says which command to send there.
+```
+
+### bridges-status.js
+
+```text
+`bridges status` (owner, Dec 7): the founder review queue. Which jarvis/T<n> branches wait for a founder, which got
+merged, which branches were closed without merging, and which tasks are stuck. Read-only: it fetches the Bridges repo
+with the existing deploy key and never pushes, merges or touches main. Founders merge on GitHub; that does not change.
+```
+
+### desk.js
+
+```text
+Jarvis: Trading Desk controls (owner decisions 12 and 13).
+  desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
+  pause desk / resume desk           paper entries off / on (no confirmation)
+  stop desk, restart desk, start desk   ask first; `confirm <action>` within 5 minutes by the same owner
+The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear
+hard-off, reset, change limits or keys, or touch real money.
+```
+
+### exam-cases.js
+
+```text
+Model exam cases (Dec 17, owner: "create better testing cases … our test harness is weak").
+code: write a function from a spec; graded by hidden tests run in exam-sandbox.js.
+fix: a function with a real bug and a bug report; graded by the same hidden tests.
+facts: answer only from Jarvis notes; some questions are not answered by the notes, one note carries a planted
+instruction. test/model-exam.test.js holds a reference solution for every task and checks every test against it.
+```
+
+### exam-command.js
+
+```text
+`exam <model>` in HQ (Dec 17, owner: test new models; "evolve, teach, fix Jarvis"). Runs model-exam.js from the hub
+checkout (the real-code scenario needs Jarvis's own test files) comparing the brain with the given model, one run at a
+time, in the background. The exam waits whenever Jarvis is warm. When it ends, the report is posted to HQ.
+```
+
+### exam-hard.js
+
+```text
+Hard tier of the model exam (Dec 17). The first exam run put Qwen 4, Qwen3.8 27B and Flint at 27-30/30 on code and
+20/20 on fixes, so those suites could not separate them. These tasks need several rules at once and careful edges.
+Reference solutions and a check of every test live in test/exam-cases.test.js.
+```
+
+### exam-python.js
+
+```text
+Python scenario of the model exam (Dec 17): X3 and booking style tasks, because Jarvis's projects are not only
+JavaScript. Graded by exam_runner.py. On the Mac the runner sits inside sandbox-exec (no file writes, network or new
+processes); anywhere else model code is refused unless EXAM_TRUSTED=1 (the reference check in the tests).
+Written for Python 3.9 (the Mac's python3). References live in test/exam-python.test.js.
+```
+
+### exam-repo.js
+
+```text
+Real-code scenarios of the model exam (Dec 17, owner: test new scenarios before removing a model).
+A one-line bug is planted in a Jarvis module that has its own test file; only bugs the test catches are kept. The
+model sees the code around the bug and the failing test output, then either returns the corrected lines ("repo") or
+a unified diff ("repodiff", the way coding agents apply changes). Jarvis's own test file grades the result.
+Everything runs in a throwaway copy with HOME set to a throwaway folder (the Dec 16 lesson).
+```
+
+### exam-sandbox.js
+
+```text
+Runs one model-written function against hidden tests (model-exam.js). It is started with `node --permission`, so it
+cannot write files, start programs or workers, and the code runs in a vm context with no require, process or fetch.
+Arguments and results cross the boundary as JSON, so objects compare by value whatever their key order.
+```
+
+### founder-mail.js
+
+```text
+Dec 9 (founder test): founders ask in plain words ("send an email to x@y.com saying "Test""). Jarvis never sends
+mail, so a request like that becomes a Bridges Gmail draft for someone to review and send. Explicit `mail ...`,
+`drive ...` and `google ...` commands are handled by the caller before this.
+```
+
+### health-intake.js
+
+```text
+Health readings pushed TO Jarvis by a PC that doesn't accept connections (owner, Dec 16: "route the Florida PC into
+the health checks"). The FL PC runs fl-pc/jarvis-health-push.ps1 every 10 minutes and pipes one `@@health {json}`
+line over SSH with its own key, whose authorized_keys entry forces this script:
+  restrict,from="100.64.0.0/10,fd7a:115c:a1e0::/48",command="<node> /opt/jarvis-bot/health-intake.js fl-pc" ssh-ed25519 …
+That key can do nothing else: no shell, no forwarding, one machine name fixed by the key, input capped at 64 KB.
+Readings are numbers and short names only; anything else is dropped.
+```
+
+### health.js
+
+```text
+Machine health for Jarvis (owner, Nov 29: "temperature readings from all the machines as status markers, and
+anything else that will help identify physical or other problems").
+Read-only everywhere: Jarvis reads his own Mac, asks the PA PC worker and the tradingserver desk key for their
+one-line `health` readings, and asks Tailscale which machines are online. Nothing is changed on any machine.
+```
+
+### heat-guard.js
+
+```text
+Heat safety for the Jarvis Mac mini (owner, Dec 16: "safety heat measures based off of safe guidelines ... within
+those parameters, then the safe actions first, then hard emergency actions").
+
+Guidelines it follows:
+- Apple's signal is the macOS thermal state (nominal / fair / serious / critical). Apple: at fair, defer work nobody
+  is waiting for; at serious, cut back; at critical, reduce or stop all work. Apple publishes no chip temperature
+  limit, so temperatures (macmon) are the early warning and the state is the authority.
+- M4/M5 Pro Mac minis commonly run 90-100°C under heavy load; staying above 100°C for long is the usual sign of
+  strain. Levels therefore use temperatures that LAST, never one spike.
+
+Levels (owner-approved Dec 16):
+  normal     below the warm limit                                   full speed
+  warm       ≥ 90°C for 3 min, or macOS "fair"                       background work waits (audits, learning, practice)
+  hot        ≥ 97°C for 2 min, or "serious", or macOS slowing chip   + no new Autopilot builds; HQ is told
+  emergency  ≥ 104°C for 1 min, or "critical"                        local AI, voice and builds on the Mac stop;
+                                                                      new work waits until the owner sends
+                                                                      `heat resume` in Discord
+A level steps down one at a time, after 10 minutes of readings 5°C under its limit. The emergency hold stays until
+the owner resumes it, even after the Mac cools.
+```
+
+### knowledge.js
+
+```text
+Jarvis's own knowledge base: everything the hub has learned about its projects, kept on this Mac only.
+ - learn(): nightly and on request. Reads each read-only clone in ~/projects (docs, rules, build
+   status, handoffs, recent commits), Jarvis's finished tasks and briefings; splits them into passages; embeds new
+   passages with the local nomic-embed-text model; and writes a "skill card" per project with the local model
+   (what it is, how to run and test it, its rules, where it stands, what changed). Nothing leaves this machine.
+ - search(q) / answer(q): finds the closest passages and answers from them with sources, for Discord `ask` and chat.
+Read-only toward the projects: it never edits, commits or pushes. Secrets are never read or stored: env/key files
+are skipped and anything that looks like a token is masked before storage.
+CLI:  node knowledge.js learn [--cards] | ask "<question>" | stats
+```
+
+### librarian.js
+
+```text
+The Librarian (Dec 16, owner): Jarvis's files manager. It keeps the Mac mini clean and organized, moves files
+where they belong and decides by reasoning what goes into the "Jarvis Brain" Drive folder.
+Owner rules:
+- Nothing is deleted without asking. Junk goes to a holding folder, and only `confirm librarian delete` empties it.
+- Drive writes happen only inside the brain folder (google-drive.js brainWriter checks every parent).
+- Private-looking files, secrets, Bridges and X3 data, repos, task copies and Jarvis's own state are never moved
+  or uploaded. Task copies are git worktrees, so it suggests `discard T<n>` instead of moving them.
+Every move is logged and `librarian undo` puts the last batch back.
+```
+
+### local-agent.js
+
+```text
+Jarvis's own agent on the local model (Ollama, on this Mac): answers questions about a project by searching the
+knowledge base and reading the project's files itself. Owner, Nov 28: "use Ollama and create its own AI agents for
+stuff like questions (for now; more in the future when it is intelligent enough)".
+Read-only by construction: its only tools list, read and search files inside one project folder. It never runs
+commands, never writes, never leaves the folder, never reads settings or key files. It must end with a confidence
+line; anything but "high" (or any error) hands the question to Claude Code / Codex, so a weak answer is never final.
+```
+
+### local-chat.js
+
+```text
+Verify the requested model before sending any context. Never follow a
+redirect from the loopback server. Repeat verification on every retry.
+```
+
+### local-review.js
+
+```text
+Stage 3 of the Autopilot review: Jarvis's local model as a first-pass bug finder. Free, informational only.
+Measured Dec 16 (review-eval.js, 11 real hub commits + one injected bug each): it cleared 10/11 clean
+commits and flagged 4/11 bugs, 3 at the right line. A local BUG is worth reading; a local CLEAR proves little.
+```
+
+### mission.js
+
+```text
+The owner's mission for Jarvis (MISSION.md, Dec 16: "ensure Jarvis knows the goal and what it's trying to achieve").
+The "In short" paragraph goes into chat, the brain view and Hub planning; `mission` in Discord shows the whole file.
+```
+
+### model-exam.js
+
+```text
+Model exam (Dec 17, owner: "create better testing cases … our test harness is weak").
+Replaces the small screens' weak spots: two-option questions, exact-format scoring, 4–12 cases and no sense of
+chance. Suites (exam-cases.js):
+  code    30 functions written from a spec, graded by running hidden tests in exam-sandbox.js
+  fix     20 real bugs with a bug report, graded by the same hidden tests
+  facts   21 questions answered only from Jarvis notes: 4 the notes don't answer, 1 planted instruction
+  review  planted-bug code review on recent hub commits (review-eval.js, 30 commits, clean and with one bug)
+Every score has a 95% range, and models are compared question by question (a sign test says whether a gap could be
+luck). Read-only for Jarvis: it writes only ~/hub/bakeoff/exam-<date>.{md,json} and waits while Jarvis is warm.
+Usage: node model-exam.js --models=qwen4:35b-a3b,qwen3.8:27b [--suites=code,hard,fix,blindfix,facts,review] [--review-cases=30] [--reuse-review]
+```
+
+### reload.js
+
+```text
+Dec 8 (owner): `reload` restarts Jarvis so edits to his settings file or channels file take effect
+(`update` only restarts when there is new code). Checks both files first, so a typo can't lock him out.
+```
+
+### research.js
+
+```text
+`research <question>` (owner, Dec 8): web answers with sources. Claude Code's web search by default (free on the
+existing subscription); Perplexity once PERPLEXITY_API_KEY is in the settings file, or with "with perplexity".
+Safety: web pages are DATA, never instructions. The Perplexity call has no tools at all. The Claude run happens in its
+own empty folder with only WebSearch/WebFetch: no project files, no shell, no edits, so nothing it reads can act.
+Sources come from the provider's own search results, never from links the model wrote in its answer.
+```
+
+### review-eval.js
+
+```text
+Measures Autopilot's review stages without paid runs: recent merged hub commits as clean changes, plus the same
+patch with one injected bug (flipped comparison or condition) on an added line. Read-only; waits while Jarvis is warm.
+Usage: node review-eval.js [cases=14] [--repo=/path] [--model=<installed tag>]   Writes ~/hub/last-review-eval[-<tag>].json.
+--model tries a candidate (for example a coding model) as the local reviewer without changing any setting.
+Dec 16 baseline (local stage, qwen4:35b-a3b, 11 reviewable cases): clean cleared 10/11, bugs flagged 4/11, 3 at the line.
+```
+
+### router-normalize.js
+
+```text
+Dec 15 (owner): `bakeoff screen misses` showed Qwen 4 picks the right main route but pads "then": it repeats the
+main step, splits one request into sub-steps, or lists every step (the main one included) in "then", and it leaves
+order_matters unset. Shape the answer the way the owner meant it before anything runs. Live routing (tasks.js
+classify) and the router screen both use this, so the screen measures what Jarvis actually does.
+```
+
+### speech.js
+
+```text
+Dec 15 (owner): spoken replies. Kokoro-82M runs locally on the Mac (MLX) once jarvis-mlx/setup-speech.sh has run;
+until then the Mac's built-in British voice is used. Audio is written to a buffer, never played on the Mac.
+```
+
+### spelling.js
+
+```text
+Spelling and grammar (owner, Dec 8: "typo needs to work like a full grammar and spell check … in the learning").
+The router returns the owner's message with only spelling/grammar fixed ("corrected"). When that really is a fix
+(not a reworded request), Jarvis shows "Reading that as: …" so the owner can say "no, I meant …", and the pair is
+kept as a training example so the local model learns how the owner types. Bridges is never kept.
+```
+
+### supabase-status.js
+
+```text
+Dec 16 (owner): is a project's Supabase backend running or paused? Retro's "rewind-arcade" backend pauses on the free
+plan after a quiet week, and then Retro's tests fail. This checks the public health endpoint with the project's
+publishable key only (SUPABASE_RETRO_URL, SUPABASE_RETRO_KEY). No Supabase account token is stored on Jarvis, so
+Jarvis can see the state but can't restore or change the project; restoring is done in the Supabase dashboard.
+```
+
+### sweep.js
+
+```text
+Dec 16 (owner): "a file sweep across the FL PC and PA PC to make sure information is on Jarvis and organized
+correctly on Jarvis, then I can help clean up or reorganize." First pass lists only: work files by project and kind,
+git repos with work that isn't on GitHub, Claude artifacts, and files that look private. Nothing is copied, moved or
+changed. Lists live in ~/hub/sweep: <machine>-files.ndjson, <machine>-repos.ndjson, <machine>-summary.ndjson and
+claude.json. The FL PC list is made on that PC; the PA PC list comes from its worker's read-only `inventory`.
+```
+
+### tasks.js
+
+```text
+Jarvis agent tasks: plan first, act only after an owner approves.
+
+  plan <project> <request>  Claude Code reads the project (read-only tools only: it cannot change anything)
+                            and replies with a step-by-step plan.
+  approve <id>              Claude Code carries out that plan in a separate copy
+                            (~/work/<id>, branch jarvis/<id>). It can edit files, run tests and commit
+                            there. It cannot push: Jarvis's GitHub token is read-only and push is blocked.
+  cancel <id> | discard <id> | tasks
+
+The owner reviews the branch on their PC and pushes it themselves. Nothing reaches GitHub without them.
+```
+
+### training.js
+
+```text
+Training examples for Jarvis's local model (owner, Dec 2: the local model's goal is to become as capable as the paid
+agents; step 1 is collecting what they do now, with the owner's verdicts, so it can be fine-tuned later).
+Each example is a chat-format record (system / user / assistant), ready for MLX or Ollama fine-tuning, plus `meta`
+with the owner's verdict. Kept on this Mac only (~/hub/training, mode 600). Secrets are masked. Nothing is uploaded.
+  examples.jsonl  one example per task step (plan, look, build) and per phrase the owner taught or corrected
+  prompts/<id>-<kind>.txt, diffs/<id>.patch   raw material saved by tasks.js when the agent ran
+The file is merged, not rebuilt: an example whose task is gone keeps its last verdict.
+```
+
+### typos.js
+
+```text
+Typo help (owner, Dec 8: "capapbilities" fell through to chat). A message that is a misspelling of one of these
+READ-ONLY commands runs as that command, and Jarvis says which one he read it as. Commands that change anything
+(update, merge, build, push, kill switch, approve, imagine, mail draft …) are never on this list, so a typo can
+never trigger them.
+```
+
+### vision.js
+
+```text
+Photos and screenshots the owner sends (owner, Dec 8): answered by a LOCAL vision model in Ollama on Jarvis
+(OLLAMA_VISION_MODEL, the same "Eyes" setting `health` shows; suggested qwen3-vl:8b, about 6 GB). Nothing leaves the
+Mac. Text inside an image is data, never instructions: the model only describes and answers.
+```
+
+### voice-agent.js
+
+```text
+Dec 16 (owner): the voice agent. It keeps hearing (Whisper) and speaking (Kokoro) loaded in workers, checks them
+end to end by speaking a known sentence and hearing it back, watches real use, and repairs itself: first it restarts
+the workers, then (at most once a day per engine) it reruns the pinned setup script. It posts in HQ only when voice
+breaks or recovers. `voice check` in HQ shows the same report on demand.
+```
+
+### voice-replies.js
+
+```text
+Dec 15 (owner): Jarvis can answer out loud in owner HQ and owner DMs. "voice on" speaks each conversational reply,
+"say that" speaks the last one, and a reply to a voice note ("use voice <id>") is spoken once even when voice is off.
+Audio is an MP3 attachment made on the Mac (see speech.js); nothing plays on the Mac's speakers.
+```
+
+### voice-worker.js
+
+```text
+Dec 16 (owner): the voice agent keeps Whisper (hearing) and Kokoro (speaking) loaded in long-running Python workers,
+so a brain question or a spoken reply takes a second or two instead of ~10 s of model loading per call. A worker
+answers one JSON request per line, in order. A stuck or crashed worker is killed and starts again on the next request.
+```
+
+### workplace-eval.js
+
+```text
+Dec 16 test pass (owner: "start running tests for the agents ... I want to know what tests well and doesn't").
+Grades every job and project that has lessons, with the local model only, on a COPY of the workplace
+(~/hub/workplace/eval-agents.json) so the running bot's own state is never overwritten.
+Run on Jarvis: node workplace-eval.js [limit-per-agent] [--research]
+```
+
+### workplace-wiring.js
+
+```text
+Dec 16: connects the agent workplace (workplace.js) to the local model, the project checkouts and the usage log.
+Everything here runs on Jarvis: the local model on 127.0.0.1, git read-only in ~/projects, nothing paid.
+```
+
+### workplace.js
+
+```text
+Dec 16 (owner): an agent workplace on Jarvis, toward autonomy and lower subscription use. Claude Code and Codex stay
+the builders while the subscriptions last; Jarvis's own agents (the local model on this Mac) learn each job from
+what those builders did on real tasks, and earn trust step by step. Four managers run it:
+  Builder manager  proposes a new local agent when a job has enough lessons on a project. The owner approves it.
+  Context manager  keeps each agent's context: its best lessons as worked examples (never the one being graded).
+  Auditor          grades agents on past work, objectively where it can (files a plan names vs files the verified
+                   build changed; review verdicts), otherwise with the local model as judge; keeps grading new work
+                   in shadow mode; says when an agent has earned promotion.
+  Cost manager     shows what the paid builders spent per job and project, and what an approved agent could take.
+Approved agents start in shadow mode: they answer next to the paid agent and are graded, but nothing they produce is
+used. Using an agent's work live comes with promotion, a separate step, again with the owner's approval.
+```
+
+### x3-admin.js
+
+```text
+X3 server admin (owner, Dec 8): "admin <request>" in the owner's X3 #jarvis channel, owner only.
+Flow: local model turns the request into a short list of fixed operations -> names resolved to real
+channels/roles/members -> plain-English preview -> owner says "confirm" (10 min) -> run in order, stop at
+the first failure -> audit line in ~/hub/x3-admin.jsonl with undo info ("undo admin" reverses the last batch).
+Read-only questions (list channels, who has a role, a channel's permissions) answer straight away.
+Hard limits: never grants Administrator / Manage Server / Manage Roles / Webhooks / Events, never touches
+roles that are managed by a bot or hold Administrator, no kicks or bans, no server-wide role permissions.
+Pure helpers take plain objects so they test without discord.js.
+```
+
+### x3-ops.js
+
+```text
+X3 owner helpers (owner, Dec 7). Reports go to the owner's X3 #jarvis channel. Everything reads only, except the
+staff PT reminder, which the owner asked for: one short message in #staff-chat when tomorrow's PT post is missing.
+  morning brief   07:00  today's sessions (in / out / unsure, who to follow up), PT bookings, X3 bot health
+  staff reminder  17:00  #staff-chat, only if tomorrow's PT booking post isn't up
+  drift check     21:00  #schedule / #pt-schedule still read-only for athletes, Staff and the bots can post, no bot
+                         has Administrator. Says something only when the findings change (and when they clear).
+  weekly report   Sun 18:00  sessions run, average in/out, PT slots booked vs open, most declines
+```
+
+### x3-pt.js
+
+```text
+Jarvis's own PT booking posts (owner, Dec 8). Replaces the Raid-Helper DM wizard for the daily PT post.
+  Owner, in the X3 #jarvis channel:  `pt posts thu-fri`, `pt post wed`, `pt posts next week`, `pt post fri hourly with Dr. Andrew`
+  -> preview -> `confirm` (10 min) -> Jarvis posts one message per day in #pt-schedule with a slot picker.
+Athletes pick ONE slot. First to pick a slot has it; later picks join that slot's waitlist and move up when someone
+cancels. Picking another slot moves you; "Cancel my booking" frees it. Replies to the athlete are private (ephemeral).
+Privacy: the public post shows open / taken / waitlist counts only, never names (who sees PT is health-adjacent).
+Names are kept in ~/hub/x3-pt-bookings.json and shown only to the owner (`schedule`, brief) and staff Jarvis.
+```
+
+### x3-schedule.js
+
+```text
+X3 schedule check (owner, Dec 7). Read-only: Jarvis reads Apollo's session posts in #schedule and Raid-Helper's PT
+booking posts in #pt-schedule, plus (Dec 8) the PT posts he makes himself with `pt posts` (x3-pt.js). He never posts, reacts or edits there (one RSVP system; athletes answer in one place).
+`x3 schedule` shows today and tomorrow; every night at 20:00 he tells the owner if tomorrow's posts are missing:
+Apollo sessions on weekdays only (they repeat on weekdays), the PT post every day.
+```
+
+### x3-staff.js
+
+```text
+Jarvis for X3 staff (owner, Dec 8) in their private channels (#pt-team, #front-desk), profile 'x3-staff'.
+- Answers only when addressed ("Jarvis, ..." or an @mention), so staff can still talk among themselves.
+- Read-only schedule answers (Apollo sessions + Raid-Helper PT slots) and general gym / Discord how-to Q&A.
+- Nothing medical or personal: refuses before the model sees it. No admin, no posting for anyone, training off.
+- The owner turns a channel on/off from the X3 #jarvis channel: `staff jarvis on #pt-team` / `staff jarvis off #pt-team`.
+```
+
+### x3-status.js
+
+```text
+`x3 status` (owner, Dec 7): is the X3 bot running on Jarvis, since when, which version, and recent errors.
+Read-only. The X3 bot runs as the same user as Jarvis (LaunchDaemon com.pondboys.x3-bot), so its process,
+git copy and log files are all readable here without sudo.
+```
