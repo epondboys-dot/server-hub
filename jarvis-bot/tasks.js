@@ -1687,7 +1687,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         executionGuidance(t),
         t.isolatedCrease?isolatedNote:projectNote(t.repo),
         ctx.pilot && t.specialist ? require('./specialists').guidance(t) : '',
-        (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can; if not, leave the changes and Jarvis will commit them. Never push or change git remotes.',
+        (t.workflow ? '' : 'Run relevant tests where allowed by the request and plan. ') + 'Commit your work to the current branch with a clear message if you can. If git is blocked (for example your sandbox cannot write .git), just leave the changes: Jarvis commits them, so that is not a blocker and needs no mention. Never push or change git remotes.',
         'Finish with a short plain-text summary. Its FIRST line must be "Changed: <what, in one sentence>" or "Changed nothing: <why>"; then test results and anything the owner should check.',
         flow.referenced(t,Object.values(state.tasks),t.plan),
         `Original request: ${t.request}`,
