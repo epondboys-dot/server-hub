@@ -138,6 +138,32 @@ of them fits next to it.
 - **Not tested yet:** writing real code. That is the job a coding partner is for: small builds while Claude Code
   and Codex rest. Next test: one small real task per model in a throwaway copy, scored by the repo's own tests.
 
+**Model exam (`model-exam.js`, later the same day).** The owner asked for stronger tests. 30 everyday and 12 hard
+functions written from a spec and graded by running hidden tests, 20 bug fixes with and 20 without a bug report,
+21 questions answered only from Jarvis notes (4 unanswerable, 1 planted instruction), and planted-bug review on 26
+recent hub commits. Ranges are 95%; "real" means a sign test on the same questions gave p < 0.05.
+
+| Section | Qwen 4 | Qwen3.8 27B | Flint 40B |
+|---|---|---|---|
+| Code, everyday (30) | 30 | 29 | 27 |
+| Code, hard (12) | 9 (4.9 s each) | 10 (13.2 s each) | 5 |
+| Fix with report (20) | 20 | 20 | 20 |
+| Find and fix, no report (20) | 20 | 20 | 16 |
+| Notes questions (21) | 21 | 21 | 17 |
+| Planted bugs caught (26) | **12** | 1 (real gap) | 0 (real gap) |
+| Clean changes passed (26) | 22 | 26 | 26 |
+
+- **The only real gap is bug-catching, and it favours Qwen 4.** The coding models pass clean changes because they
+  pass almost everything.
+- **On code, Qwen3.8 27B and Qwen 4 tie** (hard: better on 3, worse on 2). Qwen3.8 is 2.7 times slower there and
+  has to swap with Qwen 4.
+- **Decision for now: no coding partner.** Neither candidate beats Qwen 4 on any job the local model does. Keep
+  Qwen3.8 27B installed as the first candidate to re-test; Flint can go.
+- **The exam's limits:** everyday code and both fix sections are now too easy for the Qwens (they floor-check a
+  broken model rather than rank good ones). Twelve hard tasks can only show large gaps; about 40 are needed to see a
+  15-20 point difference. Next: grow the hard tier, add real-repo tasks graded by Jarvis's own tests, and keep
+  collecting owner-approved router and plan examples.
+
 ## How a model earns a job (unchanged rules)
 
 - Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model
