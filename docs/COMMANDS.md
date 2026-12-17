@@ -306,6 +306,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch (several at once: `discard T3 T6 T8 …`)
 
+### tasks reset
+
+- `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.
+
 ### Ask how did that go? for results or
 
 - Ask “how did that go?” for results or “keep going” for the next plan. Review included checks before saying “go ahead with the retro plan” (use your project name).
@@ -709,6 +713,20 @@ correctly on Jarvis, then I can help clean up or reorganize." First pass lists o
 git repos with work that isn't on GitHub, Claude artifacts, and files that look private. Nothing is copied, moved or
 changed. Lists live in ~/hub/sweep: <machine>-files.ndjson, <machine>-repos.ndjson, <machine>-summary.ndjson and
 claude.json. The FL PC list is made on that PC; the PA PC list comes from its worker's read-only `inventory`.
+```
+
+### task-archive.js
+
+```text
+Task archive (owner, Dec 17: "archive and delete after like 30 days"). The first ~85 tasks were mostly test runs
+while Jarvis was being built, so the owner starts a fresh task list without continuing their work.
+- `tasks reset` archives every task record (and stray restore files beside tasks.json) into
+  ~/hub/tasks/archive/<date>/, checks the copy, writes a lessons note the knowledge base keeps for good, and only
+  then empties the list. Numbering continues, so old branch names never clash with new tasks.
+- 30 days later the archive and its task copies are deleted automatically and HQ is told. `keep tasks archive`
+  cancels that. Nothing is deleted on the day of the reset.
+The lessons note holds counts and recorded failure reasons only: no request text, and nothing from Bridges or X3
+tasks beyond their counts (their learning stays in its own space).
 ```
 
 ### tasks.js
