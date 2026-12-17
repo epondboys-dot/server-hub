@@ -158,7 +158,19 @@ recent hub commits. Ranges are 95%; "real" means a sign test on the same questio
 - **On code, Qwen3.8 27B and Qwen 4 tie** (hard: better on 3, worse on 2). Qwen3.8 is 2.7 times slower there and
   has to swap with Qwen 4.
 - **Decision for now: no coding partner.** Neither candidate beats Qwen 4 on any job the local model does. Keep
-  Qwen3.8 27B installed as the first candidate to re-test; Flint can go.
+  Qwen3.8 27B installed as the first candidate to re-test; Flint can go (confirmed by the real-code scenarios).
+- **New scenarios (owner: test more before removing a model).** These are graded by Jarvis's own tests and the Mac's
+  Python sandbox:
+
+  | Scenario | Qwen 4 | Qwen3.8 27B | Flint 40B |
+  |---|---|---|---|
+  | Fix a planted bug in real Jarvis code, return the lines (15) | 10 | 9 | 1 (real gap) |
+  | The same bugs, fixed as a patch (15) | 6 | 4 | 1 |
+  | Python, X3 and booking style (11) | 11 | 11 | 10 |
+
+  Flint fails real Jarvis code: of its 15 patches, 4 were not diffs and 5 did not apply. Patches are hard for every
+  local model, so a local coder should hand back whole lines, not diffs. On real code Qwen3.8 27B is no better than
+  Qwen 4 and is slower.
 - **The exam's limits:** everyday code and both fix sections are now too easy for the Qwens (they floor-check a
   broken model rather than rank good ones). Twelve hard tasks can only show large gaps; about 40 are needed to see a
   15-20 point difference. Next: grow the hard tier, add real-repo tasks graded by Jarvis's own tests, and keep
