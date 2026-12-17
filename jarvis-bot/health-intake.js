@@ -29,12 +29,23 @@ function accept(machine, text, { dir = DIR, now = Date.now() } = {}) {
   const m = /@@health (\{.*\})/.exec(String(text).slice(0, 65536));
   let j = null;
   try { j = clean(JSON.parse(m?.[1] || 'null')); } catch {}
-  if (!j) return 'no reading';
+  // Dec 17: every 6 hours the push also carries read-only update readings (software updates scout).
+  const updates = require('./software-updates').parseWindowsLine(text);
+  if (!j && !updates) return 'no reading';
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (updates) {
+    const uf = path.join(dir, machine + '-updates.json'), ut = uf + '.' + process.pid + '.tmp';
+    fs.writeFileSync(ut, JSON.stringify({ at: now, machine, updates }), { mode: 0o600 });
+    fs.renameSync(ut, uf);
+  }
+  if (!j) return 'ok (updates)';
   const file = path.join(dir, machine + '.json'), tmp = file + '.' + process.pid + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify({ at: now, machine, health: j }), { mode: 0o600 });
   fs.renameSync(tmp, file);
   return 'ok';
+}
+function latestUpdates(machine, { dir = DIR } = {}) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, machine + '-updates.json'), 'utf8')); } catch { return null; }
 }
 function latest(machine, { dir = DIR } = {}) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, machine + '.json'), 'utf8')); } catch { return null; }
@@ -47,4 +58,4 @@ if (require.main === module) {
   process.stdin.on('end', () => { console.log(accept(process.argv[2], Buffer.concat(chunks).toString('utf8'))); });
   setTimeout(() => { console.log('timed out'); process.exit(1); }, 20000).unref();
 }
-module.exports = { accept, latest, clean, MACHINES };
+module.exports = { accept, latest, latestUpdates, clean, MACHINES };

@@ -162,6 +162,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `ask <question>`: answer from the hub's own knowledge base, with sources
 
+### software updates
+
+- `software updates`: what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.
+
 ### learn
 
 - `learn`: refresh the knowledge base now (it also learns every night at 02:30). `learn status`: check the latest step and the last completed index.
@@ -678,6 +682,25 @@ Dec 15 (owner): `bakeoff screen misses` showed Qwen 4 picks the right main route
 main step, splits one request into sub-steps, or lists every step (the main one included) in "then", and it leaves
 order_matters unset. Shape the answer the way the owner meant it before anything runs. Live routing (tasks.js
 classify) and the router screen both use this, so the screen measures what Jarvis actually does.
+```
+
+### software-updates.js
+
+```text
+Software updates scout (owner, Dec 17: "an agent checking and recommending updates for graphics card software, app
+updates etc. across all machines and make it smart"). Owner choices that day: recommend, and install only after the
+owner confirms where that is safe; watch all four machines; a weekly digest plus urgent alerts; the agent picks the
+NVIDIA driver line.
+What each machine reports (read-only everywhere; nothing here installs anything):
+  Jarvis        `softwareupdate -l` (macOS, Command Line Tools) and Ollama's version against its latest release
+  PA PC         worker `updates`: Windows Update (category, severity, restart), winget upgrades, GPU driver
+  FL PC         the same readings, pushed with its health line every 6 hours (fl-pc/jarvis-health-push.ps1)
+  tradingserver desk key `updates`: `apt list --upgradable` (security origin flagged), reboot-required
+The rules decide, not a model: security fixes are urgent; hub-critical tools get a time to do it (Tailscale only at
+the machine, Visual Studio between Sixes builds, tradingserver outside market hours); big version jumps are held;
+Windows feature upgrades and previews are skipped; browsers, launchers and Defender definitions update themselves.
+The GPU driver line follows each machine's role (PA PC builds Unreal: Studio; FL PC games and streams: Game Ready),
+and its age decides whether to update. `software updates skip <name>` stops one until a newer version appears.
 ```
 
 ### speech.js

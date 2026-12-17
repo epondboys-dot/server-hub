@@ -110,4 +110,4 @@ async function handle(text, author, cfg, reply) {
 
 const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status`\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first';
 
-module.exports = { handle, isDeskCommand, USAGE, liveReport, PHONE_URL };
+module.exports = { handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };

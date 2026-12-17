@@ -3,6 +3,7 @@
 # Installed as an SSH forced command, so whatever Jarvis asks for, this script decides:
 #   status   read-only summary          report   read-only open positions, P&L, orders, recent fills
 #   health   read-only machine readings (temperature, disk, memory, load)
+#   updates  read-only: what apt would upgrade (security fixes flagged) and whether a restart is waiting (Dec 17)
 #   pause    paper entries off          resume   paper entries on
 #   stop     full Stop (keeps running)  start    start the desk service   restart  restart the desk service
 #   poweroff kill switch (Dec 3): stop the desk service cleanly, then switch tradingserver off. Needs the one-time
@@ -35,6 +36,10 @@ case "$REQ" in
     systemctl --user stop trading-desk.service 2>/dev/null; sleep 3
     if sudo -n /usr/bin/systemctl poweroff 2>/dev/null; then echo "tradingserver: desk stopped, powering off now."; exit 0; fi
     echo "tradingserver: desk stopped, but it can't power itself off yet (the one-time sudo rule is missing: rerun setup-desk-remote.sh)."; exit 5 ;;
+  updates)  # read-only (Dec 17, software updates scout): apt's own lists, nothing installed or refreshed
+    printf 'OS %s\n' "$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}")"
+    [ -f /var/run/reboot-required ] && echo "REBOOT-REQUIRED yes"
+    apt list --upgradable 2>/dev/null | grep -v '^Listing' | head -n 300 ;;
   health)  # read-only machine readings (Nov 29): temperatures, disk, memory, load, uptime, desk service state
     t=$(for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do [ -r "$z" ] && cat "$z"; done 2>/dev/null | sort -n | tail -1)
     d=$(df -Pk / | awk 'NR==2{print $4, $2}'); m=$(awk '/MemAvailable/{a=$2}/MemTotal/{t=$2}END{print a, t}' /proc/meminfo)
@@ -43,5 +48,5 @@ case "$REQ" in
       "$(cut -d' ' -f1 /proc/loadavg)" "$(awk '{printf "%.1f", $1/3600}' /proc/uptime)" \
       "$(systemctl --user is-active trading-desk.service 2>/dev/null || echo unknown)" "$(nproc)" ;;
   *)
-    log "refused: not allowed"; echo "REFUSED: this key can only run status, report, health, pause, resume, stop, start or restart."; exit 2 ;;
+    log "refused: not allowed"; echo "REFUSED: this key can only run status, report, health, updates, pause, resume, stop, start or restart."; exit 2 ;;
 esac

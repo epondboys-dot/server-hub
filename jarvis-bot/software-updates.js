@@ -1,0 +1,274 @@
+'use strict';
+// Software updates scout (owner, Dec 17: "an agent checking and recommending updates for graphics card software, app
+// updates etc. across all machines and make it smart"). Owner choices that day: recommend, and install only after the
+// owner confirms where that is safe; watch all four machines; a weekly digest plus urgent alerts; the agent picks the
+// NVIDIA driver line.
+// What each machine reports (read-only everywhere; nothing here installs anything):
+//   Jarvis        `softwareupdate -l` (macOS, Command Line Tools) and Ollama's version against its latest release
+//   PA PC         worker `updates`: Windows Update (category, severity, restart), winget upgrades, GPU driver
+//   FL PC         the same readings, pushed with its health line every 6 hours (fl-pc/jarvis-health-push.ps1)
+//   tradingserver desk key `updates`: `apt list --upgradable` (security origin flagged), reboot-required
+// The rules decide, not a model: security fixes are urgent; hub-critical tools get a time to do it (Tailscale only at
+// the machine, Visual Studio between Sixes builds, tradingserver outside market hours); big version jumps are held;
+// Windows feature upgrades and previews are skipped; browsers, launchers and Defender definitions update themselves.
+// The GPU driver line follows each machine's role (PA PC builds Unreal: Studio; FL PC games and streams: Game Ready),
+// and its age decides whether to update. `software updates skip <name>` stops one until a newer version appears.
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFile } = require('child_process');
+const DAY = 86400000;
+const STATE_DIR = () => path.join(os.homedir(), 'hub', 'software-updates');
+
+// ---------- parsers ----------
+function parseMac(text) {
+  const items = [];
+  for (const m of String(text).matchAll(/^\s*Title: ([^,\n]+), Version: ([^,\n]+),[^\n]*$/gm)) {
+    items.push({ name: m[1].trim(), available: m[2].trim(), restart: /Action: restart/i.test(m[0]), recommended: /Recommended: YES/i.test(m[0]) });
+  }
+  return items;
+}
+function parseApt(text) {
+  const items = [], lines = String(text).split('\n');
+  let os = null, reboot = false;
+  for (const l of lines) {
+    if (/^OS /.test(l)) os = l.slice(3).trim();
+    else if (/^REBOOT-REQUIRED yes/.test(l)) reboot = true;
+    const m = /^([\w.+-]+)\/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]/.exec(l);
+    if (m) items.push({ name: m[1], source: m[2], available: m[3], version: m[4], security: /-security\b/.test(m[2]) });
+  }
+  return { os, reboot, items };
+}
+// The Windows collector's JSON line (`@@updates {...}`), cleaned: short strings, capped lists.
+const s = (v, n = 120) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '';
+function cleanWindows(j) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  const list = (a, n) => Array.isArray(a) ? a.slice(0, n).filter(x => x && typeof x === 'object') : [];
+  return {
+    os: s(j.os, 80), build: s(j.build, 30), rebootPending: j.rebootPending === true,
+    wu: list(j.wu, 60).map(u => ({ title: s(u.title, 200), kb: s(u.kb, 40), cats: Array.isArray(u.cats) ? u.cats.slice(0, 6).map(c => s(c, 40)) : [],
+      sev: s(u.sev, 20), reboot: u.reboot === true, driver: u.driver === true, error: s(u.error, 160) })),
+    apps: list(j.apps, 200).map(a => ({ name: s(a.name, 80), id: s(a.id, 80), version: s(a.version, 40), available: s(a.available, 40) })),
+    appsError: s(j.appsError, 160),
+    gpu: list(j.gpu, 4).map(g => ({ name: s(g.name, 60), version: s(g.version, 30), date: s(g.date, 10), nv: s(g.nv, 12) })),
+  };
+}
+function parseWindowsLine(text) {
+  const m = /@@updates (\{.*\})/.exec(String(text).slice(0, 262144));
+  try { return m ? cleanWindows(JSON.parse(m[1])) : null; } catch { return null; }
+}
+
+// ---------- versions ----------
+const parts = v => String(v || '').replace(/^[<>v ]+/, '').split(/[.\-+ ]/).map(x => parseInt(x, 10));
+function change(from, to) {
+  const a = parts(from), b = parts(to);
+  if (!Number.isFinite(a[0]) || !Number.isFinite(b[0])) return 'unknown';
+  if (b[0] !== a[0]) return 'major';
+  if ((b[1] || 0) !== (a[1] || 0)) return 'minor';
+  return 'patch';
+}
+const newer = (a, b) => { const x = parts(a), y = parts(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (y[i] || 0) - (x[i] || 0); if (d) return d > 0; } return false; };
+// NVIDIA's Windows driver version 32.0.16.2147 is driver 621.47 (last five digits).
+function nvidiaVersion(winVersion) { const d = String(winVersion || '').replace(/\D/g, '').slice(-5); return d.length === 5 ? d.slice(0, 3) + '.' + d.slice(3) : ''; }
+
+// ---------- rules ----------
+// Levels: urgent, recommended, hold, later, auto (updates itself), skip.
+const KINDS = [
+  [/^Tailscale\./i, 'network'],
+  [/^Microsoft\.(WindowsInstallationAssistant|WindowsPCHealthCheck)$/i, 'feature'],
+  [/^Microsoft\.VisualStudio\./i, 'devbig'],
+  [/^(ElectronicArts\.EADesktop|Ubisoft\.Connect|Google\.PlayGames|Valve\.Steam|GOG\.Galaxy|Blizzard\.BattleNet|EpicGames\.EpicGamesLauncher)$/i, 'launcher'],
+  [/^(Google\.Chrome|Microsoft\.Edge|Mozilla\.Firefox|Microsoft\.Outlook|Discord\.Discord|Microsoft\.Teams|SlackTechnologies\.Slack|Spotify\.Spotify|Zoom\.Zoom|WisprFlow\.WisprFlow)\b/i, 'self'],
+  [/^(Git\.Git|GitHub\.cli|GitHub\.GitHubDesktop|OpenJS\.NodeJS|Python\.|Microsoft\.OpenSSH|Microsoft\.PowerShell|Microsoft\.WSL|Docker\.|Gyan\.FFmpeg|OBSProject\.)/i, 'tool'],
+  [/^(Microsoft\.VCRedist|Microsoft\.DotNet\.(Runtime|DesktopRuntime|AspNetCore)|Microsoft\.GameInput|Microsoft\.DirectX)/i, 'runtime'],
+];
+const kindOf = id => (KINDS.find(([re]) => re.test(id)) || [null, 'app'])[1];
+
+function classifyApp(a, machine) {
+  const k = kindOf(a.id), c = change(a.version, a.available), item = { machine, name: a.name || a.id, key: a.id, from: a.version, to: a.available, kind: 'app' };
+  if (k === 'feature') return { ...item, level: 'skip', why: 'Windows feature-upgrade tool; Windows offers feature upgrades itself when they are ready.' };
+  if (k === 'self') return { ...item, level: 'auto', why: 'updates itself; restart the app.' };
+  if (k === 'launcher') return { ...item, level: 'auto', why: 'updates itself when you open it.' };
+  if (k === 'network') return { ...item, level: 'recommended', when: 'while you are at the machine', why: 'Jarvis reaches this machine over Tailscale; check it reconnects afterwards.' };
+  if (k === 'devbig') return c === 'major' ? { ...item, level: 'hold', why: 'new major Visual Studio; Unreal may not support it yet.' }
+    : { ...item, level: 'recommended', when: machine === 'PA PC' ? 'between Sixes builds, after `checkpoint sixes`' : 'when you have 20 minutes', why: 'large update' + (machine === 'PA PC' ? '; Unreal builds use Visual Studio' : '') + '.' };
+  if (c === 'major') return { ...item, level: 'hold', why: 'big version jump; read what changed first.' };
+  if (k === 'runtime') return { ...item, level: 'recommended', why: 'runtime fix; safe.' };
+  return { ...item, level: 'recommended', why: k === 'tool' ? 'dev tool, small update.' : 'small update.' };
+}
+function classifyWindowsUpdate(u, machine) {
+  const item = { machine, name: u.title, key: u.kb ? 'KB' + u.kb : u.title, kind: 'windows', restart: u.reboot };
+  const cats = (u.cats || []).join('/');
+  if (u.driver) return /NVIDIA|AMD|Radeon|Intel.*(Graphics|Display)/i.test(u.title)
+    ? { ...item, level: 'hold', why: 'graphics driver through Windows Update usually lags; use the GPU maker\'s driver instead.' }
+    : { ...item, level: 'later', why: 'optional device driver; take it only if that device misbehaves.' };
+  if (/Definition Updates/i.test(cats) || /Security Intelligence Update/i.test(u.title)) return { ...item, level: 'auto', why: 'Defender updates these itself.' };
+  if (/Upgrades/i.test(cats) || /Feature update|Windows 1\d, version/i.test(u.title)) return { ...item, level: 'skip', why: 'Windows feature upgrade; wait until you choose to move.' };
+  if (/\bPreview\b/i.test(u.title)) return { ...item, level: 'skip', why: 'preview update; the finished version follows next month.' };
+  if (/Security Updates|Critical Updates/i.test(cats) || /^(Critical|Important)$/i.test(u.sev) || /Cumulative Update/i.test(u.title))
+    return { ...item, level: 'urgent', why: 'security fixes' + (u.reboot ? '; needs a restart' : '') + '.' };
+  return { ...item, level: 'recommended', why: 'Windows update' + (u.reboot ? '; needs a restart' : '') + '.' };
+}
+function classifyMac(u, currentMajor) {
+  const item = { machine: 'Jarvis', name: u.name, key: u.name, to: u.available, kind: 'macos', restart: u.restart };
+  if (/^macOS/i.test(u.name) && parts(u.available)[0] !== currentMajor) return { ...item, level: 'hold', why: 'new major macOS; wait for its .1 and for Ollama and Homebrew to support it.' };
+  if (/^macOS/i.test(u.name)) return { ...item, level: 'recommended', when: 'overnight when Jarvis is idle (it restarts and comes back by itself)', why: 'macOS point releases carry security fixes.' };
+  return { ...item, level: 'recommended', why: u.restart ? 'needs a restart.' : 'no restart.' };
+}
+function classifyApt(p) {
+  const item = { machine: 'tradingserver', name: p.name, key: p.name, from: p.version, to: p.available, kind: 'apt' };
+  const when = 'at tradingserver outside market hours, then `desk status`';
+  if (p.security) return { ...item, level: 'urgent', when, why: 'security fix.' };
+  if (/^linux-(image|generic|headers)/.test(p.name)) return { ...item, level: 'recommended', when, why: 'new kernel; needs a restart.', restart: true };
+  return { ...item, level: 'recommended', when, why: 'package update.' };
+}
+// The driver line follows the machine's role; the driver's age decides whether to update. (Owner: "let the agent decide".)
+function gpuAdvice(machine, g, apps = [], now = Date.now()) {
+  if (!g || !/NVIDIA/i.test(g.name)) return null;
+  const gaming = apps.some(a => /^(ElectronicArts|Ubisoft|Valve|EpicGames|Google\.PlayGames|OBSProject)\./i.test(a.id));
+  const line = machine === 'PA PC' ? { name: 'Studio', why: 'Unreal builds need stability' } : gaming ? { name: 'Game Ready', why: 'games and streaming get fixes there first' } : { name: 'Studio', why: 'stability' };
+  const v = g.nv || nvidiaVersion(g.version), at = Date.parse(g.date), days = Number.isFinite(at) ? Math.floor((now - at) / DAY) : null;
+  const base = { machine, name: `${g.name} driver ${v || g.version}`, key: 'gpu-driver', kind: 'gpu', line: line.name, lineWhy: line.why, days };
+  if (days === null) return { ...base, level: 'later', why: 'driver date unknown; check the NVIDIA app.' };
+  if (days > 120) return { ...base, level: 'recommended', when: machine === 'PA PC' ? 'between Sixes builds' : 'any time', why: `driver is ${days} days old; install the latest ${line.name} driver from the NVIDIA app.` };
+  if (days > 60) return { ...base, level: 'later', why: `driver is ${days} days old; fine unless something misbehaves.` };
+  return { ...base, level: 'ok', why: `driver is ${days} days old; current enough.` };
+}
+
+// ---------- state: skips and alerts ----------
+function readState(dir = STATE_DIR()) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')); } catch { return { skips: {}, alerted: {} }; } }
+function writeState(st, dir = STATE_DIR()) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(dir, 'state.json.tmp'), JSON.stringify(st, null, 2), { mode: 0o600 });
+  fs.renameSync(path.join(dir, 'state.json.tmp'), path.join(dir, 'state.json'));
+}
+const id = i => `${i.machine}|${i.key}`;
+function applySkips(items, st) {
+  return items.map(i => { const v = st.skips?.[id(i)]; return v !== undefined && (v === (i.to || '') || !i.to) ? { ...i, level: 'skip', why: 'you skipped this version.' } : i; });
+}
+function skip(name, items, dir = STATE_DIR()) {
+  const q = String(name || '').toLowerCase().trim();
+  if (!q) return 'Usage: `software updates skip <name>` (as written in the report).';
+  const hit = items.filter(i => i.level !== 'skip' && (i.name.toLowerCase() === q || String(i.key).toLowerCase() === q || i.name.toLowerCase().includes(q)));
+  if (!hit.length) return `Nothing in the last report matches "${name}".`;
+  const st = readState(dir);
+  st.skips = st.skips || {};
+  for (const i of hit) st.skips[id(i)] = i.to || '';
+  writeState(st, dir);
+  return `Skipped until a newer version appears: ${hit.map(i => `${i.machine} · ${i.name}${i.to ? ' ' + i.to : ''}`).join(', ')}.`;
+}
+
+// ---------- report ----------
+const ICON = { urgent: '🔴 Urgent', recommended: '🟡 Recommended', hold: '⏸️ Hold for now (big changes)', later: '🕓 Later', auto: '✅ Updates itself', skip: '⏭️ Skipped' };
+const label = i => String(i.name).replace(/^Security Intelligence Update for Microsoft Defender.*$/i, 'Defender definitions')
+  .replace(/ - [\d.]+$/, '').replace(/ \((?:64|32)-bit\)$/i, '').replace(/ - KB\d+.*$/, '').slice(0, 60);
+const ver = i => i.from && i.to ? ` ${i.from} → ${i.to}` : i.to && !String(i.name).includes(i.to) ? ` ${i.to}` : '';
+const plain = i => !i.when && !i.restart && i.kind === 'app';
+// A line the owner can paste in PowerShell at that PC: only plain recommended apps, one winget call each.
+const paste = list => list.length ? `Paste at the PC (PowerShell): \`${list.map(i => `'${i.key}'`).join(',')} | % { winget upgrade --id $_ -e --silent --accept-package-agreements }\`` : '';
+function format(result, { now = Date.now() } = {}) {
+  const { items = [], notes = [] } = result;
+  const when = new Date(now).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const out = [`**Software updates** · checked ${when}`];
+  for (const level of ['urgent', 'recommended', 'hold', 'later', 'auto', 'skip']) {
+    const here = items.filter(i => i.level === level && i.kind !== 'gpu');
+    if (!here.length) continue;
+    out.push('', `**${ICON[level]}**`);
+    const byMachine = new Map();
+    for (const i of here) byMachine.set(i.machine, [...(byMachine.get(i.machine) || []), i]);
+    for (const [m, list] of byMachine) {
+      const names = l => [...new Set(l.map(label))];
+      if (['auto', 'skip'].includes(level)) { out.push(`- ${m}: ${names(list).join(', ')}${level === 'auto' ? ' (open or restart them)' : ''}`); continue; }
+      const group = level === 'recommended' ? list.filter(plain) : [], single = list.filter(i => !group.includes(i));
+      for (const i of single) out.push(`- ${m} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`);
+      if (group.length) {
+        out.push(`- ${m} · ${group.length} small app update${group.length === 1 ? '' : 's'}: ${names(group).join(', ')}.`);
+        if (/PC$/.test(m)) out.push('  ' + paste(group));
+      }
+    }
+  }
+  const gpus = items.filter(i => i.kind === 'gpu');
+  if (gpus.length) {
+    out.push('', '**🎮 Graphics drivers**');
+    for (const g of gpus) out.push(`- ${g.machine} · ${g.name}: ${g.why} Line: ${g.line} (${g.lineWhy}).`);
+  }
+  if (!items.some(i => !['ok', 'auto', 'skip'].includes(i.level))) out.push('', 'Nothing needs you right now.');
+  if (notes.length) out.push('', ...notes.map(n => `_${n}_`));
+  out.push('', '`update tools` updates Jarvis\'s tools and Ollama; `update everything` also the PA PC\'s agent tools. Windows updates: Settings → Windows Update at that PC. `software updates skip <name>` stops one.');
+  return out.join('\n');
+}
+
+// ---------- collecting ----------
+const run = (cmd, args, timeout) => new Promise(resolve => execFile(cmd, args, { timeout, maxBuffer: 1 << 21 }, (e, out, err) => resolve({ ok: !e, out: String(out || ''), err: String(err || e?.message || '') })));
+async function jarvis(cfg, deps = {}) {
+  const { exec = run, fetchJson } = deps;
+  const items = [], notes = [];
+  const sw = await exec('/usr/sbin/softwareupdate', ['-l'], 180000);
+  const major = parts((await exec('/usr/bin/sw_vers', ['-productVersion'], 10000)).out)[0];
+  if (sw.ok || /No new software available/i.test(sw.out + sw.err)) items.push(...parseMac(sw.out).map(u => classifyMac(u, major)));
+  else notes.push('Jarvis: Software Update did not answer.');
+  const get = fetchJson || (async url => { const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'jarvis-hub' } }); if (!r.ok) throw Error(r.status); return r.json(); });
+  try {
+    const have = (await get((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/version')).version;
+    const latest = String((await get('https://api.github.com/repos/ollama/ollama/releases/latest')).tag_name || '').replace(/^v/, '');
+    // Dec 17: Jarvis runs the Ollama app as a service (jarvis-ollama/install.sh). The app is never opened, so its own
+    // updater never runs, and `update tools` only upgrades a Homebrew Ollama. Say which applies.
+    const brew = (deps.exists || fs.existsSync)('/opt/homebrew/bin/ollama');
+    if (have && latest && newer(have, latest)) items.push({ machine: 'Jarvis', name: 'Ollama', key: 'ollama', from: have, to: latest, kind: 'app', level: 'recommended',
+      when: brew ? 'nightly when idle (`update tools` does it now)' : 'at the Mac when no model is busy: put the new Ollama from ollama.com in Applications (don\'t open it), then `sudo launchctl kickstart -k system/com.pondboys.ollama`',
+      why: 'local AI runtime; models stay. Send `health` afterwards.' + (brew ? '' : ' It does not update itself here.') });
+  } catch { notes.push('Jarvis: could not compare Ollama with its latest release.'); }
+  return { items, notes };
+}
+function windows(machine, w, { now = Date.now(), at = null } = {}) {
+  if (!w) return { items: [], notes: [`${machine}: no update readings yet.`] };
+  const items = [], notes = [];
+  for (const u of w.wu) { if (u.error) notes.push(`${machine}: Windows Update did not answer (${u.error.slice(0, 80)}).`); else items.push(classifyWindowsUpdate(u, machine)); }
+  for (const a of w.apps) if (a.id && a.available) items.push(classifyApp(a, machine));
+  if (w.appsError) notes.push(`${machine}: app list unavailable (${w.appsError.slice(0, 80)}).`);
+  for (const g of w.gpu) { const adv = gpuAdvice(machine, g, w.apps, now); if (adv) items.push(adv); }
+  if (w.rebootPending) items.push({ machine, name: 'Restart', key: 'restart', kind: 'windows', level: 'recommended', why: 'Windows is waiting for a restart to finish installing updates.' + (machine === 'PA PC' ? ' `restart pa pc` in HQ does it.' : '') });
+  if (at && now - at > 2 * DAY) notes.push(`${machine}: readings are ${Math.round((now - at) / DAY)} days old.`);
+  return { items, notes };
+}
+async function tradingserver(cfg, { remote } = {}) {
+  const r = await (remote || require('./desk').remote)(cfg, 'updates', 60000);
+  if (/REFUSED/.test(r.out)) return { items: [], notes: ['tradingserver: needs the updated desk key script. Once, on Jarvis\'s admin account: `sudo cp -R /Users/jarvis/projects/server-hub/desk-remote ~/ && sudo chown -R $USER ~/desk-remote && sudo bash ~/desk-remote/setup-desk-remote.sh`'] };
+  if (!r.ok && !r.out) return { items: [], notes: ['tradingserver: did not answer.'] };
+  const a = parseApt(r.out), items = a.items.map(classifyApt);
+  if (a.reboot) items.push({ machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' });
+  return { items, notes: [] };
+}
+
+// Everything, for the report and the urgent check. `parts` lets tests and callers swap collectors.
+async function check(cfg, deps = {}) {
+  const { workerOp, flPc, busy = () => null, now = Date.now() } = deps;
+  const results = await Promise.all([
+    (deps.jarvis || jarvis)(cfg, deps).catch(e => ({ items: [], notes: ['Jarvis: ' + e.message] })),
+    (async () => {
+      if (busy()) return { items: [], notes: [`PA PC: skipped while ${busy()} runs; checked next time.`] };
+      const out = workerOp ? await workerOp('updates', cfg, 240000) : '';
+      const w = parseWindowsLine(out);
+      if (!w) return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight (`updates` is new); checked next time.' : 'PA PC: no update readings (' + String(out).replace(/\s+/g, ' ').slice(0, 80) + ').'] };
+      return windows('PA PC', w, { now });
+    })().catch(e => ({ items: [], notes: ['PA PC: ' + e.message] })),
+    (async () => { const r = flPc ? flPc() : null; return windows('FL PC', r ? cleanWindows(r.updates) : null, { now, at: r?.at || null }); })(),
+    (deps.tradingserver || tradingserver)(cfg, deps).catch(e => ({ items: [], notes: ['tradingserver: ' + e.message] })),
+  ]);
+  const st = readState(deps.dir);
+  const items = applySkips(results.flatMap(r => r.items), st);
+  const result = { at: now, items, notes: results.flatMap(r => r.notes) };
+  try { fs.mkdirSync(deps.dir || STATE_DIR(), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(deps.dir || STATE_DIR(), 'last.json'), JSON.stringify(result), { mode: 0o600 }); } catch {}
+  return result;
+}
+function last(dir = STATE_DIR()) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'last.json'), 'utf8')); } catch { return null; } }
+// Urgent items not announced before (each version once).
+function newUrgent(result, dir = STATE_DIR()) {
+  const st = readState(dir); st.alerted = st.alerted || {};
+  const fresh = result.items.filter(i => i.level === 'urgent' && st.alerted[id(i)] !== (i.to || i.name));
+  if (!fresh.length) return null;
+  for (const i of fresh) st.alerted[id(i)] = i.to || i.name;
+  writeState(st, dir);
+  return ['🔴 **Urgent updates**', ...fresh.map(i => `- ${i.machine} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`),
+    'Full list: `software updates`.'].join('\n');
+}
+
+module.exports = { check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };
