@@ -381,13 +381,26 @@ function brainRoster(analysis,voice,live){
 const voiceReplies=require('./voice-replies').create({attach:(data,name)=>new AttachmentBuilder(data,{name})});
 const brainRelay=require('./brain-relay').create({owners,user:id=>client.users.fetch(id),handle:msg=>onMessage(msg),
   channel:async()=>{const ch=await client.channels.fetch(channelId);if(!ch?.isTextBased?.())throw Error('HQ unavailable');return ch;}});
+// The local model writes the brain's spoken-style answers. Short, low temperature, no thinking text.
+async function converseAsk({system,user,max=160}){
+  const model=cfg.OLLAMA_MODEL||cfg.OLLAMA_AGENT_MODEL;
+  if(!model)throw Error('No local model');
+  const res=await require('./local-chat').post(cfg,{model,stream:false,think:false,keep_alive:'30m',options:{temperature:0.3,num_predict:max},
+    messages:[{role:'system',content:system},{role:'user',content:user}]},30000);
+  if(!res.ok)throw Error('Local model unavailable');
+  return String((await res.json())?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+}
 const brain=require('./brain-access').create({channel:channelId,owners,domain:cfg.BRAIN_HOST,
   devices:cfg.BRAIN_REMEMBER==='off'?null:require('./brain-devices').create({days:cfg.BRAIN_REMEMBER_DAYS||7}),
   // Dec 16 (owner): the brain chat is HQ. If Discord can't be reached, it falls back to a read-only local answer.
-  ask:(question,data,opts={})=>brainRelay.run(question,opts.viewer,opts).catch(error=>{
-    if(error?.message==='Not an owner request')throw error;
-    return require('./brain-chat').answer(question,data,{...opts,cfg}).then(text=>'Discord is unreachable, so this is a read-only answer: '+text);
-  }),
+  ask:async(question,data,opts={})=>{
+    const full=await brainRelay.run(question,opts.viewer,opts).catch(error=>{
+      if(error?.message==='Not an owner request')throw error;
+      return require('./brain-chat').answer(question,data,{...opts,cfg}).then(text=>'Discord is unreachable, so this is a read-only answer: '+text);
+    });
+    // Dec 16 (owner): the brain talks like a person; the full reply is in HQ and under "Details" (brain-converse.js).
+    return require('./brain-converse').humanize(question,full,{ask:converseAsk});
+  },
   speak:(text,opts)=>require('./speech').synthesize(text,{...opts,voice:voiceReplies.state().voice}),
   read:async viewer=>{
     const live=loadEnv(ENV_FILE,{required:true});
@@ -401,7 +414,10 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     // Dec 16: Drive files per project (names and links, refreshed in the background) and backend state.
     const drive=require('./brain-drive').shared(),supa=require('./supabase-status').shared();
     for(const p of view.projects.slice(1)){p.drive=drive.files(p.key);const b=supa.get(p.key);if(b)p.backend=b;}
-    return {...view,agents,activity:tasks.busyLabel()||null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status(),
+    // Dec 16 (owner): "an indicator on the dashboard that it is working": what runs now, Autopilot goals, heat.
+    const pilot=(()=>{try{const d=tasks.autopilot.dashboard(channelId,viewer);return {goals:Object.entries(d.goals).map(([key,g])=>({key,phase:g.phase,id:g.id,cycles:g.cycles})),used:d.used,limit:d.limit};}catch{return null;}})();
+    const hs=heat.shared()?.status();
+    return {...view,agents,activity:tasks.busyLabel()||null,pilot,heat:hs?{level:hs.effective,cpu:hs.reading?.cpu??null,gpu:hs.reading?.gpu??null}:null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status(),
       sweep:require('./sweep').current(),workplace:(()=>{try{return workplaceView();}catch{return null;}})()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.
