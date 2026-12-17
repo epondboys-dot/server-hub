@@ -268,6 +268,7 @@ const HELP = [
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
+  '- `librarian`: the files manager. `librarian scan` plans, `librarian apply` moves files (nothing is deleted; `librarian undo` reverses), `librarian delete` asks before emptying its holding folder, `librarian auto on` runs it nightly',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
@@ -883,6 +884,14 @@ async function onText(msg, text) {
     if (cmd === 'status') { await msg.channel.sendTyping(); return send(msg.channel, await statusText()); }
     if (cmd === 'mission' || cmd === 'goal' || cmd === 'your goal' || cmd === 'what is your goal' || cmd === 'what is your mission')
       return send(msg.channel, require('./mission').reply());
+    // Dec 16 (owner): the Librarian, Jarvis's files manager. Owner only, in HQ or a DM. Deletes wait for
+    // `confirm librarian delete`; Drive writes stay inside the Jarvis Brain folder.
+    const lib=/^(?:librarian|files manager)(?:\s+(scan|plan|apply|undo|delete|auto on|auto off))?$/.exec(cmd);
+    if (lib || cmd === 'confirm librarian delete') {
+      if (!owners.includes(msg.author.id) || (msg.guild && msg.channelId !== channelId)) return send(msg.channel, 'The Librarian takes orders from the owner in HQ only.');
+      if (['scan','apply'].includes(lib?.[1])) await msg.channel.sendTyping();
+      return send(msg.channel, await librarianCommand(cmd === 'confirm librarian delete' ? 'confirm' : lib[1] || 'status', msg.channelId));
+    }
     if (cmd === 'summary' || cmd === 'daily summary' || cmd === 'what happened today' || cmd === 'what happened today?') {
       await tasks.reconcileMerged(cfg).catch(() => 0);
       return send(msg.channel, [tasks.dailyDigest(), health.oneLine(lastHealth) || ''].filter(Boolean).join('\n'));
@@ -1062,6 +1071,70 @@ async function onText(msg, text) {
 }
 
 // Machine health every 10 minutes; only problems (and their recovery) are posted.
+// The Librarian (Dec 16). The local model reasons about files only when Jarvis is cool; otherwise rules alone decide.
+let librarianPending=null;
+function librarianAsk(){
+  if (heat.blocks('background')) return null;
+  return async prompt => {
+    const res = await require('./local-chat').post(cfg, { model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL, stream: false, think: false,
+      keep_alive: '30m', options: { temperature: 0.1, num_predict: 120 }, messages: [{ role: 'user', content: prompt }] }, 60000);
+    return res.ok ? String((await res.json())?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '') : '';
+  };
+}
+async function librarianScan(){
+  const roles = Object.entries(cfg).filter(([k]) => /^OLLAMA_\w*MODEL$|^KB_EMBED_MODEL$/.test(k)).map(([, v]) => v);
+  let models = null;
+  try {
+    const tags = await (await fetch('http://127.0.0.1:11434/api/tags', { redirect: 'error', signal: AbortSignal.timeout(5000) })).json();
+    const base = n => String(n || '').replace(/:latest$/, '');
+    const used = new Set([...roles, 'nomic-embed-text'].map(base));
+    models = { roles: [], installed: (tags.models || []).filter(m => !used.has(base(m.name))).map(m => ({ name: m.name, size: m.size })) };
+  } catch {}
+  const sizeOf = p => { try { return Number(require('node:child_process').execFileSync('du', ['-sk', p], { timeout: 20000, encoding: 'utf8' }).split('\t')[0]) * 1024; } catch { return null; } };
+  return require('./librarian').scan({ ask: librarianAsk(), tasks: tasks.allTasks(), models, sizeOf });
+}
+async function librarianDrive(){ try { return await require('./gmail').driveWriter(cfg); } catch { return null; } }
+function librarianApplied(r, plan){
+  const L = require('./librarian');
+  if (r.error) return r.error;
+  const wantedDrive = plan?.items?.some(i => i.action === 'drive');
+  return ['**Librarian** · batch ' + r.batch + ' · ' + r.drive + ' to Drive, ' + r.library + ' to the brain library, ' + r.hold + ' to holding (' + L.mb(r.bytes) + '). Nothing deleted.',
+    ...r.links.slice(0, 5), r.skipped.length ? 'Skipped: ' + r.skipped.slice(0, 5).join(', ') : '',
+    wantedDrive && !r.drive ? 'Drive filing waits for write access: on the Mac run `node /opt/jarvis-bot/gmail.js personal --drive-write` and approve, the same way Drive and calendar were connected.' : '',
+    '`librarian undo` puts this batch back. `librarian delete` reviews deleting the holding folder.'].filter(Boolean).join('\n');
+}
+async function librarianCommand(action, channel){
+  const L = require('./librarian');
+  if (action === 'status') return L.status();
+  if (action === 'plan') return L.planText(L.readPlan());
+  if (action === 'auto on' || action === 'auto off')
+    return L.setAuto(action === 'auto on') ? 'Nightly Librarian on: around 1 AM, when Jarvis is idle and cool, it scans and makes the reversible moves, then reports here. Deletes still wait for you.' : 'Nightly Librarian off.';
+  if (action === 'scan') return tasks.busyLabel() ? 'Busy with ' + tasks.busyLabel() + '. Try again when idle.' : L.planText(await librarianScan());
+  if (action === 'apply') {
+    const plan = L.readPlan();
+    if (!plan) return 'No plan yet. Send `librarian scan` first.';
+    if (Date.now() - Date.parse(plan.at) > 24 * 3600000) return 'The plan is over a day old. Send `librarian scan` first.';
+    return librarianApplied(await L.apply({ plan, drive: await librarianDrive() }), plan);
+  }
+  if (action === 'undo') {
+    const r = L.undo();
+    return r.error || 'Put back ' + r.back + ' files from ' + r.batch + '.' + (r.missed.length ? ' Could not restore: ' + r.missed.slice(0, 5).join(', ') + '.' : '') + (r.driveKept ? ' ' + r.driveKept + ' Drive copies stay in Jarvis Brain.' : '');
+  }
+  if (action === 'delete') {
+    const s = L.holdingSummary();
+    if (!s.files) return 'The holding folder is empty.';
+    librarianPending = { fingerprint: s.fingerprint, at: Date.now(), channel };
+    return 'Delete ' + s.files + ' files (' + L.mb(s.bytes) + ') from the holding folder? This cannot be undone. Send `confirm librarian delete` here within 5 minutes.';
+  }
+  if (action === 'confirm') {
+    const p = librarianPending;
+    if (!p || Date.now() - p.at > 300000 || p.channel !== channel) return 'No current delete preview here. Send `librarian delete` first.';
+    librarianPending = null;
+    const r = L.deleteHolding({ fingerprint: p.fingerprint });
+    return r.error || 'Deleted ' + r.files + ' files (' + L.mb(r.bytes) + ') from the holding folder.';
+  }
+  return L.status();
+}
 let healthRun;
 function collectHealth(){
   return healthRun ||= health.collect(cfg,tasks.workerOp).finally(()=>{healthRun=null;});
@@ -1091,6 +1164,19 @@ setInterval(async () => {
       if(lines.length)await send(await homeChannel(),lines.join('\n\n'));
     })().catch(e=>console.error('workplace:',e.message));
   }
+  // The Librarian's nightly pass (owner: `librarian auto on`): once around 1 AM, idle and cool, reversible moves only.
+  try {
+    const L = require('./librarian'), s = L.state();
+    if (s.auto && clock(new Date()).hm.startsWith('01:') && !(Date.now() - Date.parse(s.lastAuto || 0) < 20 * 3600000) &&
+      !tasks.busyLabel() && !heat.blocks('background')) {
+      L.markAuto();
+      (async () => {
+        const plan = await librarianScan(), r = await L.apply({ plan, drive: await librarianDrive() });
+        if (r.drive || r.library || r.hold || plan.suggestions.length) await send(await homeChannel(), librarianApplied(r, plan) +
+          (plan.suggestions.length ? '\n' + plan.suggestions.length + ' cleanups need your command: `librarian plan`.' : ''));
+      })().catch(e => console.error('librarian:', e.message));
+    }
+  } catch (e) { console.error('librarian:', e.message); }
   // The voice agent checks itself hourly, repairs what it can and posts only when voice breaks or recovers.
   require('./voice-agent').shared().watch({post:async text=>send(await homeChannel(),text)}).catch(e=>console.error('voice agent:',e.message));
 }, 10 * 60 * 1000);
