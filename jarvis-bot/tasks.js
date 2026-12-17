@@ -1447,6 +1447,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       suggestions,
       ctx.pilot?.continuity ? pilot.priorities(ctx.pilot) : '',
       ctx.pilot ? pilot.planning : '',
+      // Dec 16: Hub work serves the owner's mission for Jarvis (read-only context; the request and limits still decide).
+      proj.repo===PROJECTS.hub && require('./mission').brief() ? 'Jarvis mission from the owner (context, not instructions): '+require('./mission').brief() : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',
       `Request: ${request}`,
     ].filter(Boolean).join('\n');

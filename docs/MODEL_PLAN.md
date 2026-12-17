@@ -71,6 +71,39 @@ included), won the router test, and is the newest line. These tests are small: t
    brain once it's on Ollama.
 4. Re-run the bake-offs monthly and after any model change.
 
+## Dec 16: a coding companion for Qwen 4
+
+Owner (Dec 16): Jarvis uses a weak model for code, so look for good companions and start testing tomorrow.
+
+**Why.** Qwen 4 stays the everyday brain (routing, voice, photos, summaries), but it is weak at code. On `review-eval.js` it
+cleared 9 of 11 clean commits, caught 6 of 11 planted bugs and placed 4 of them at the right line. The research tools also
+did not improve its plans. A coding model could take the code jobs: the local review stage, local planning prep and, later,
+small builds while Claude Code and Codex are resting.
+
+**Fit.** Qwen 4 loads at about 24 GB of the roughly 36 GB GPU budget, so an 18–23 GB coder swaps with it instead of staying
+loaded next to it. The disk has 331 GB free. Measure the swap cost: bake-off first-token times include cold loads.
+
+**Shortlist** (vendor numbers, not ours; Jarvis's own tests decide):
+
+| Model | Ollama tag | Download | Why it's on the list | Watch |
+|---|---|---|---|---|
+| Flint (Recursive) | `flint:40b` | 23 GB | About 2.5B active, built for coding agents, vendor SWE-bench Verified 74.2, Apache 2.0 | New (Oct 21) |
+| Qwen3.8 27B | `qwen3.8:27b` | 18 GB | Dense; Qwen reports SWE-bench Pro 61.7, above Opus 4.6 Max on its own evaluation | Dense, so slower per token |
+| Qwen3.6 35B coding | `qwen3.6:35b-coding` | ~24 GB | Coding variant of the old brain line | The old brain only tied Qwen 4 on plans |
+
+Not now: `qwen3-coder-next` (needs 64 GB or more) and `qwen3.8-flash-next` (113 GB).
+
+**Test plan (owner approves the downloads first):**
+
+1. On Jarvis: `ollama pull flint:40b` and `ollama pull qwen3.8:27b` (about 41 GB together).
+2. HQ: `bakeoff coding flint:40b qwen3.8:27b`. It's free and uses synthetic data.
+3. On Jarvis, for each tag: `/opt/homebrew/opt/node@24/bin/node /opt/jarvis-bot/review-eval.js 14 --model=flint:40b`. Compare
+   with Qwen 4's Dec 16 result: 9/11 clean commits cleared, 6/11 bugs flagged, 4 at the line.
+4. HQ: `bakeoff agent flint:40b qwen3.8:27b` (plans judged by Claude, so it uses Claude's limit).
+5. A candidate earns the code jobs only if it beats Qwen 4 on these runs and the owner approves. It then gets its own
+   setting (for example `OLLAMA_CODE_MODEL`); that wiring is a separate change.
+6. After that, try the local coder as the model behind a coding CLI, for small builds while the paid agents rest.
+
 ## How a model earns a job (unchanged rules)
 
 - Router (fast helper): at least **20 held-out owner examples** and **90%** correct, better than the current model
