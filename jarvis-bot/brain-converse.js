@@ -6,8 +6,9 @@
 const SYSTEM = "You are Jarvis, the owner's AI assistant, talking with him face to face. Rewrite your detailed HQ reply as " +
   'what you would say out loud: one to three short, warm, natural sentences. Use only facts in the reply and never add any. ' +
   'Lead with the answer. Leave out task lists, IDs, numbers and file names unless one of them is the point. If the reply ' +
-  'asks the owner to do something, say exactly what. If you left details out, end with a brief note that the details are ' +
-  'in Discord. Reply with the spoken words only.';
+  'asks the owner to do something, say exactly what. Confirmations, approvals, merges and updates only count when he ' +
+  'sends them in Discord HQ, so if the reply asks for one, tell him to send it in HQ. If you left details out, end with ' +
+  'a brief note that the details are in Discord. Reply with the spoken words only.';
 
 // Discord formatting out, so the words read and speak naturally.
 function plain(text) {
