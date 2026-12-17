@@ -233,14 +233,8 @@ function backgroundWork(cfg,channel,owners,notify) {
         available:agent=>allowed() && autopilot.available() && !queue.length && !idleWaiters.length && restingUntil(agent)<=Date.now(),
         diff:()=>git(wt,['diff','--no-ext-diff','--no-textconv',t.base+'..HEAD']),
         run:async(agent,prompt)=>(await runAuto([agent],cfg,wt,prompt,false,5*60000,t.id)).out,
-        // Stage 3: Jarvis's local model. Free; refused while the heat guard holds local AI.
-        local:async prompt=>{
-          const model=cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL;
-          if(!model || !allowed() || await require('./heat-guard').currentLevel({cfg})>0)return '';
-          const res=await require('./local-chat').post(cfg,{model,stream:false,think:false,keep_alive:'30m',options:{temperature:0.1,num_predict:260,num_ctx:16384},
-            messages:[{role:'system',content:'You review code changes. Answer in exactly the format the request asks for.'},{role:'user',content:prompt}]},120000);
-          return res.ok?String((await res.json())?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim():'';
-        },
+        // Stage 3: Jarvis's local model, a first-pass bug finder. Free; skipped unless heat is normal.
+        local:require('./local-review').create({cfg,allowed}),
         fallback
       });
       guard();
