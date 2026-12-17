@@ -37,6 +37,18 @@ test('scan: rules, duplicates, private and protected files, and the local model 
   const cold=await L.scan({home:h,now,ask:null});
   assert.equal(cold.items.find(i=>/x3-pt-report/.test(i.path)).action,'keep');
 });
+test('photos are judged by what they show, and files the owner sent are deliberate',async()=>{
+  const {h,put}=home();
+  put('hub/inbox/1580263331548102666-IMG_5941.jpg','\xff\xd8jpegbytes',10);put('Downloads/diagram.png','png',30);put('Downloads/big.png','x'.repeat(9*1024*1024),30);
+  const seen=[];
+  await L.scan({home:h,now,ask:async(p,o)=>{seen.push({p,images:o?.images});return '{"action":"keep","project":"general","reason":"x"}';}});
+  const photo=seen.find(s=>/IMG_5941/.test(s.p));
+  assert.equal(photo.images.length,1);assert.equal(Buffer.from(photo.images[0],'base64').toString('utf8'),'\xff\xd8jpegbytes');
+  assert.match(photo.p,/decide by what it shows/);assert.match(photo.p,/sent this file to Jarvis on purpose/);
+  const diagram=seen.find(s=>/diagram\.png/.test(s.p));
+  assert.ok(diagram.images);assert.doesNotMatch(diagram.p,/on purpose/);
+  assert.equal(seen.find(s=>/big\.png/.test(s.p)).images,undefined,'images over 8 MB are judged without the picture');
+});
 test('apply moves without deleting, files Drive copies through the writer, skips changed files; undo puts them back',async()=>{
   const {h,put}=home();
   const dmg=put('Downloads/old.dmg','installer'),doc=put('Downloads/plan-hub.md','# plan'),ref=put('Documents/retro-data.csv','a,b'),changed=put('Downloads/later.zip','z');
