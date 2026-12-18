@@ -62,6 +62,8 @@ test('apps that open internet files are not held when far behind; labels drop re
   assert.match(text,/Microsoft \.NET Runtime \(x64\)\./);
   assert.match(text,/PA PC · Realtek Bluetooth driver \(1\/30\/2018\): optional/);
   assert.match(text,/Paste it when no Jarvis task is running there/);
+  const mac=S.format({items:[S.classifyMac({name:'macOS 27.3',available:'27.3',restart:true},27),S.classifyMac({name:'Command Line Tools for Xcode 27.3',available:'27.3',restart:false},27)],notes:[]},{now:NOW});
+  assert.match(mac,/Jarvis · macOS 27\.3:/);assert.match(mac,/Jarvis · Command Line Tools for Xcode 27\.3:/);
 });
 
 test('the graphics driver line follows the machine; the driver age decides',()=>{

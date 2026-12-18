@@ -169,7 +169,7 @@ function label(i) {
   if (/^Security Intelligence Update for Microsoft Defender/i.test(n)) return 'Defender definitions';
   const drv = i.driver && /^(.+?) - (.+?) - (\d{1,2}\/\d{1,2}\/\d{4})/.exec(n);
   if (drv) return `${drv[1].replace(/,? (Semiconductor )?(Corp(oration)?|Inc|Co\., Ltd)\.?$/i, '')} ${drv[2]} driver (${drv[3]})`;
-  if (i.from || i.to) n = n.replace(/\s*\b\d+(?:\.\d+){1,3}\b/g, '');   // the version is shown separately
+  if (i.from && i.to) n = n.replace(/\s*\b\d+(?:\.\d+){1,3}\b/g, '');   // both versions are shown after the name
   return n.replace(/ \((?:64|32)-bit\)$/i, '').replace(/ - KB\d+.*$/, '').replace(/\s+-\s*(?=\(|$)/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 60);
 }
 const ver = i => i.from && i.to ? ` ${i.from} → ${i.to}` : i.to && !String(i.name).includes(i.to) ? ` ${i.to}` : '';
