@@ -1022,11 +1022,11 @@ async function onText(msg, text) {
     const rep = /^repair\s+(claude|claude code|codex)$/i.exec(cmd);
     if (rep) {
       const agent = /codex/i.test(rep[1]) ? 'codex' : 'claude';
-      pendingRepair = { agent, by: msg.author.id, at: Date.now() };
-      return send(msg.channel, `Reinstall **${agent === 'claude' ? 'Claude Code' : 'Codex'}** on Jarvis? The updater reinstalls it from your admin account (your sign-in is kept), then checks it answers. Any ${agent === 'claude' ? 'Claude' : 'Codex'} work running on Jarvis gets cut off. Type \`confirm repair\` within 5 minutes.`);
+      pendingRepair = { agent, channel: msg.channelId, by: msg.author.id, at: Date.now() };
+      return send(msg.channel, `Reinstall **${agent === 'claude' ? 'Claude Code' : 'Codex'}** on Jarvis? The updater reinstalls it from your admin account (your sign-in is kept), then checks it answers. Any ${agent === 'claude' ? 'Claude' : 'Codex'} work running on Jarvis gets cut off. Type \`confirm repair ${agent}\` within 5 minutes.`);
     }
-    if (cmd === 'confirm repair') {
-      if (!pendingRepair || pendingRepair.by !== msg.author.id || Date.now() - pendingRepair.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `repair claude` or `repair codex` first.');
+    if (/^confirm repair (claude|codex)$/.test(cmd)) {
+      if (!pendingRepair || pendingRepair.channel !== msg.channelId || cmd !== `confirm repair ${pendingRepair.agent}` || pendingRepair.by !== msg.author.id || Date.now() - pendingRepair.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `repair claude` or `repair codex` first.');
       const agent = pendingRepair.agent; pendingRepair = null;
       updateWhenIdle([`repair${agent}`], msg.channel, 'Agent work is running.');
       return;
@@ -1040,11 +1040,11 @@ async function onText(msg, text) {
           `\n\n${updateStatus(UPD_DIR, RESULT_FILE)}\n\n\`update\`: Jarvis + X3 now · \`update tools\`: Claude Code, Codex, Ollama · \`update desk\`: the trading desk (asks first) · \`update everything\`. Every night at 03:15 Jarvis updates himself, the X3 bot, the tools and the PA PC worker when idle.`);
       }
       if (what === 'desk') {
-        pendingDeskUpdate = { by: msg.author.id, at: Date.now() };
+        pendingDeskUpdate = { channel: msg.channelId, by: msg.author.id, at: Date.now() };
         return send(msg.channel, 'Update the trading desk on tradingserver to the newest GitHub main? It restarts the desk (paper only; positions and settings are kept). It refuses if hard-off is latched or tradingserver has local edits, and rolls back if the desk does not stay up. Type `confirm update desk` within 5 minutes.');
       }
       if (cmd === 'confirm update desk') {
-        if (!pendingDeskUpdate || pendingDeskUpdate.by !== msg.author.id || Date.now() - pendingDeskUpdate.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `update desk` first.');
+        if (!pendingDeskUpdate || pendingDeskUpdate.channel !== msg.channelId || pendingDeskUpdate.by !== msg.author.id || Date.now() - pendingDeskUpdate.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `update desk` first.');
         pendingDeskUpdate = null; requestUpdate(['desk']);
         return send(msg.channel, 'Updating the desk now. I\'ll post the result here (about a minute).');
       }
@@ -1061,6 +1061,9 @@ async function onText(msg, text) {
     }
     if (/^confirm\s+restart$/i.test(text.trim())) return send(msg.channel,'Which restart? Use `confirm restart pa pc` or `confirm restart desk` after requesting that restart. Nothing restarted.');
     if (desk.isDeskCommand(text)) { await msg.channel.sendTyping(); return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t),msg.channelId); }
+    // Never turn an unmatched confirmation into agent work or a conversational follow-up.
+    if (/^confirm\b/i.test(text.trim()) && !tasks.isTaskCommand(text))
+      return send(msg.channel, 'I could not match that confirmation. Copy the exact command from the preview in this channel. Nothing ran.');
     const rv = !tasks.isTaskCommand(text) && tasks.revisionFor(text);
     if (rv && rv.task.channel === msg.channelId) {
       const conversation=history.open(msg.channelId);

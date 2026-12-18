@@ -11,8 +11,8 @@ Jarvis opens SSH to the PA PC with a key that can run **only** `jarvis-worker.ps
 | `approve T#` | GitHub backup, agent edits the working folder (no shell, never .vsconfig/.slnx), GitHub backup again; reply has the diff and an undo command | the approve |
 | `checkpoint sixes` (and nightly at 02:00) | backs up the whole working folder to a new GitHub branch `checkpoint/pa-<time>` without changing the folder, the index or the branch | no |
 | `sixes status` | branch, ahead/behind GitHub, changed files, last backup | no |
-| `build sixes` | runs `Build_DevelopmentEditor.bat` (SixesGameEditor, Win64 Development), posts success/failure and the errors | `confirm build` |
-| `push sixes` | pushes the current branch, fast-forward only (never force; refuses if GitHub has newer work) | `confirm push` |
+| `build sixes` | runs `Build_DevelopmentEditor.bat` (SixesGameEditor, Win64 Development), posts success/failure and the errors | `confirm build sixes` |
+| `push sixes` | pushes the current branch, fast-forward only (never force; refuses if GitHub has newer work) | `confirm push sixes` |
 
 Tested on the PA PC, Nov 25: wrong commands refused; `status` and `checkpoint` work (first backup
 `checkpoint/pa-20261125-141931`: 50 files, about 3,000 lines of uncommitted WO45 to WO54 work, folder and index

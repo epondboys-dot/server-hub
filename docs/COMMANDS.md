@@ -326,6 +326,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - Projects: trading, retro, x3, bridges, hub (Jarvis's own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)
 
+### confirm push sixes
+
+- After a preview include the target, e.g. `confirm push sixes`, `confirm commit crease`, `confirm build sixes`, `confirm repair codex`. Use the same account and channel.
+
 ### restart pa pc
 
 - PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. Check `health` after it returns.
@@ -463,7 +467,7 @@ with the existing deploy key and never pushes, merges or touches main. Founders 
 Jarvis: Trading Desk controls (owner decisions 12 and 13).
   desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
   pause desk / resume desk           paper entries off / on (no confirmation)
-  stop desk, restart desk, start desk   ask first. Use confirm stop, confirm restart desk or confirm start within 5 minutes.
+  stop desk, restart desk, start desk   ask first. Use confirm stop desk, confirm restart desk or confirm start desk within 5 minutes.
 The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear
 hard-off, reset, change limits or keys, or touch real money.
 ```
