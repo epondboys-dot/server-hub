@@ -95,6 +95,25 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   let release;
   const held=tasks.exclusive('fixture',assert.fail,()=>new Promise(resolve=>{release=resolve;}));
   try{
+    await merge('confirm tasks reset');
+    assert.match(messages.at(-1),/Nothing to confirm/);
+    await merge('repair claude');
+    assert.match(messages.at(-1),/confirm repair claude/);
+    await merge('confirm repair codex');
+    assert.match(messages.at(-1),/Nothing to confirm/);
+    await merge('confirm repair');
+    assert.match(messages.at(-1),/Nothing ran/);
+    await merge('push sixes');
+    assert.match(messages.at(-1),/confirm push sixes/);
+    for(const phrase of ['confirm push','confirm push crease','confirm push sixes and restart','confirm restart pc']){
+      await merge(phrase);
+      assert.match(messages.at(-1),/Nothing ran/);
+    }
+    await merge('confirm push sixes');
+    assert.match(messages.at(-1),/Queued/);
+    await merge('confirm push sixes');
+    assert.match(messages.at(-1),/Nothing ran/);
+    await merge('clear queue');
     await merge('restart desk');
     assert.match(messages.at(-1),/confirm restart desk/);
     await merge('restart pa pc');

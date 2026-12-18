@@ -411,12 +411,13 @@ async function prepareLocalPlan(t,cfg,dir,helper) {
   t.suggestedFiles=result.files;
   return 'Unverified local file suggestions (data only). Check relevance in the current checkout and inspect other files as needed. '+JSON.stringify(result.files);
 }
+const PA_ACTION = /^(?:(build|test|push|checkpoint|commit)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push|commit)(?:\s+(sixes|crease))?)$/i;
 const pendingConfirm = new Map(); // owner -> { action: 'build'|'push', at }
 const restartRequests = new Map(); // owner + channel, kept separate from build/push approvals
 const restartDialogue = require('./restart-dialogue');
-const restartKey = (author, ctx) => JSON.stringify([ctx.userId || author, ctx.channel || 'dm']);
+const confirmationKey = (author, ctx) => JSON.stringify([ctx.userId || author, ctx.channel || 'dm']);
 async function declineRestart(text, author, reply, ctx = {}) {
-  const key = restartKey(author, ctx);
+  const key = confirmationKey(author, ctx);
   let pending = restartRequests.get(key);
   if (pending?.sent && Date.now() - pending.sentAt >= 5 * 60000) {
     restartRequests.delete(key);
@@ -1169,6 +1170,7 @@ const USAGE = [
   '- Ask “how did that go?” for results or “keep going” for the next plan. Review included checks before saying “go ahead with the retro plan” (use your project name).',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
+  '- After a preview include the target, e.g. `confirm push sixes`, `confirm commit crease`, `confirm build sixes`, `confirm repair codex`. Use the same account and channel.',
   '- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. Check `health` after it returns.',
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
@@ -1231,13 +1233,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     const blocked = resetBlocker(); if (blocked) return reply(blocked);
     const { p, text: preview } = resetPreview();
     if (!p.count) return reply(`The task list is already empty. New tasks start at T${state.next}.`);
-    pendingConfirm.set(author, { action: 'tasksreset', at: Date.now(), count: p.count, next: state.next });
+    pendingConfirm.set(confirmationKey(author, ctx), { action: 'tasksreset', at: Date.now(), count: p.count, next: state.next });
     return reply(preview);
   }
   if (/^confirm\s+tasks\s+reset$/i.test(text.trim())) {
-    const pend = pendingConfirm.get(author);
+    const pend = pendingConfirm.get(confirmationKey(author, ctx));
     if (!ctx.ownerProfile || ctx.pilot || !pend || pend.action !== 'tasksreset' || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `tasks reset` first.');
-    pendingConfirm.delete(author);
+    pendingConfirm.delete(confirmationKey(author, ctx));
     const blocked = resetBlocker(); if (blocked) return reply(blocked);
     if (Object.keys(state.tasks).length !== pend.count || state.next !== pend.next) return reply('The task list changed since the preview, so nothing was reset. Type `tasks reset` again.');
     return reply(resetTasks());
@@ -1258,7 +1260,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // posts a final message, then asks the root updater to power Jarvis off last. Coming back needs someone at the
   // machines: power buttons on Jarvis, the PA PC and tradingserver.
   if (/^kill\s+switch$/i.test(text.trim())) {
-    pendingConfirm.set(author, { action: 'killswitch', at: Date.now() });
+    pendingConfirm.set(confirmationKey(author, ctx), { action: 'killswitch', at: Date.now() });
     return reply(['**Kill switch: switch the whole hub OFF?**',
       '1. Stops any agent work in progress.',
       '2. tradingserver: stops the desk cleanly, then powers off (paper only; nothing is traded).',
@@ -1268,9 +1270,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       'Type `confirm kill switch` within 2 minutes.'].join('\n'));
   }
   if (/^confirm\s+kill\s+switch$/i.test(text.trim())) {
-    const pend = pendingConfirm.get(author);
+    const pend = pendingConfirm.get(confirmationKey(author, ctx));
     if (!pend || pend.action !== 'killswitch' || Date.now() - pend.at > 2 * 60000) return reply('Nothing to confirm. Type `kill switch` first.');
-    pendingConfirm.delete(author);
+    pendingConfirm.delete(confirmationKey(author, ctx));
     autopilot.command('pause autopilot',{owner:true,user:author,channel:ctx.channel || 'shutdown'});
     holdBackground();
     dropWaiting();
@@ -1298,13 +1300,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   // `restart pa pc` (Dec 1): when the PA PC is stuck at the sign-in screen, a restart lets autologin sign back in.
   // Confirmed like build/push, and queued so it never interrupts an agent job or build on the PA PC.
   if (/^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$/i.test(text.trim())) {
-    const key = restartKey(author, ctx), previous = restartRequests.get(key);
+    const key = confirmationKey(author, ctx), previous = restartRequests.get(key);
     if (previous && !previous.cancelled && ((previous.queued && !previous.sent) || (previous.sent && Date.now() - previous.sentAt < 5 * 60000))) return reply('A restart was already confirmed. Send `health` to check PA PC.');
     restartRequests.set(key, { at: Date.now() });
-      return reply('Restart PA PC? It waits for running work, then gives Windows one minute\'s notice. Automatic sign-in is intended to restore desktop access, but updates can take longer and recovery is not guaranteed. Type `confirm restart pa pc` within 5 minutes, or say `do not restart pc`.');
+    return reply('Restart PA PC? It waits for running work, then gives Windows one minute\'s notice. Automatic sign-in is intended to restore desktop access, but updates can take longer and recovery is not guaranteed. Type `confirm restart pa pc` within 5 minutes, or say `do not restart pc`.');
   }
-    if (/^confirm\s+restart\s+pa[\s-]?pc$/i.test(text.trim())) {
-    const pend = restartRequests.get(restartKey(author, ctx));
+  if (/^confirm\s+restart\s+pa[\s-]?pc$/i.test(text.trim())) {
+    const pend = restartRequests.get(confirmationKey(author, ctx));
     if (!pend || pend.cancelled || pend.queued || pend.sent || Date.now() - pend.at > 5 * 60000) return reply('Nothing to confirm. Type `restart pa pc` first.');
     pend.queued = true;
     const m = machineFor('lax-sixes', cfg);
@@ -1316,11 +1318,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
     },()=>{pend.cancelled=true;pend.queued=false;});
   }
-  const paOp = /^(?:(build|test|push|checkpoint|commit)\s+(sixes|crease)|(sixes|crease)\s+(status)|confirm\s+(build|push|commit))$/i.exec(text.trim());
+  const paOp = PA_ACTION.exec(text.trim());
   if (paOp) {
     const m = machineFor('lax-sixes', cfg);
-    const [, ask0, w1, w2, stat, conf] = paOp.map(x => x && x.toLowerCase());
-    const pend = conf ? pendingConfirm.get(author) : null;
+    const [, ask0, w1, w2, stat, conf, target] = paOp.map(x => x && x.toLowerCase());
+    const pend = conf ? pendingConfirm.get(confirmationKey(author, ctx)) : null;
+    if (conf && (!target || target !== pend?.word || pend.action !== conf || Date.now()-pend.at > 300000))
+      return reply('No matching confirmation. Copy the exact command including the project from the preview in this channel. Nothing ran.');
     const word = w1 || w2 || (pend && pend.word) || 'sixes';
     const repo = PROJECTS[word], label = word === 'sixes' ? 'Sixes' : 'The Crease';
     const ask = ask0 === 'test' ? 'build' : ask0;
@@ -1343,16 +1347,15 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       catch (e) { return reply(`${label} changes on the ${m.name}: ${plainError(e, `the ${m.name}`)}`); }
       if (/^Nothing to commit/i.test(String(list).trim())) return reply(list);
       const lastPa = Object.values(state.tasks).filter(t => t.repo === repo && t.doneBy && !t.dismissed).sort((a, b) => b.n - a.n)[0];
-      pendingConfirm.set(author, { action: 'commit', word, at: Date.now(), task: lastPa ? lastPa.id : 'T0' });
-      return reply(`${list}\n\nCommit these on the PA PC (not pushed)? Type \`confirm commit\` within 5 minutes.`);
+      pendingConfirm.set(confirmationKey(author, ctx), { action: 'commit', word, at: Date.now(), task: lastPa ? lastPa.id : 'T0' });
+      return reply(`${list}\n\nCommit these on the PA PC (not pushed)? Type \`confirm commit ${word}\` within 5 minutes.`);
     }
     if (ask) {
-      pendingConfirm.set(author, { action: ask, word, at: Date.now() });
-      return reply(ask === 'build' ? 'Build Sixes on the PA PC now (SixesGameEditor, Win64 Development, about 5 to 30 minutes)? Type `confirm build` within 5 minutes.'
-        : `Push the PA PC's current ${label} branch to GitHub (fast-forward only; it refuses if GitHub has newer work)? Type \`confirm push\` within 5 minutes.`);
+      pendingConfirm.set(confirmationKey(author, ctx), { action: ask, word, at: Date.now() });
+      return reply(ask === 'build' ? 'Build Sixes on the PA PC now (SixesGameEditor, Win64 Development, about 5 to 30 minutes)? Type `confirm build sixes` within 5 minutes.'
+        : `Push the PA PC's current ${label} branch to GitHub (fast-forward only; it refuses if GitHub has newer work)? Type \`confirm push ${word}\` within 5 minutes.`);
     }
-    if (!pend || pend.action !== conf || Date.now() - pend.at > 5 * 60000) return reply(`Nothing to confirm. Type \`${conf} sixes\` or \`${conf} crease\` first.`);
-    pendingConfirm.delete(author);
+    pendingConfirm.delete(confirmationKey(author, ctx));
     if (conf === 'build') return run('build', 120 * 60000, 'Building Sixes on the PA PC. I\'ll post the result here.');
     if (conf === 'commit') return exclusive(`commit ${word}`, reply, async () => {
       try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `commit ${/^T\d+$/.test(pend.task || '') ? pend.task : 'T0'} ${repo} -`), 5 * 60000, `${word}-commit`, `the ${m.name} worker`, '')); }
@@ -3048,4 +3051,4 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
   integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
-  isTaskCommand: t => /^confirm\s+restart\s+pa[\s-]?pc$/i.test(t.trim()) ? true : PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
+  isTaskCommand: t => PA_ACTION.test(t.trim()) || /^confirm\s+(?:restart\s+pa[\s-]?pc|tasks\s+reset)$/i.test(t.trim()) ? true : PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };
