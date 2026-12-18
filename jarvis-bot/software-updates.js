@@ -72,6 +72,9 @@ function nvidiaVersion(winVersion) { const d = String(winVersion || '').replace(
 // ---------- rules ----------
 // Levels: urgent, recommended, hold, later, auto (updates itself), skip.
 const KINDS = [
+  // Open files or connections from the internet, so old versions are a security risk (Dec 17: 7-Zip 19.00 on the
+  // PA PC, years behind, was held as a "big jump"; 7-Zip numbers versions by year).
+  [/^(7zip\.7zip|RARLab\.WinRAR|Giorgiosarto\.PeaZip|Adobe\.Acrobat\.Reader|Foxit\.FoxitReader|SumatraPDF\.SumatraPDF|VideoLAN\.VLC|Notepad\+\+\.Notepad\+\+|PuTTY\.PuTTY|WinSCP\.WinSCP|AnyDesk\.AnyDesk|TeamViewer\.TeamViewer|Oracle\.JavaRuntimeEnvironment|Zoom\.Zoom)\b/i, 'exposed'],
   [/^Tailscale\./i, 'network'],
   [/^Microsoft\.(WindowsInstallationAssistant|WindowsPCHealthCheck)$/i, 'feature'],
   [/^Microsoft\.VisualStudio\./i, 'devbig'],
@@ -85,6 +88,9 @@ const kindOf = id => (KINDS.find(([re]) => re.test(id)) || [null, 'app'])[1];
 function classifyApp(a, machine) {
   const k = kindOf(a.id), c = change(a.version, a.available), item = { machine, name: a.name || a.id, key: a.id, from: a.version, to: a.available, kind: 'app' };
   if (k === 'feature') return { ...item, level: 'skip', why: 'Windows feature-upgrade tool; Windows offers feature upgrades itself when they are ready.' };
+  if (k === 'exposed') return c === 'major'
+    ? { ...item, level: 'urgent', why: 'far behind, and it opens files or connections from the internet; old versions have known security holes.' }
+    : { ...item, level: 'recommended', why: 'opens files or connections from the internet; keep it current.' };
   if (k === 'self') return { ...item, level: 'auto', why: 'updates itself; restart the app.' };
   if (k === 'launcher') return { ...item, level: 'auto', why: 'updates itself when you open it.' };
   if (k === 'network') return { ...item, level: 'recommended', when: 'while you are at the machine', why: 'Jarvis reaches this machine over Tailscale; check it reconnects afterwards.' };
@@ -95,7 +101,7 @@ function classifyApp(a, machine) {
   return { ...item, level: 'recommended', why: k === 'tool' ? 'dev tool, small update.' : 'small update.' };
 }
 function classifyWindowsUpdate(u, machine) {
-  const item = { machine, name: u.title, key: u.kb ? 'KB' + u.kb : u.title, kind: 'windows', restart: u.reboot };
+  const item = { machine, name: u.title, key: u.kb ? 'KB' + u.kb : u.title, kind: 'windows', restart: u.reboot, driver: u.driver };
   const cats = (u.cats || []).join('/');
   if (u.driver) return /NVIDIA|AMD|Radeon|Intel.*(Graphics|Display)/i.test(u.title)
     ? { ...item, level: 'hold', why: 'graphics driver through Windows Update usually lags; use the GPU maker\'s driver instead.' }
@@ -158,8 +164,14 @@ function skip(name, items, dir = STATE_DIR()) {
 
 // ---------- report ----------
 const ICON = { urgent: '🔴 Urgent', recommended: '🟡 Recommended', hold: '⏸️ Hold for now (big changes)', later: '🕓 Later', auto: '✅ Updates itself', skip: '⏭️ Skipped' };
-const label = i => String(i.name).replace(/^Security Intelligence Update for Microsoft Defender.*$/i, 'Defender definitions')
-  .replace(/ - [\d.]+$/, '').replace(/ \((?:64|32)-bit\)$/i, '').replace(/ - KB\d+.*$/, '').slice(0, 60);
+function label(i) {
+  let n = String(i.name);
+  if (/^Security Intelligence Update for Microsoft Defender/i.test(n)) return 'Defender definitions';
+  const drv = i.driver && /^(.+?) - (.+?) - (\d{1,2}\/\d{1,2}\/\d{4})/.exec(n);
+  if (drv) return `${drv[1].replace(/,? (Semiconductor )?(Corp(oration)?|Inc|Co\., Ltd)\.?$/i, '')} ${drv[2]} driver (${drv[3]})`;
+  if (i.from || i.to) n = n.replace(/\s*\b\d+(?:\.\d+){1,3}\b/g, '');   // the version is shown separately
+  return n.replace(/ \((?:64|32)-bit\)$/i, '').replace(/ - KB\d+.*$/, '').replace(/\s+-\s*(?=\(|$)/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 60);
+}
 const ver = i => i.from && i.to ? ` ${i.from} → ${i.to}` : i.to && !String(i.name).includes(i.to) ? ` ${i.to}` : '';
 const plain = i => !i.when && !i.restart && i.kind === 'app';
 // A line the owner can paste in PowerShell at that PC: only plain recommended apps, one winget call each.
@@ -181,7 +193,7 @@ function format(result, { now = Date.now() } = {}) {
       for (const i of single) out.push(`- ${m} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`);
       if (group.length) {
         out.push(`- ${m} · ${group.length} small app update${group.length === 1 ? '' : 's'}: ${names(group).join(', ')}.`);
-        if (/PC$/.test(m)) out.push('  ' + paste(group));
+        if (/PC$/.test(m)) out.push('  ' + paste(group) + (m === 'PA PC' ? ' Paste it when no Jarvis task is running there (`tasks` shows); tasks use Node and Git.' : ''));
       }
     }
   }
