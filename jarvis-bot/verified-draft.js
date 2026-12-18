@@ -40,6 +40,7 @@ async function publish({job,task,owner,allowed,git,push,request,save}) {
     if(base.object?.sha!==t.base||!allowed()||!eligible(job,t)||t.checkedHead!==sha||!preflight(t,git))
       return 'Draft withheld. Check branch history, scope and the current base.';
     await push(slug,branch,sha);
+    t.pushedHead=sha;
     t.pushed=new Date().toISOString();
     save();
     if(!allowed())return 'Branch pushed. Draft creation stopped.';

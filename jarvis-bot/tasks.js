@@ -607,22 +607,29 @@ async function reconcileMerged(cfg, force = false, {reportGaps=false}={}) {
   let found = 0,unavailable=false;
   for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
+    const pushed=t.pushed, revision=t.pushedHead;
+    const current=()=>state.tasks[t.id]===t && !t.merged && t.pushed===pushed && t.pushedHead===revision;
     try {
+      if(revision && !/^[a-f0-9]{40}$/.test(revision)){unavailable=true;continue;}
       const target=t.isolatedCrease&&t.repo===PROJECTS.crease?'master':'main';
       let cmp;
-      try { cmp = await gh(cfg, 'GET', `${slug}/compare/${target}...${encodeURIComponent(branch)}`); }
+      try { cmp = await gh(cfg, 'GET', `${slug}/compare/${target}...${revision || encodeURIComponent(branch)}`); }
       catch (e) { if (!/GitHub 404/.test(e.message)) throw e; } // GitHub may delete a branch after merge.
+      if(!current())continue;
       if (cmp?.ahead_by === 0) {
+        if(revision && cmp.merge_base_commit?.sha!==revision){unavailable=true;continue;}
         t.merged = new Date().toISOString(); t.mergedOutside = true;
         if(cmp.merge_base_commit?.sha)t.mergedHead=cmp.merge_base_commit.sha;
         found++; continue;
       }
-      const head = cmp?.commits?.at(-1)?.sha;
+      const head = revision || cmp?.commits?.at(-1)?.sha;
       if (cmp && !head) continue;
       const prs = await gh(cfg, 'GET', `${slug}/pulls?state=closed&base=${target}&head=${encodeURIComponent(`${owner}:${branch}`)}`);
       const pr = prs.find(p => p.merged_at && p.base?.ref === target && p.head?.ref === branch &&
         p.head.repo?.full_name?.toLowerCase() === slug.toLowerCase() &&
-        (cmp ? p.head.sha === head : !(Date.parse(t.pushed) > Date.parse(p.merged_at))));
+        Number.isFinite(Date.parse(p.merged_at)) && /^[a-f0-9]{40}$/.test(p.head.sha) &&
+        (head ? p.head.sha === head : t.pushed===true || Date.parse(t.pushed)<=Date.parse(p.merged_at)));
+      if(!current())continue;
       if (pr) { t.merged = pr.merged_at; t.mergedHead=pr.head.sha; t.pr = pr.number; t.mergedOutside = true; found++; }
     } catch (e) {
       unavailable=true;
@@ -1752,7 +1759,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
     if(t.builderReason)lines.push(t.builderReason);
-    if (t.pushed) lines.push(`On GitHub as branch \`jarvis/${t.id}\`.`);
+    if (t.pushed) lines.push('Pushed jarvis/'+t.id+(t.pushedHead?' at '+t.pushedHead.slice(0,8):'')+'.');
+    if (t.mergedOutside && t.mergedHead) lines.push('Found on GitHub · merged revision '+t.mergedHead.slice(0,8)+'.');
     if (t.status === 'failed') lines.push(t.plan ? `\`retry ${t.id}\` starts over from the plan in a clean copy (the partial work is replaced); \`discard ${t.id}\` drops it.` : '');
     return reply(lines.filter(Boolean).join('\n'));
   }
@@ -1977,7 +1985,14 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (AUTO_PUSH.has(t.repo) && t.files.length && log !== '(no commits)') {
         if (!/^jarvis\/T\d+$/.test(branch)) throw new Error(`refusing to push ${branch}`);
         let pushed = '';
-        try { git(wt, ['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]); pushed = 'ok'; t.pushed = new Date().toISOString(); save(); } catch (e) { pushed = e.message.slice(0, 300); }
+        try {
+          const sha=git(wt,['rev-parse','refs/heads/'+branch]);
+          git(wt, ['push', 'origin', `${sha}:refs/heads/${branch}`]);
+          pushed = 'ok';
+          t.pushedHead=sha;
+          t.pushed = new Date().toISOString();
+          save();
+        } catch (e) { pushed = e.message.slice(0, 300); }
         const url = remoteWebUrl(src);
         return reply([
           `**${t.id} done** (${t.repo}, ${NAMES[t.doneBy] || ''})`, t.summary, flow.report(t),
@@ -2060,6 +2075,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       const authArgs = token ? ['-c', `http.https://github.com/.extraheader=Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`, '-c', 'credential.helper='] : [];
       execFileSync('git', ['-C', dir, ...authArgs,
         'push', '--quiet', 'origin', `${pushHead}:refs/heads/${branch}`], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      t.pushedHead=pushHead;
       t.pushed = new Date().toISOString(); save();
       const url = remoteWebUrl(src);
       if(t.isolatedCrease)return reply('Pushed '+branch+'. Review on GitHub against master.'+(url?' <'+url+'/compare/master...'+branch+'>':''));
@@ -2202,6 +2218,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     try {
       if (!confirming) {
         const sha = await head();
+        if(t.pushedHead && t.pushedHead!==sha)
+          return reply(t.id+' on GitHub differs from the last push. Review the changed branch on GitHub before merging.');
         const cmp = await gh(cfg, 'GET', `${slug}/compare/main...${sha}`);
         if (!cmp.ahead_by) return reply(`${t.id}'s branch has nothing that isn't already on main.`);
         const warning=evidence.warning(t,sha);
@@ -2214,7 +2232,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (!p || p.author!==author || p.channel!==ctx.channel || Date.now() - p.at > 10 * 60000) return reply(`Send \`merge ${t.id}\` first so you can see what it changes.`);
       pendingMerge.delete(t.id);
       const changed = `The branch or pull request changed since your preview. Send \`merge ${t.id}\` to review it again.`;
-      if (p.slug !== slug || await head() !== p.sha || evidence.warning(t,p.sha)!==p.warning) return reply(changed);
+      if (p.slug !== slug || await head() !== p.sha || (t.pushedHead && t.pushedHead!==p.sha) || evidence.warning(t,p.sha)!==p.warning) return reply(changed);
       const owner = slug.split('/')[0];
       let pr = null, m;
       try {

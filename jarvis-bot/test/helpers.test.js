@@ -214,3 +214,48 @@ test('Jarvis\'s own time limit is reported as running out of time, not as a mach
   assert.match(plainError(new Error('claude exited 143\n(timed out)')), /ran out of time/);
   assert.match(plainError(new Error('ssh: connect to host 10.10.10.87 port 22: Operation timed out'), 'the PA PC'), /couldn't reach the PA PC/);
 });
+
+test('reconciliation follows the exact push across deleted or reused branches and ignores stale requests',async t=>{
+  const s=state(),cfg={JARVIS_PUSH_TOKEN:'fixture'},sha='a'.repeat(40),other='b'.repeat(40);
+  const task={id:'T81',repo:'server-hub',pushed:'2026-12-18T12:00:00Z',pushedHead:sha};
+  s.tasks={T81:task};
+  let mode='different';
+  const requested=[];
+  t.mock.method(global,'fetch',async url=>{
+    requested.push(url);
+    const json=data=>({ok:true,json:async()=>data});
+    if(url.includes('/compare/')){
+      if(mode==='during')task.pushedHead=other;
+      if(mode==='different'||mode==='same')return {ok:false,status:404,json:async()=>({})};
+      return json({ahead_by:0,merge_base_commit:{sha:mode==='wrong-base'?other:sha}});
+    }
+    return json([{number:81,merged_at:'2026-12-18T15:00:00Z',base:{ref:'main'},
+      head:{ref:'jarvis/T81',sha:mode==='same'?sha:other,repo:{full_name:'epondboys-dot/server-hub'}}}]);
+  });
+  for(mode of ['different','wrong-base','during']){
+    assert.equal(await tasks.reconcileMerged(cfg,true),0);
+    assert.equal(task.merged,undefined);
+  }
+  task.pushedHead=sha;
+  mode='same';
+  assert.equal(await tasks.reconcileMerged(cfg,true),1);
+  assert.equal(task.mergedHead,sha);
+  assert.equal(task.pr,81);
+  assert.ok(requested.filter(u=>u.includes('/compare/')).every(u=>u.endsWith('main...'+sha)));
+  s.tasks={};
+});
+
+test('a changed remote branch cannot get a task merge confirmation',async t=>{
+  const s=state(),cfg={JARVIS_PUSH_TOKEN:'fixture'},requests=[],answers=[];
+  s.tasks={T83:{id:'T83',repo:'server-hub',status:'done',channel:'hq',pushed:true,pushedHead:'a'.repeat(40)}};
+  t.mock.method(global,'fetch',async(url,options)=>{
+    requests.push(options.method);
+    return {ok:true,json:async()=>({ref:'refs/heads/jarvis/T83',object:{sha:'b'.repeat(40),type:'commit'}})};
+  });
+  for(const text of ['merge T83','confirm merge T83'])
+    await tasks.handle(text,'owner',cfg,m=>answers.push(m),{ownerProfile:true,channel:'hq'});
+  assert.match(answers[0],/differs from the last push/);
+  assert.match(answers[1],/first so you can see/);
+  assert.deepEqual(requests,['GET']);
+  s.tasks={};
+});
