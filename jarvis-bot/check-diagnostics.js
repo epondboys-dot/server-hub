@@ -67,6 +67,8 @@ const guidance={
 function advice(results) {
   const failed=(results || []).filter(r=>r.status!=='passed' && Object.hasOwn(guidance,r.reason));
   const first=failed.find(r=>!repairable.has(r.reason)) || failed[0];
+  if(first?.reason==='time limit' && ['browser','firefox'].includes(first.key))
+    return 'Browser suite incomplete. Reproduce the affected spec separately, then verify the full suite. A timeout alone does not identify a defect.';
   return first?guidance[first.reason]:'';
 }
 

@@ -22,7 +22,7 @@ const tasks = [
   done('T5', { repair: { before: [{ key: 'unit', status: 'failed', reason: 'lobby overflow test failed' }] } }),
   done('T6', { repair: { before: [{ key: 'layout', status: 'failed', reason: 'phone width overflow' }] } }),
   done('T7', { repair: { before: [{ key: 'unit', status: 'failed', reason: 'save slot null' }] } }),
-  { id: 'T8', repo: 'retro-game-platform', kind: 'look', agent: 'codex', status: 'done', request: 'how do saves work?', plan: 'Saves go to localStorage.', finished: '2026-12-11T10:00:00Z' },
+  { id: 'T8', repo: 'retro-game-platform', kind: 'look', agent: 'codex', status: 'done', request: 'how do saves work?', plan: 'Saves go to localStorage.', acceptedLook:require('node:crypto').createHash('sha256').update('Saves go to localStorage.').digest('hex'), finished: '2026-12-11T10:00:00Z' },
   done('T9', { status: 'failed', checkResults: [{ key: 'unit', status: 'failed' }] }),
   done('T10', { profile: 'founders' }),
   done('T11', { review: { result: 'concern', head: B }, checkedHead: B, base: H }),
@@ -57,7 +57,7 @@ test('the Builder manager proposes agents with a first audit; the owner approves
   const plans = made.find(a => a.id === 'retro-plans');
   assert.equal(plans.status, 'proposed');
   assert.deepEqual(plans.score, { runs: 4, passed: 4 });
-  assert.equal(made.find(a => a.id === 'retro-build').score, undefined, 'building is not graded yet');
+  assert.equal(made.find(a => a.id === 'retro-build').score, undefined, 'build proposals wait for shadow approval');
   assert.deepEqual(made.find(a => a.id === 'retro-review').score, { runs: 3, passed: 2 }, 'said CLEAR every time; one paid review raised a concern');
   // Worked examples never include the lesson being graded.
   const graded = asked.find(q => q.user.includes('Request: fix T1'));
@@ -131,11 +131,11 @@ test('saved training examples teach too, but only accepted, approved or merged p
     meta: { task, kind, verdict, agent: 'claude', repo: 'server-hub', created: '2026-12-01T00:00:00Z', ...extra } });
   const all = workplace.fromExamples([ex('T1', 'look', 'accepted'), ex('T2', 'look', 'rejected'), ex('T7', 'look', 'answered'), ex('T3', 'plan', 'approved'), ex('T3', 'do', 'merged', { files: ['a.js'] }),
     ex('T4', 'plan', 'approved'), ex('T4', 'do', 'failed', { files: ['b.js'] }), ex('T8', 'plan', 'rejected'), ex('T5', 'look', 'accepted', { agent: 'local' }), ex('T6', 'look', 'accepted', { profile: 'founders' }), {}]);
-  assert.deepEqual(all.map(l => l.job + ':' + l.id).sort(), ['build:T3', 'plans:T3', 'plans:T4', 'questions:T1', 'questions:T7']);
+  assert.deepEqual(all.map(l => l.job + ':' + l.id).sort(), ['build:T3', 'plans:T3', 'plans:T4', 'questions:T1']);
   assert.deepEqual(all.find(l => l.job === 'plans' && l.id === 'T3').reference.files, ['a.js']);
   assert.deepEqual(all.find(l => l.job === 'plans' && l.id === 'T4').reference.files, [], 'approved but not merged: graded by the judge');
   const merged = workplace.merge(all, [{ job: 'questions', id: 'T1', at: 5 }, { job: 'questions', id: 'T9', at: 9 }]);
-  assert.equal(merged.length, 6, 'the same task and job counts once');
+  assert.equal(merged.length, 5, 'the same task and job counts once');
 });
 
 test('Dec 16 test pass: short paid runs add up instead of each rounding to 0 min', () => {
@@ -161,4 +161,38 @@ test('Dec 16 test pass: grades from an older grader are redone, and agents get p
   assert.equal(r.agent.graded.T1.v,workplace.GRADER);
   assert.match(seen[0].system,/store is live/);
   assert.equal(seen[0].user,'Question: where do games load from?');
+});
+
+test('shadow builders rehearse with no write tools, no answer leakage and no promotion',async()=>{
+  const {wp,asked}=rig({judgeSays:true});
+  const all=workplace.lessons(tasks).filter(l=>l.job==='build');
+  await wp.propose(all);
+  await assert.rejects(wp.audit('retro-build',all),/approved shadow/);
+  assert.equal(asked.length,0);
+  wp.set('retro-build','shadow');
+  for(let i=0;i<5;i++)assert.deepEqual(await wp.tick(all),[]);
+  const agent=wp.summary(all,[]).agents[0];
+  assert.equal(agent.ready,false);
+  assert.equal(agent.score.passed,9);
+  assert.equal(agent.recent[0].how,'proposal only');
+  assert.ok(asked.every(q=>q.user.includes('regression test')&&!q.system.includes('Fixed '+q.user.match(/fix (T\d+)/)[1]+'\n')));
+  wp.set('retro-build','paused');
+  await assert.rejects(wp.audit('retro-build',all),/approved shadow/);
+});
+test('shared lesson eligibility excludes opted-out, private, revoked and unverified material',()=>{
+  const look=tasks.find(t=>t.id==='T8');
+  for(const extra of [{training:'off'},{repo:'x3-discord-admin-ai'},{repo:'bridges-test'},{summary:'[masked]'},{dismissed:true},{status:'superseded'}])
+    assert.deepEqual(workplace.lessons([done('T100',extra)]),[]);
+  assert.deepEqual(workplace.lessons([{...look,acceptedLook:null},{...look,plan:'different'}]),[]);
+  const home=fs.mkdtempSync(path.join(dir,'history-'));
+  const training=path.join(home,'hub','training');
+  fs.mkdirSync(training,{recursive:true});
+  const example={messages:[{},{content:'Question'},{content:'Old answer'}],
+    meta:{task:'T8',repo:look.repo,agent:'codex',kind:'look',verdict:'accepted'}};
+  fs.writeFileSync(path.join(training,'examples.jsonl'),JSON.stringify(example));
+  const w=require('../workplace-wiring').create({home,cfg:{}});
+  assert.equal(w.lessons([]).length,1);
+  assert.deepEqual(w.lessons([{...look,acceptedLook:null}]),[]);
+  assert.deepEqual(w.lessons([{...look,training:false}]),[]);
+  assert.deepEqual(workplace.fromExamples([{...example,meta:{...example.meta,repo:'bridges-app'}}]),[]);
 });

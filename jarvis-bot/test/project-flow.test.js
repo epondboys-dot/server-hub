@@ -181,3 +181,16 @@ test('follow-ups stay on the same project and channel, and continue plans withou
   assert.equal(received.length,2);
   assert.match(answers.at(-1),/confirm the task number/);
 });
+
+test('Retro full browser checks have separate limits and never convert a timeout into a pass',async()=>{
+  const t=make(),calls=[];
+  t.workflow=flow.propose(t);
+  await flow.verify(t,key=>flow.retroCheck(key,false,async(bin,dir,args,minutes)=>{
+    calls.push([args[0],minutes]);
+    if(args[0]==='browser')throw Error('time limit');
+    return '9 passed';
+  },{helper:'retro-test',wt:'fixture',stopped:()=>false}),()=>{});
+  assert.deepEqual(calls,[['test',10],['build',10],['browser',45],['firefox',45]]);
+  assert.match(flow.report(t),/WebKit failed.*Firefox passed/);
+  assert.match(require('../check-diagnostics').advice(t.checkResults),/affected spec separately/);
+});

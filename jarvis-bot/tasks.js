@@ -63,6 +63,7 @@ const CREASE_NOTE = 'This is The Crease (lacrosse highlight video engine, Python
 const RETRO_NOTE = 'This is Rewind Arcade. Read HANDOFF.md and BUILD_PLAN.md first. When the owner says to move past a blocked check, choose another eligible step. ' +
   'For approved work use /Users/jarvis/bin/retro-test (unit), retro-test build and retro-test browser (WebKit). Only when requested use retro-test firefox (opt-in Firefox). ' +
   'The helper links dependencies from the main clone on first use. Keep independent checks going if a browser is missing. Jarvis handles an approved Firefox download if needed. Never install tools yourself. ' +
+  'When a browser check times out, isolate the failing spec with retro-test browser tests/browser/<file>.spec.js within the approved scope. Inspect the first failing assertion before editing. A targeted pass does not clear the full check. ' +
   'Never deploy, never run the Deploy/Publish/Enable/Invite scripts, never contact the live store, Cloudflare or Supabase.';
 
 const X3_PY = '/Users/jarvis/projects/x3-discord-admin-ai/.venv/bin/python';
@@ -97,7 +98,8 @@ function remoteWebUrl(dir) {
 const HUB_NOTE = 'This is server-hub: the hub\'s own code (the Jarvis bot, the self-updater, setup scripts, the PA PC worker). ' +
   'Check changed files with node --check (JavaScript) and bash -n (shell). Never run install or setup scripts, never use sudo, ' +
   'never read or print tokens or settings files. Read /Library/Logs/hub-update.log and ~/Library/Logs/jarvis-bot.log if a problem needs them. ' +
-  'Your fix reaches the machines only after the owner pushes your branch; the updater then installs it and rolls back if the bot does not stay up.';
+  'For file discovery check the Sweep inventory before searching private chats. For local agent requests check the existing Workplace managers and approval state first. ' +
+  'A push saves a branch. Verify the merge and the running revision separately before reporting installation.';
 const isolatedNote='Isolated Crease development on the Mac from origin/master. Do not access the PA PC, media, credentials or external services. Use synthetic fixtures only. The bot runs Ruff, mypy and pytest.';
 const taskMachine=(t,cfg)=>t.isolatedCrease===true&&t.repo===PROJECTS.crease&&t.machine==='jarvis'?null:machineFor(t.repo,cfg);
 function projectNote(repo) {
@@ -1036,7 +1038,8 @@ function executionGuidance(t) {
   return [
     'Handle routine steps independently. When one step is blocked, continue independent work inside the approved scope. Report what changed, evidence, outstanding blockers and one useful next step in plain language.',
     t.originalMessage ? 'Respect all constraints in the original wording: '+t.originalMessage : '',
-    t.workflow ? flow.preview(t.workflow)+' Jarvis runs these checks after your work. Defer them to Jarvis and do not predict their results. Run any other required scoped checks you can.' : ''
+    t.workflow ? flow.preview(t.workflow)+' Jarvis runs the complete checks after your work. Do not predict their results. Run other required scoped checks you can.' : '',
+    t.repo===PROJECTS.retro && t.workflow?.checks?.includes('browser') ? 'For a browser investigation, run the specific approved WebKit spec yourself before returning. Do not substitute a second handoff note for test evidence. If blocked, state why.' : ''
   ].join(' ');
 }
 

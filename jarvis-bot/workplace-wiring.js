@@ -141,7 +141,9 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
     const file=path.join(home,'hub','training','examples.jsonl');
     let m=0;try{m=fs.statSync(file).mtimeMs;}catch{}
     if(!ex||ex.m!==m){let rows=[];try{rows=fs.readFileSync(file,'utf8').split('\n').map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);}catch{}ex={m,rows};}
-    return workplace.merge(workplace.lessons(tasks),workplace.fromExamples(ex.rows));
+    // Current tasks override a cached export after withdrawal or an opt-out.
+    const current=new Set(tasks.map(t=>t.id));
+    return workplace.merge(workplace.lessons(tasks),workplace.fromExamples(ex.rows.filter(e=>!current.has(e.meta?.task))));
   }
   return {wp,ask,judge,filesOf,diffOf,contextOf,research,tool,where,parseStep,usage,lessons};
 }
