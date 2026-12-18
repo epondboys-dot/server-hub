@@ -28,10 +28,31 @@ test('Retro helper diagnoses missing setup and selects the requested engine with
   fs.mkdirSync(path.dirname(cli),{recursive:true});
   fs.writeFileSync(cli,"console.log(process.env.REWIND_FIREFOX,process.argv.slice(2).join(' '))");
   assert.match(status(home),/Playwright available/);
+  const config=path.join(repo,'playwright.config.js');
+  fs.writeFileSync(config,'  reuseExistingServer: true,');
+  for(const mode of ['firefox','browser']){
+    const result=run(mode);
+    assert.equal(result.status,2);
+    assert.match(result.stderr,/browser isolation missing/);
+    assert.equal(result.stdout,'');
+  }
+  fs.writeFileSync(config,'  reuseExistingServer: false,');
   const firefox=run('firefox');
   assert.equal(firefox.status,0,firefox.stderr);
   assert.match(firefox.stdout,/1 test --project=firefox/);
   assert.match(run('browser').stdout,/--project=webkit/);
   fs.writeFileSync(cli,'process.exit(7)');
   assert.equal(run('firefox').status,7);
+});
+
+test('browser contention does not lead to source repairs or reusing another checkout',()=>{
+  const d=require('../check-diagnostics');
+  for(const line of ['http://127.0.0.1:15173 is already used','Port 15173 is already in use','listen EADDRINUSE']){
+    const reason=d.classify(line);
+    assert.equal(reason,'port in use');
+    const results=[{key:'browser',status:'failed',reason}];
+    assert.equal(d.canRepair(results),false);
+    assert.match(d.advice(results),/Never reuse/);
+  }
+  assert.equal(d.classify('retro-test: browser isolation missing'),'browser isolation missing');
 });
