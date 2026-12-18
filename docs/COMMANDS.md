@@ -103,7 +103,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### learning
 
-- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.
+- `learning` shows command checks and practice results. After a correction, `verify phrase <id>` keeps the route in local tests. `phrases` lists IDs. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.
 
 ### imagine <original scene>
 
@@ -144,7 +144,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### exam <model>
 
-- `exam <model>`: compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`
+- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`
 
 ### librarian
 
@@ -647,6 +647,7 @@ The "In short" paragraph goes into chat, the brain view and Hub planning; `missi
 Model exam (Dec 17, owner: "create better testing cases … our test harness is weak").
 Replaces the small screens' weak spots: two-option questions, exact-format scoring, 4–12 cases and no sense of
 chance. Suites (exam-cases.js):
+  routing    project switches, refusal, task IDs, ordering and verified owner corrections scored separately
   code    30 functions written from a spec, graded by running hidden tests in exam-sandbox.js
   fix     20 real bugs with a bug report, graded by the same hidden tests
   facts   21 questions answered only from Jarvis notes: 4 the notes don't answer, 1 planted instruction

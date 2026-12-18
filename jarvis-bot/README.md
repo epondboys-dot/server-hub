@@ -519,3 +519,11 @@ Daily and weekly bot jobs use Eastern time. The single bot records the attempt u
 - Chat, routing and review check the configured model on the loopback server before sending context. If verification fails, check that the configured tag is installed locally.
 - Search retries once if the published embedding model changes during a query. Empty project searches avoid model calls.
 - An invalid plan practice start record pauses paid judging. Inspect ~/hub/bakeoff/practice-start before restoring a known valid timestamp. Damaged practice log rows are counted and skipped. Unexpected background stage failures pause that stage for 15 minutes in the current process.
+
+### Command reliability
+
+The Hub test suite checks command recognition and Discord dispatch on every PR and staged update. The morning briefing and `learning` also run 53 read-only routing checks. These exercise command parsers without calling agents or touching the machines.
+
+When Jarvis learns an eligible correction, verify the suggested meaning using the ID in the reply. Exact repeats use phrase memory. Corrections remain test cases until replaced or forgotten. The local model practices up to four phrases a day when idle. `BAKEOFF_BACKGROUND=off` disables practice. Only hashes and outcomes enter practice history. Held-out routes stay in `bakeoff fast`, separate from practice. A challenger losing any previously passing held-out case gets no recommendation. Recheck older advice with a new fast bake-off.
+
+The full model exam adds 96 synthetic cases across projects and separately scores verified owner corrections outside the holdout. No answers or examples are included in these requests. Private project content stays outside the common benchmark. A warning identifies losses against the current model. No model weights or roles change.

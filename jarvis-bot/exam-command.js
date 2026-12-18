@@ -29,19 +29,19 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     run={at:now(),models:list,child};
     child.on('exit',code=>{
       const done=run;run=null;
-      const file=path.join(home,'hub','bakeoff','exam-'+new Date(now()).toISOString().slice(0,10)+'.md');
+      const file=path.join(home,'hub','bakeoff','exam-'+new Date(done.at).toISOString().slice(0,10)+'.md');
       let text='';try{text=fs.readFileSync(file,'utf8');}catch{}
       const body=text&&code===0?text.split('\n**Missed**')[0].trim():'The exam stopped'+(code==null?'':' (exit '+code+')')+'. The log is in ~/hub/bakeoff/exam-run.log.';
       post('🧪 **Exam finished** · '+done.models.join(' vs ')+' · '+Math.round((now()-done.at)/60000)+' min\n'+body+
         '\nFull report with misses: ~/hub/bakeoff/'+path.basename(file)).catch?.(()=>{});
     });
-    return '🧪 Exam started: '+list.join(' vs ')+'. Code, hard code, bug fixes, notes questions, bug-catching review, real Jarvis code, patches and Python. '+
+    return '🧪 Exam started: '+list.join(' vs ')+'. Project routing, verified corrections, code, hard code, bug fixes, notes questions, bug-catching review, real Jarvis code, patches and Python. '+
       'About 45-90 minutes; it pauses when Jarvis is warm, and chat may be a few seconds slower while models swap. `exam status` to check, `exam stop` to cancel.';
   }
   function status(){
     if(!run)return 'No exam running. `exam <model>` compares a model with the brain.';
     let last='';try{last=fs.readFileSync(log,'utf8').trim().split('\n').filter(l=>!/^repo (case|skip)/.test(l)).pop()||'';}catch{}
-    let answered=0;try{answered=fs.readFileSync(log,'utf8').split('\n').filter(l=>/ (code|hard|fix|blindfix|facts|repo|repodiff|python) /.test(l)).length;}catch{}
+    let answered=0;try{answered=fs.readFileSync(log,'utf8').split('\n').filter(l=>/ (routing|corrections|code|hard|fix|blindfix|facts|repo|repodiff|python) /.test(l)).length;}catch{}
     return 'Exam running '+Math.round((now()-run.at)/60000)+' min · '+run.models.join(' vs ')+' · '+answered+' answers so far'+(last?' · last: '+last.slice(0,120):'');
   }
   function stop(){

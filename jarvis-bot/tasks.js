@@ -1210,7 +1210,7 @@ const testHooks = { handle: null, runCodex };
 const REMOTE_HELD = /^(?:approve|retry|push|commit|accept)\b|^confirm\b|^go\b/i;
 function handle(...args) {
   const [text, , , reply, ctx] = args;
-  if (ctx?.remote && REMOTE_HELD.test(String(text || '').trim()))
+  if (ctx?.remote && (REMOTE_HELD.test(String(text || '').trim()) || require('./brain-relay').held(text)))
     return reply('That needs your OK in Discord, so I didn’t run it from the brain. Send `' + String(text).trim().slice(0, 80) + '` in HQ #general.');
   return (testHooks.handle || handleCommand)(...args);
 }
@@ -2389,7 +2389,7 @@ function phrasesFor(text, list, max = 40, newest = 10) {
   return [...keep].sort((a, b) => a - b).map(i => list[i]);
 }
 function phraseId(p) {
-  return require('node:crypto').createHash('sha256').update(JSON.stringify([p.text,p.route.intent,p.route.action,p.route.project])).digest('hex').slice(0,12);
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([p.text,p.route.intent,p.route.action||null,p.route.project||null])).digest('hex').slice(0,12);
 }
 function savePhrases(list) {
   fs.mkdirSync(path.dirname(PHRASES_FILE), { recursive: true });
@@ -2411,7 +2411,7 @@ function eligibleMessage(ctx,text,repo,route) {
     training.mayLearn({training:ctx.training,text,repo,route,request:route.request});
 }
 function learnPhrase(text, route, meta = {}) {
-  if (!norm(text) || text.length > 200 || !training.mayLearn({ ...meta, text, route })) return false;
+  if (require('./brain-relay').held(text) || !norm(text) || text.length > 200 || !training.mayLearn({ ...meta, text, route })) return false;
   const all=loadPhrases();
   if(meta.source==='correction' && all.some(p=>norm(p.text)===norm(text) && p.source!=='correction'))return false;
   const list = all.filter(p => norm(p.text) !== norm(text));
@@ -2435,7 +2435,7 @@ function recentTasksText(limit = 8, channel) {
 async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null, channel) {
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = require('./router-prompt').systemPrompt(actions);
-  const learned = phrasesFor(text, loadPhrases().filter(p=>reusable(p.route,actions))).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
+  const learned = phrasesFor(text, loadPhrases().filter(p=>!require('./brain-relay').held(p.text) && reusable(p.route,actions))).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
     `Current focus project: ${focus ? NAME_OF[focus] : 'none'}`,
@@ -2673,7 +2673,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
     return true;
   }
   // Exact repeat of a learned phrase: no model needed.
-  const known = loadPhrases().find(p => norm(p.text) === norm(t0) && reusable(p.route,actions));
+  const known = !require('./brain-relay').held(t0) && loadPhrases().find(p => norm(p.text) === norm(t0) && reusable(p.route,actions));
 
   // Cheap pre-check: is a project word in the message? Then it can set the focus even for chat.
   // Addressing him by name ("Jarvis, what's next on the goalie clear?") is not a project word (Dec 3 sweep).
@@ -2735,8 +2735,9 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (repo) { state.focus[channel] = repo; save(); }
   // A correction teaches the router what the previous message meant.
   if (!ctx.noClarify && c.corrects && prev && Date.now() - prev.at < 10 * 60000 && c.intent !== 'chat' && JSON.stringify(prev.route) !== JSON.stringify({ intent: c.intent, action: c.action || null, project: c.project || null })) {
+    const correction = {text:prev.text,route:c};
     if (prev.learnable && reusable(c,actions) && eligibleMessage(ctx,t0,repo || focus,c) &&
-        learnPhrase(prev.text, c, {source:'correction',profile:'owner'})) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. (\`phrases\` to review, \`forget phrase <n>\` if I got that wrong.)`);
+        learnPhrase(prev.text, c, {source:'correction',profile:'owner'})) await reply(`Got it. Next time "${short(prev.text, 80)}" means ${describeRoute(c, actions)}. If correct, send \`verify phrase ${phraseId(correction)}\` to keep it as a regression check. Review with \`phrases\`.`);
   }
   // Only the project was corrected ("no, I meant Crease"): rerun the previous request, with its agent/effort words,
   // on the right project, and drop the one task that request made in the wrong one (stopping it if it is still being
