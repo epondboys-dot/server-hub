@@ -18,7 +18,7 @@ function brief(md=text()){
 // Discord reply: the short version, the owner's asks as headings only, the rules and the known gaps.
 function reply(md=text()){
   if(!md)return 'No mission file is installed yet. It lives in MISSION.md in server-hub.';
-  const bullets=s=>section(md,s).split('\n').filter(l=>/^(?:- |\d+\. )/.test(l)).map(l=>l.replace(/\*\*([^*]+)\*\*/g,'$1'));
+  const bullets=s=>section(md,s).split(/\r?\n/).filter(l=>/^(?:- |\d+\. )/.test(l)).map(l=>l.replace(/\*\*([^*]+)\*\*/g,'$1'));
   const asks=bullets('What the owner has asked for').map(l=>l.replace(/^- ([^.]+\.).*$/,'- $1'));
   return ['**Jarvis mission**',brief(md),'','**What you asked for**',...asks,'','**Known gaps**',...bullets('Known gaps \\(.*?\\)'),
     '','Rules and measures: MISSION.md in server-hub.'].join('\n').slice(0,1900);
