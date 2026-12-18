@@ -90,4 +90,24 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.equal(sent.at(-1).components[0].components[0].custom_id,'pocket:v1:open');
   assert.equal(sent.at(-1).embeds,undefined);
   assert.equal(probes.length,5);
+  // Exercise the real Discord dispatch order with both targets pending.
+  const tasks=require('../tasks');
+  let release;
+  const held=tasks.exclusive('fixture',assert.fail,()=>new Promise(resolve=>{release=resolve;}));
+  try{
+    await merge('restart desk');
+    assert.match(messages.at(-1),/confirm restart desk/);
+    await merge('restart pa pc');
+    assert.match(messages.at(-1),/confirm restart pa pc/);
+    await merge('confirm restart');
+    assert.match(messages.at(-1),/Nothing restarted/);
+    assert.equal(tasks.busyLabel(),'fixture');
+    await merge('confirm restart pa pc');
+    assert.match(messages.at(-1),/Queued/);
+    await merge('do not restart pc');
+    assert.match(messages.at(-1),/will not restart/);
+  }finally{
+    await merge('clear queue');
+    release();await held;
+  }
 });

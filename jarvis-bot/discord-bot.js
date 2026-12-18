@@ -1059,7 +1059,8 @@ async function onText(msg, text) {
       if (what === 'everything' || what === 'all') tasks.whenIdle(async () => send(msg.channel, await tasks.workerOp('tools', cfg)).catch(() => {}));
       return;
     }
-    if (desk.isDeskCommand(text)) { await msg.channel.sendTyping(); return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t)); }
+    if (/^confirm\s+restart$/i.test(text.trim())) return send(msg.channel,'Which restart? Use `confirm restart pa pc` or `confirm restart desk` after requesting that restart. Nothing restarted.');
+    if (desk.isDeskCommand(text)) { await msg.channel.sendTyping(); return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t),msg.channelId); }
     const rv = !tasks.isTaskCommand(text) && tasks.revisionFor(text);
     if (rv && rv.task.channel === msg.channelId) {
       const conversation=history.open(msg.channelId);

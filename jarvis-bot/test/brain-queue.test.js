@@ -42,7 +42,7 @@ test('clear queue releases knowledge, restart, planning and approval reservation
     await handle('plan sixes check the queue',{origin});
     await learn({},reply);
     await handle('restart pa pc');
-    await handle('confirm restart');
+    await handle('confirm restart pa pc');
     assert.equal(origin.waiting,1);
     assert.equal(learn.isQueued(),true);
     assert.equal(task.queued,true);
