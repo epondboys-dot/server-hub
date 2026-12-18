@@ -533,3 +533,9 @@ The full model exam adds 96 synthetic cases across projects and separately score
 With health checks enabled, a confirmed PA restart starts a read-only watch at dispatch. Jarvis checks every two minutes for a new Windows boot timestamp, desktop sign-in, SSH and agent availability. It posts to HQ when verified or reports missing evidence after 20 minutes. The watch survives bot updates. Older workers without a boot timestamp cannot prove a restart. Jarvis never repeats the restart automatically.
 
 Owner chat checks explicit project names before starting model-routed work. A simple read-only lookup can use the named project and original question. Conflicting plans stop for clarification. Project answers expire after 15 minutes and must come from the same speaker and channel. A generic refusal prevents new work. Use the specific cancellation command for already queued work.
+
+### Recovering stalled work
+
+For a browser timeout, reproduce the individual spec and inspect the earliest failed assertion. A full run still needs its own passing evidence. The Retro helper gets up to 45 minutes per automated browser suite and 10 minutes for each unit or build step. Preserve explicit owner exclusions.
+
+Use the Sweep view for existing project artifacts before asking an agent to read private chat history. The PA inventory refresh runs the worker updater first. Listing a file does not copy its contents. For agent development, check Workplace first. An approved shadow builder proposes an implementation and regression check against a past verified change. Only the judge sees the reference for that task. The exercise cannot edit files, run the proposed code or qualify a builder for promotion.

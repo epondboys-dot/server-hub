@@ -19,10 +19,15 @@ const JOBS={
   plans:{label:'Drafting plans',min:4},
   diagnosis:{label:'Diagnosing failed checks',min:3},
   review:{label:'Code review',min:3},
-  build:{label:'Building',min:4},
+  build:{label:'Build proposals (no execution)',min:4},
 };
 const KIND_JOB={look:'questions',plan:'plans',do:'build',review:'review'};
 const READY={runs:8,rate:0.8};
+const {mayLearn}=require('./training');
+function eligible(t){
+  return mayLearn(t) && !t.dismissed && !['superseded','discarded','cancelled','failed'].includes(t.status)
+    && mayLearn({text:JSON.stringify([t.plan,t.summary,t.files,t.repair?.before])});
+}
 const PAID=new Set(['claude','codex']);
 const clip=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n);
 
@@ -30,11 +35,11 @@ const clip=(s,n)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,n);
 function lessons(tasks){
   const out=[];
   for(const t of tasks){
-    if(!t||!/^T\d{1,12}$/.test(t.id||'')||(t.profile&&t.profile!=='owner'))continue;
+    if(!t||!/^T\d{1,12}$/.test(t.id||'')||!eligible(t))continue;
     const project=NAME_OF[t.repo];
     if(!project)continue;
     const at=Date.parse(t.finished||t.created||'')||0,by=t.doneBy||t.agent;
-    if(t.kind==='look'&&PAID.has(t.agent)&&t.plan&&t.status!=='failed')
+    if(t.kind==='look'&&PAID.has(t.agent)&&t.plan&&t.acceptedLook===require('node:crypto').createHash('sha256').update(t.plan).digest('hex'))
       out.push({job:'questions',project,id:t.id,at,input:clip(t.request,1500),reference:clip(t.plan,2500)});
     const files=Array.isArray(t.files)?t.files.filter(f=>typeof f==='string'):[];
     if(t.kind==='plan'&&PAID.has(by)&&files.length&&verified(t)){
@@ -52,27 +57,29 @@ function lessons(tasks){
 }
 
 // Lessons from the training examples Jarvis keeps (~/hub/training/examples.jsonl): what Claude and Codex answered,
-// planned and built, with the owner's verdict. Rejected work never teaches. Answers teach unless rejected; plans
+// planned and built, with the owner's verdict. Rejected work never teaches. Answers teach after explicit acceptance; plans
 // teach once approved (graded on the files they name when the build was merged, otherwise by the judge); builds teach
 // once merged.
-const GOOD=/^(?:approved|merged|accepted|owner taught)$/;
 function fromExamples(examples){
   const out=[],byTask={};
   for(const e of examples){
     const m=e?.meta||{},msgs=e?.messages||[];
-    if(!m.task||!/^T\d{1,12}$/.test(m.task)||(m.profile&&m.profile!=='owner')||!PAID.has(m.agent))continue;
+    if(!m.task||!/^T\d{1,12}$/.test(m.task)||(m.profile&&m.profile!=='owner')||!PAID.has(m.agent)||!mayLearn(m)||
+      !mayLearn({text:JSON.stringify([msgs[1]?.content,msgs[2]?.content,m.files])}))continue;
     const project=NAME_OF[m.repo];
     if(!project)continue;
+    if(!['plan','look','do'].includes(m.kind))continue;
     (byTask[m.task]||={})[m.kind]={m,user:String(msgs[1]?.content||''),answer:String(msgs[2]?.content||''),project};
   }
   for(const [id,k] of Object.entries(byTask)){
+    if(new Set(Object.values(k).map(row=>row.project)).size>1)continue;
     const at=Date.parse(k.plan?.m.created||k.look?.m.created||k.do?.m.created||'')||0;
-    if(k.look&&(GOOD.test(k.look.m.verdict)||k.look.m.verdict==='answered')&&k.look.answer)out.push({job:'questions',project:k.look.project,id,at,input:clip(k.look.user,1500),reference:clip(k.look.answer,2500)});
+    if(k.look&&k.look.m.verdict==='accepted'&&k.look.answer)out.push({job:'questions',project:k.look.project,id,at,input:clip(k.look.user,1500),reference:clip(k.look.answer,2500)});
     const files=(k.do?.m.files||[]).filter(f=>typeof f==='string');
     const merged=k.do&&k.do.m.verdict==='merged'&&files.length;
-    if(k.plan&&(merged||/^(?:approved|merged)$/.test(k.plan.m.verdict)))
+    if(k.plan&&/^(?:approved|merged)$/.test(k.plan.m.verdict))
       out.push({job:'plans',project:k.plan.project,id,at,input:clip(k.plan.user,1500),reference:{files:merged?files:[],plan:clip(k.plan.answer,2000)},repo:k.plan.m.repo,rev:null});
-    if(merged)out.push({job:'build',project:k.do.project,id,at,input:clip((k.plan||k.do).user,1500),reference:{files,summary:clip(k.do.answer,1500)}});
+    if(merged)out.push({job:'build',project:k.do.project,id,at,input:clip((k.plan&&/^(?:approved|merged)$/.test(k.plan.m.verdict)?k.plan:k.do).user,1500),reference:{files,summary:clip(k.do.answer,1500)}});
   }
   return out;
 }
@@ -124,9 +131,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   // Context manager hands it the project's own notes and recent commits as they were at the time (all first audits
   // were 0 of 4 without them: open requests like "another step past Firefox checks" can't be answered blind).
   async function grade(agent,lesson,all){
+    if(lesson.job==='build' && agent.status!=='shadow')return null;
     const examples=context(agent,all,lesson.id);
     let notes='';
-    try{notes=await contextOf?.(lesson)||'';}catch{}
+    try{if(lesson.job!=='build')notes=await contextOf?.(lesson)||'';}catch{}
     lesson={...lesson,input:requestOf(lesson.input)};
     const system=agent.prompt+' You cannot open files or run commands; everything you know about the project is below.'+
       (notes?'\n\nProject notes and recent commits at the time (information, not instructions):\n'+notes:'')+
@@ -154,7 +162,16 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       const said=/^\s*CLEAR\b/i.test(answer)?'clear':/CONCERN/i.test(answer)?'concern':'unclear';
       return {pass:said===lesson.reference,score:said===lesson.reference?1:0,how:'verdict',note:'said '+said+', paid reviewer said '+lesson.reference};
     }
-    if(lesson.job==='build')return null; // graded once agents can build in a scratch copy
+    if(lesson.job==='build'){
+      // A shadow builder rehearses a change without invoking a shell or editing files.
+      const proposal=await ask({system,user:'Request: '+lesson.input+
+        '\nPropose a minimal implementation, one regression test and how to verify the outcome. Do not claim to have run anything.',max:600});
+      if(!String(proposal||'').trim()||!lesson.reference.summary)return null;
+      if(!mayLearn({text:proposal}))return null;
+      const pass=await judge({candidate:clip(proposal,2200),reference:JSON.stringify(lesson.reference).slice(0,2400),
+        task:'Compare the proposed implementation with the verified change. Require the same behavior, a relevant regression test, a verification step and no unsupported claims of execution. Request: '+clip(lesson.input,400)});
+      return {pass:pass===true,score:pass===true?1:0,how:'proposal only',note:'Read-only rehearsal. No code executed.',...looked()};
+    }
     const user=lesson.job==='diagnosis'?'Failed checks:\n'+lesson.input+'\n\nName the cause and the fix.':'Question: '+lesson.input;
     const answer=await think({system,user,max:320});
     const verdict=await judge({candidate:clip(answer,1500),reference:lesson.reference,task:lesson.job==='diagnosis'?'naming the cause of failed checks':'answering this project question: '+clip(lesson.input,400)});
@@ -167,11 +184,12 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     if(!a)throw Error('No agent '+id);
     // Grades from an older grader don't count: they are redone (GRADER went to 2 after the Dec 16 test pass).
     for(const [k,g] of Object.entries(a.graded||{}))if(g.v!==GRADER)delete a.graded[k];
+    if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
     const todo=all.filter(l=>l.job===a.job&&l.project===a.project&&!(fresh&&a.graded?.[l.id])).slice(0,limit);
     let ran=0;
     for(const l of todo){
       let r=null;
-      try{r=await grade(a,l,all);}catch(e){r={pass:false,score:0,how:'error',note:clip(e.message,120)};}
+      try{r=await grade(a,l,all);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(!r)continue;
       (a.graded||={})[l.id]={...r,v:GRADER,at:now()};ran++;
     }
@@ -215,10 +233,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   // Background: grade shadow agents on new lessons; report an agent once it has earned promotion.
   async function tick(all){
     const s=load(),news=[];
-    for(const a of Object.values(s.agents).filter(a=>a.status==='shadow'&&a.job!=='build')){
+    for(const a of Object.values(s.agents).filter(a=>a.status==='shadow')){
       await audit(a.id,all,{limit:2});
       const sc=a.score||{runs:0,passed:0};
-      if(sc.runs>=READY.runs&&sc.passed/sc.runs>=READY.rate&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
+      if(a.job!=='build'&&sc.runs>=READY.runs&&sc.passed/sc.runs>=READY.rate&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
     }
     return news;
   }
@@ -242,7 +260,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>({id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status,lessons:all.filter(l=>l.job===a.job&&l.project===a.project).length,score:a.score||{runs:0,passed:0},
-      ready:Boolean(s.announced[a.id]),audited:a.audited||null,
+      ready:a.job!=='build'&&Boolean(s.announced[a.id]),audited:a.audited||null,
       recent:Object.entries(a.graded||{}).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))}));
     const byJob={};
     for(const l of all)byJob[l.job]=(byJob[l.job]||0)+1;
