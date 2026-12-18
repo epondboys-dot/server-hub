@@ -42,6 +42,45 @@ function setup() {
 }
 
 // ---- "go" ----
+test('owner routing catches project drift and refusals before learning or starting work',async()=>{
+  const {calls,replies,channel,s,add}=setup();
+  const say=text=>tasks.converse(text,'owner',{},async m=>replies.push(m),{channel,ownerProfile:true,history:[]});
+  route={intent:'work',project:'sixes',request:'wrong work'};
+  for(const t of ['Do not merge anything','No thanks','fix the menu in retro','fix the form in Bridges test copy']) await say(t);
+  assert.deepEqual(calls,[]);
+  assert.equal(s.focus[channel],undefined);
+  route={intent:'look',project:'sixes',request:'wrong question'};
+  await say('Where is the menu in Retro?');
+  assert.deepEqual(calls,['look retro Where is the menu in Retro?']);
+  add('lax-sixes','done',{profile:'owner'});
+  await say('push it');
+  assert.match(replies.at(-1),/outside the current project/);
+  assert.equal(calls.length,1);
+  route=null;
+});
+test('owner reports bypass a bad model and never execute padded follow-ups',async()=>{
+  const {channel,calls}=setup();
+  const actions=Object.fromEntries(['machine_health','machine_recovery','sixes_status'].map(k=>[k,{run:async()=>calls.push(k)}]));
+  route={intent:'work',project:'retro'};
+  const before=requests.length;
+  for(const t of ["How's the battery?",'Did the PA PC reboot?',"What's new with Sixes?"])
+    await tasks.converse(t,'owner',{},async()=>{},{channel,ownerProfile:true,actions,history:[]});
+  assert.deepEqual(calls,['machine_health','machine_recovery','sixes_status']);
+  assert.equal(requests.length,before);
+  route=null;
+});
+test('a project clarification belongs only to the original speaker',async()=>{
+  const {channel,calls}=setup();
+  const say=(text,userId)=>tasks.converse(text,'owner',{},async()=>{},{channel,userId,ownerProfile:true,history:[]});
+  route={intent:'work',request:'fix the menu'};
+  await say('fix the menu','a');
+  route={intent:'chat'};
+  await say('retro','b');
+  assert.deepEqual(calls,[]);
+  await say('hub','a');
+  assert.deepEqual(calls,['plan hub fix the menu']);
+  route=null;
+});
 test('dismissed plans and finished tasks are not implicit targets; restoring a plan makes it eligible again', async () => {
   const { say, calls, replies, add, channel } = setup();
   const plan = add('server-hub', 'planned', { dismissed: true });

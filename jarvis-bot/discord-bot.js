@@ -1292,6 +1292,12 @@ async function morning(day) {
 
 // Every job claims its own Eastern calendar day before doing any work.
 setInterval(()=>{
+  if(client.isReady() && cfg.HEALTH_CHECKS!=='off'){
+    require('./pa-recovery').tick(
+      async()=>health.parseHealth(await tasks.workerOp('health',cfg,60000)),
+      async message=>send(await homeChannel(),message)
+    ).catch(()=>console.error('PA recovery follow-up unavailable.'));
+  }
   const slot=clock(new Date());
   const run=(key,work)=>jobs.run(key,slot,work);
   run('backup',async()=>{
