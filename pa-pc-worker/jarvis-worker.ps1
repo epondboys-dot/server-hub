@@ -341,7 +341,8 @@ switch ($action) {
           @{ name = $_.FriendlyName; health = "$($_.HealthStatus)"; temp = $r.Temperature; wear = $r.Wear } }) } catch {}
     try { $h.volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.Size -gt 0 } | ForEach-Object { @{ drive = "$($_.DriveLetter):"; freeGB = [math]::Round($_.SizeRemaining / 1GB); sizeGB = [math]::Round($_.Size / 1GB) } }) } catch {}
     try { $os = Get-CimInstance Win32_OperatingSystem; $h.memFreeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1); $h.memTotalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-          $h.uptimeHours = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1) } catch {}
+          $h.uptimeHours = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
+          $h.bootTimeMs = ([DateTimeOffset]$os.LastBootUpTime).ToUnixTimeMilliseconds() } catch {}
     try { $h.cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average } catch {}
     # Who is signed in at the desktop: Codex jobs run there (codex-runner.ps1). Empty = sitting at the sign-in screen.
     try { $h.desktopUser = "$((Get-CimInstance Win32_ComputerSystem).UserName)" } catch {}

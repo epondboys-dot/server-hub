@@ -527,3 +527,9 @@ The Hub test suite checks command recognition and Discord dispatch on every PR a
 When Jarvis learns an eligible correction, verify the suggested meaning using the ID in the reply. Exact repeats use phrase memory. Corrections remain test cases until replaced or forgotten. The local model practices up to four phrases a day when idle. `BAKEOFF_BACKGROUND=off` disables practice. Only hashes and outcomes enter practice history. Held-out routes stay in `bakeoff fast`, separate from practice. A challenger losing any previously passing held-out case gets no recommendation. Recheck older advice with a new fast bake-off.
 
 The full model exam adds 96 synthetic cases across projects and separately scores verified owner corrections outside the holdout. No answers or examples are included in these requests. Private project content stays outside the common benchmark. A warning identifies losses against the current model. No model weights or roles change.
+
+### Checking the result
+
+With health checks enabled, a confirmed PA restart starts a read-only watch at dispatch. Jarvis checks every two minutes for a new Windows boot timestamp, desktop sign-in, SSH and agent availability. It posts to HQ when verified or reports missing evidence after 20 minutes. The watch survives bot updates. Older workers without a boot timestamp cannot prove a restart. Jarvis never repeats the restart automatically.
+
+Owner chat checks explicit project names before starting model-routed work. A simple read-only lookup can use the named project and original question. Conflicting plans stop for clarification. Project answers expire after 15 minutes and must come from the same speaker and channel. A generic refusal prevents new work. Use the specific cancellation command for already queued work.

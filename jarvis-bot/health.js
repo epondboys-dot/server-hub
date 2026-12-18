@@ -301,4 +301,4 @@ const HELP = [
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { collect, format, oneLine, alerts, HELP, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };

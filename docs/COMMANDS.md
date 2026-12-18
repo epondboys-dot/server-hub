@@ -336,7 +336,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### restart pa pc
 
-- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. Check `health` after it returns.
+- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. With health checks enabled, I watch for a new boot and report recovery in HQ.
 
 ### kill switch
 

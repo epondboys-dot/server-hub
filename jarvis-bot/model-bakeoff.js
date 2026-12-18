@@ -703,4 +703,11 @@ async function practiceRoutes(cfg,phrases,dir=hub()) {
     } finally { controller=undefined; }
   });
 }
-Object.assign(module.exports,{practiceRoutes,routeSummary,practiceStart});
+function missedRoutes(cfg,phrases,dir=hub()){
+  if(cfg.BAKEOFF_BACKGROUND==='off')return new Set();
+  const verified=phrases.filter(p=>p.source==='verified'&&p.profile==='owner');
+  if(!verified.length)return new Set();
+  try{return feedback.missed(dir,feedback.candidates(verified,tag(roles(cfg).fast),heldOut));}
+  catch{return new Set();}
+}
+Object.assign(module.exports,{practiceRoutes,routeSummary,practiceStart,missedRoutes});

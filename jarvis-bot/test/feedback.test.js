@@ -4,6 +4,22 @@ const test=require('node:test'), assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const f=require('../feedback');
 const phrase={text:'show current power readings',route:{intent:'action',action:'machine_health',project:'hub'}};
+test('only related verified misses get temporary priority within the existing phrase limit',async t=>{
+  const dir=temp(t),now=Date.now(), verified={...phrase,source:'verified',profile:'owner'};
+  const pool=f.candidates([verified],'a',()=>false);
+  await f.drill(dir,pool,async()=>false,now);
+  const misses=f.missed(dir,pool,now);
+  assert.ok(misses.has(phrase.text));
+  assert.equal(f.missed(dir,f.candidates([verified],'b',()=>false),now).size,0);
+  assert.equal(f.missed(dir,f.candidates([verified],'a',()=>true),now).size,0);
+  const list=[{text:'other'},verified,...Array.from({length:50},(_,i)=>({text:'power '+i}))];
+  const select=text=>require('../tasks').phrasesFor(text,list,40,10,misses);
+  assert.equal(select('power state')[0],verified);
+  assert.equal(select('power state').length,40);
+  assert.ok(!select('folder report').includes(verified));
+  await f.drill(dir,pool,async()=>true,now+86400000);
+  assert.equal(f.missed(dir,pool,now+86400000).size,0);
+});
 function temp(t) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'feedback-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

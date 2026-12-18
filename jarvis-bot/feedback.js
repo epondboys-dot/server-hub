@@ -96,4 +96,15 @@ function report(dir,pool,now=Date.now()) {
     ', '+errors+' incomplete. '+(paired ? paired+' retested, '+fixed+' improved, '+slipped+' regressed, '+repeat+' repeated miss'+(repeat===1?'':'es')+'.' : 'No paired results yet.')+
     (repeat ? ' Review: '+[...misses].map(([k,n])=>k+' ('+n+')').join(', ')+'.' : '')+retention;
 }
-module.exports={experience,candidates,drill,report};
+// Only completed comparisons count. A transport failure isn't a routing mistake.
+function missed(dir,pool,now=Date.now()){
+  const failed=new Set();
+  for(const row of history(dir,now)){
+    const p=pool.get(row.key);
+    if(!p?.verified || typeof row.pass!=='boolean')continue;
+    if(row.pass)failed.delete(p.text);
+    else failed.add(p.text);
+  }
+  return failed;
+}
+module.exports={experience,candidates,drill,report,missed};

@@ -1177,7 +1177,7 @@ const USAGE = [
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
   '- After a preview include the target, e.g. `confirm push sixes`, `confirm commit crease`, `confirm build sixes`, `confirm repair codex`. Use the same account and channel.',
-  '- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. Check `health` after it returns.',
+  '- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. With health checks enabled, I watch for a new boot and report recovery in HQ.',
   '- `kill switch` (you confirm): switches the whole hub OFF (tradingserver, PA PC, then Jarvis). Power buttons bring it back.',
   '- Sixes: `sixes status` · `checkpoint sixes` (backup, also nightly at 02:00) · `build sixes` · `commit sixes` · `push sixes` (these three ask you to confirm)',
   '- **Send me a photo or screenshot** with a plain question (or none): my local eyes answer, nothing leaves the Mac. With project work ("fix this on retro", "think: …") it goes to the agents as before.',
@@ -1320,6 +1320,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if (pend.cancelled) return;
       pend.sent = true; // An SSH failure may occur after Windows received the command; never promise cancellation.
       pend.sentAt = Date.now();
+      if(cfg.HEALTH_CHECKS!=='off'){
+        try { require('./pa-recovery').start(pend.sentAt); }
+        catch { console.error('Could not schedule PA recovery check.'); }
+      }
       try { return reply(await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, 'reboot T0 lax-sixes -'), 60000, 'pa-reboot', 'the PA PC worker', '')); }
       catch (e) { return reply(`PA PC restart: ${plainError(e, 'the PA PC')}`); }
     },()=>{pend.cancelled=true;pend.queued=false;});
@@ -1538,7 +1542,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (ctx.pilot && (!proj || proj.repo!==ctx.pilot.repo || v!=='plan')) return;
     if (!proj) {
       const req = words.join(' ').trim();
-      if (req) { pendingAsk.set(ctx.channel || 'dm', { kind: v, request: req }); return reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`); }
+      if (req) { pendingAsk.set(confirmationKey(author,ctx), { at:Date.now(), kind: v, request: req }); return reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`); }
       return reply(`Usage: \`plan <${PROJECT_LIST}> <what you want>\``);
     }
     const restWords = words.filter((_, i) => i !== pi).filter((w, i) => !(i === pi - 1 && /^(for|on|in)$/i.test(w)));
@@ -2332,7 +2336,7 @@ const PROJECT_APPROVAL = /^(?:go ahead with|approve|run|do) (?:the )?([\w-]+) pl
 const APPROVE_RE = /^(yes|yeah|yep|yup|go|go ahead|go for it|do it|approve|approved|ok go|ok do it|run it|send it|ship it|proceed|sounds good|lets do it|let's do it|lgtm)[.! ]*$/i;
 const STOP_RE = /^(stop|cancel|stop it|cancel it|abort)[.! ]*$/i;
 
-const pendingAsk = new Map(); // channel -> request waiting for "which project?"
+const pendingAsk = new Map(); // speaker + channel -> request waiting for "which project?"
 const pendingClarify = new Map(); // channel -> message waiting for the answer to a clarifying question
 
 // Answers or changes for one waiting plan (owner, Dec 2: "T49: yes. Use the policy. ... Make those changes then I
@@ -2375,7 +2379,14 @@ function loadPhrases() { try { return JSON.parse(fs.readFileSync(PHRASES_FILE, '
 // plus the newest few, in the order they were taught.
 const PHRASE_STOP = new Set('a an the i me my we our you your it its is are was be to of on in for and or what whats how hows do does did can could would should please jarvis hey ok okay'.split(' '));
 function phraseWords(s) { return new Set(String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 1 && !PHRASE_STOP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, '') || w)); }
-function phrasesFor(text, list, max = 40, newest = 10) {
+function phrasesFor(text, list, max = 40, newest = 10, misses = new Set()) {
+  if(misses.size){
+    const words=phraseWords(text);
+    const priority=list.filter(p=>p.source==='verified' && misses.has(p.text) &&
+      [...phraseWords(p.text)].some(w=>w.length>=4 && words.has(w))).slice(-Math.min(3,max));
+    if(priority.length)return [...priority,...phrasesFor(text,list.filter(p=>!priority.includes(p)),max-priority.length,Math.min(newest,max-priority.length))];
+  }
+  if(max<=0)return [];
   if (list.length <= max) return list;
   const want = phraseWords(text);
   const scored = list.map((p, i) => {
@@ -2432,10 +2443,12 @@ function recentTasksText(limit = 8, channel) {
   return (channel ? flow.recent(tasks,channel) : tasks.sort((a, b) => b.n - a.n)).slice(0, limit)
     .map(t => `${t.id} [${t.empty ? 'no changes' : t.status}] ${NAME_OF[t.repo] || t.repo}: ${short(t.request, 90)} ${flow.report(t)}`).join('\n');
 }
-async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null, channel) {
+async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev = null, channel, practiceHints=false) {
   const recent = (history || []).slice(-10).map(m => `${m.role === 'user' ? 'Owner' : 'Jarvis'}: ${short(m.content, 300)}`).join('\n');
   const sys = require('./router-prompt').systemPrompt(actions);
-  const learned = phrasesFor(text, loadPhrases().filter(p=>!require('./brain-relay').held(p.text) && reusable(p.route,actions))).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
+  const available = loadPhrases().filter(p=>!require('./brain-relay').held(p.text) && reusable(p.route,actions));
+  const misses=practiceHints ? require('./model-bakeoff').missedRoutes(cfg,available) : undefined;
+  const learned = phrasesFor(text,available,40,10,misses).map(p => `"${p.text}" -> ${JSON.stringify(p.route)}`).join('\n');
   const user = [learned ? `Phrases the owner has taught (follow these):\n${learned}` : '',
     prev ? `Previous owner message: "${short(prev.text, 200)}", which Jarvis handled as: ${JSON.stringify(prev.route)}` : '',
     `Current focus project: ${focus ? NAME_OF[focus] : 'none'}`,
@@ -2473,13 +2486,21 @@ async function classify(text, cfg, history, focus, lastPlan, actions = {}, prev 
 async function converse(text, author, cfg, reply, ctx = {}) {
   const channel = ctx.channel || 'dm';
   const t0 = text.trim();
+  const guard=require('./route-check');
   if (await declineRestart(t0, author, reply, ctx)) {
+    pendingAsk.delete(confirmationKey(author,ctx));
     pendingClarify.delete(JSON.stringify([channel, ctx.userId || author]));
+    return true;
+  }
+  if (guard.refusal(t0)) {
+    pendingAsk.delete(confirmationKey(author,ctx));
+    pendingClarify.delete(JSON.stringify([channel,ctx.userId||author]));
+    await reply('No new work started. Existing tasks and queued actions are unchanged.');
     return true;
   }
   if (restartDialogue.question(t0)) {
     const out = await (testHooks.workerOp || workerOp)('health', cfg, 60000);
-    const h = require('./health')._test.parseHealth(out);
+    const h = require('./health').parseHealth(out);
     await reply(restartDialogue.answer(h));
     return true;
   }
@@ -2534,11 +2555,15 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   // Dec 15 (owner): "Push the branch. And update" became a version check plus a new Hub plan (T79), a paid agent run
   // that could only say "I'm not allowed to push". A push of "the branch" means the finished branch waiting here.
-  const pushIt = ctx.ownerProfile && /^(?:(?:ok|okay|now|please)[, ]+)?push (?:the |that |this |my |your )?(?:branch|it|that|this|changes?|fix|work)\b/i.test(t0);
+  const pushIt = ctx.ownerProfile && /^(?:(?:ok|okay|now|please)[, ]+)?push (?:the |that |this |my |your )?(?:branch|it|that|this|changes?|fix|work)(?: to github)?(?:[.,!]? +and (?:then )?update)?[.! ]*$/i.test(t0);
   if (pushIt) {
     const ready = Object.values(state.tasks).filter(x => x.channel === channel && x.profile === 'owner' && x.status === 'done' && !x.pushed && !x.merged &&
       !x.empty && !x.dismissed && !/^\s*\**\s*Changed nothing\b/i.test(x.summary || '') && Date.now() - Date.parse(x.created) < 3 * 864e5).sort((a, b) => b.n - a.n);
     if (!ready.length) { await reply('No finished branch is waiting to be pushed here. Send `tasks` to see recent work.'); return true; }
+    if (ready.length === 1 && state.focus[channel] && ready[0].repo !== state.focus[channel]) {
+      await reply(`The finished branch belongs to ${NAME_OF[ready[0].repo] || ready[0].repo}, outside the current project. To push it, say \`push ${ready[0].id}\`.`);
+      return true;
+    }
     if (ready.length > 1) { await reply(`Which one: ${ready.map(x => `\`push ${x.id}\` (${NAME_OF[x.repo] || x.repo}: ${short(x.request, 50)})`).join(', ')}?`); return true; }
     await handle('push ' + ready[0].id, author, cfg, reply, ctx);
     if (/\bupdate\b/i.test(t0)) await reply(`\`update\` installs what is on main, so merge first: \`merge ${ready[0].id}\`, then \`confirm merge ${ready[0].id}\`, then \`update\`.`);
@@ -2647,9 +2672,10 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
 
   // Answer to "which project?"
-  const waiting = pendingAsk.get(channel);
-  if (waiting && PROJECTS[t0.toLowerCase()]) {
-    pendingAsk.delete(channel);
+  const askKey=confirmationKey(author,ctx);
+  const waiting = pendingAsk.get(askKey);
+  pendingAsk.delete(askKey);
+  if (waiting && Date.now()-waiting.at<15*60000 && Object.hasOwn(PROJECTS,t0.toLowerCase())) {
     await handle(`${waiting.kind} ${t0.toLowerCase()} ${waiting.request}`, author, cfg, reply, ctx);
     return true;
   }
@@ -2711,8 +2737,15 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   }
   const prior = lastRoute.get(channel);
   const prev = prior?.speaker === clarifyKey ? prior : null;
-  if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
-  else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev,channel); } catch (e) { console.error('classify failed:', e.message); return false; } }
+  const report=ctx.ownerProfile && guard.report(tAddr,actions);
+  if(report && (!known || known.source==='correction')) c=report;
+  else if (known) c = { ...known.route, project: known.route.project, revise: false, corrects: false, request: t0 };
+  else { try { c = await classify(t0, cfg, ctx.history, focus, lastPlan, actions, prev,channel,eligibleMessage(ctx,t0,focus,{})); } catch (e) { console.error('classify failed:', e.message); return false; } }
+  if(ctx.ownerProfile && (!known || known.source==='correction')) c=guard.check(tAddr,c);
+  if(!c){
+    await reply('The suggested project conflicts with your message. No work started. Please name the target with the request, for example “plan retro fix the menu”.');
+    return true;
+  }
   // Dec 8: show how a misspelled message was read, and keep the pair so the local model learns the owner's typing.
   if (!known && c.corrected) {
     const fixed = require('./spelling').check(t0, c.corrected);
@@ -2816,7 +2849,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (c.sameAs && state.tasks[c.sameAs] && (!c.request || /^(do |that |the )?(same|again)/i.test(c.request))) c.request = state.tasks[c.sameAs].request;
   else if (c.sameAs && state.tasks[c.sameAs]) c.request = `${state.tasks[c.sameAs].request} (${c.request})`;
   if (!repo) {
-    pendingAsk.set(channel, { kind: c.intent === 'look' ? 'look' : 'plan', request: c.request });
+    pendingAsk.set(confirmationKey(author,ctx), { at:Date.now(), kind: c.intent === 'look' ? 'look' : 'plan', request: c.request });
     await reply(`Which project is that for? Reply with one word: ${PROJECT_LIST.replace(/\|/g, ', ')}.`);
     return;
   }
