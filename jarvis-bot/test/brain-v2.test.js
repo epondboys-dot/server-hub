@@ -13,11 +13,16 @@ test('remembered devices are hashed, bound to the Tailscale login, expire and ca
   let time=1000;
   const file=path.join(tmp(t),'devices.json');
   const store=devices.create({file,days:7,now:()=>time});
+  const writes=t.mock.method(fs,'writeFileSync');
   const a=store.issue('me@example.test','iPhone');
+  const options=writes.mock.calls.at(-1).arguments[2];
+  writes.mock.restore();
+  assert.deepEqual(options,{mode:0o600,flag:'wx'});
   assert.match(a.key,/^[\w-]{43}$/);
   assert.equal(a.until,1000+7*86400000);
   assert.ok(!fs.readFileSync(file,'utf8').includes(a.key),'only a hash is stored');
-  assert.equal((fs.statSync(file).mode&0o777),0o600);
+  // Windows stat exposes writable/read-only, not POSIX owner/group permission bits.
+  if(process.platform!=='win32')assert.equal((fs.statSync(file).mode&0o777),0o600);
   assert.ok(store.check(a.key,'me@example.test'));
   assert.equal(store.check(a.key,'other@example.test'),null);
   assert.equal(store.check('x'.repeat(43),'me@example.test'),null);

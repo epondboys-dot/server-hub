@@ -34,9 +34,9 @@ const tasks=[
 function grade(task,code){
   const mac=process.platform==='darwin'&&fs.existsSync('/usr/bin/sandbox-exec');
   if(!mac&&process.env.EXAM_TRUSTED!=='1')return {passed:0,total:task.tests.length,error:'no sandbox here: Python tasks run only on the Mac'};
-  const cmd=mac?['/usr/bin/sandbox-exec',['-p',PROFILE,'python3','-I','-B',RUNNER]]:['python3',['-I','-B',RUNNER]];
+  const cmd=mac?['/usr/bin/sandbox-exec',['-p',PROFILE,'python3','-I','-B',RUNNER]]:[process.platform==='win32'?'python.exe':'python3',['-I','-B',RUNNER]];
   const r=spawnSync(cmd[0],cmd[1],{input:JSON.stringify({code,fn:task.fn,tests:task.tests}),encoding:'utf8',timeout:20000,maxBuffer:1<<20,
-    env:{PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',PYTHONDONTWRITEBYTECODE:'1'}});
+    env:{PATH:process.platform==='win32'?process.env.PATH:'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin',PYTHONDONTWRITEBYTECODE:'1'}});
   let out;try{out=JSON.parse(String(r.stdout||'').trim().split('\n').pop());}catch{out={error:r.error?.code==='ETIMEDOUT'?'timed out':'no result'};}
   if(out.error)return {passed:0,total:task.tests.length,error:out.error};
   return {passed:out.results.reduce((a,b)=>a+b,0),total:task.tests.length};
