@@ -51,6 +51,9 @@ case "$mode" in
   build) limit 300 node node_modules/vite/bin/vite.js build ;;
   browser|firefox)
     shift
+    # Older Retro branches silently accept a server started from a different checkout.
+    grep -Eq '^[[:space:]]*reuseExistingServer:[[:space:]]*false[[:space:]]*,?[[:space:]]*$' playwright.config.js ||
+      die "browser isolation missing: update the Retro worktree before testing. Leave other servers running."
     engine=webkit
     if [ "$mode" = firefox ]; then export REWIND_FIREFOX=1; engine=firefox; fi
     limit 480 node node_modules/@playwright/test/cli.js test --project="$engine" --reporter=line "$@"

@@ -28,10 +28,10 @@ function parseMac(text) {
 }
 function parseApt(text) {
   const items = [], lines = String(text).split('\n');
-  let os = null, reboot = false;
+  let os = null, reboot = null;
   for (const l of lines) {
     if (/^OS /.test(l)) os = l.slice(3).trim();
-    else if (/^REBOOT-REQUIRED yes/.test(l)) reboot = true;
+    else if (/^REBOOT-REQUIRED (yes|no)$/.test(l)) reboot = l.endsWith('yes');
     const m = /^([\w.+-]+)\/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]/.exec(l);
     if (m) items.push({ name: m[1], source: m[2], available: m[3], version: m[4], security: /-security\b/.test(m[2]) });
   }
@@ -43,11 +43,15 @@ function cleanWindows(j) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
   const list = (a, n) => Array.isArray(a) ? a.slice(0, n).filter(x => x && typeof x === 'object') : [];
   return {
-    os: s(j.os, 80), build: s(j.build, 30), rebootPending: j.rebootPending === true,
+    os: s(j.os, 80), build: s(j.build, 30), rebootPending: typeof j.rebootPending === 'boolean' ? j.rebootPending : null,
+    sevenZip: typeof j.sevenZip === 'string' && /^\d+(\.\d+){1,5}$/.test(j.sevenZip) ? j.sevenZip : '',
+    bios: s(j.bios, 32).replace(/[^\w .-]/g, ''), biosDate: /^\d{4}-\d\d-\d\d$/.test(j.biosDate) ? j.biosDate : '',
+    wuPartial: !!j.wuPartial || !Array.isArray(j.wu) || j.wu.length > 60 || j.wu.some(u => !s(u?.title) || u.error),
     wu: list(j.wu, 60).map(u => ({ title: s(u.title, 200), kb: s(u.kb, 40), cats: Array.isArray(u.cats) ? u.cats.slice(0, 6).map(c => s(c, 40)) : [],
-      sev: s(u.sev, 20), reboot: u.reboot === true, driver: u.driver === true, error: s(u.error, 160) })),
+      sev: s(u.sev, 20), reboot: u.reboot === true, driver: u.driver === true, error: u.error ? 'unavailable' : '' })),
     apps: list(j.apps, 200).map(a => ({ name: s(a.name, 80), id: s(a.id, 80), version: s(a.version, 40), available: s(a.available, 40) })),
-    appsError: s(j.appsError, 160),
+    appsError: j.appsError || !Array.isArray(j.apps) || j.apps.length > 200 ||
+      j.apps.some(a => !s(a?.id) || !s(a?.available)) ? 'incomplete' : '',
     gpu: list(j.gpu, 4).map(g => ({ name: s(g.name, 60), version: s(g.version, 30), date: s(g.date, 10), nv: s(g.nv, 12) })),
   };
 }
@@ -135,8 +139,8 @@ function gpuAdvice(machine, g, apps = [], now = Date.now()) {
   const base = { machine, name: `${g.name} driver ${v || g.version}`, key: 'gpu-driver', kind: 'gpu', line: line.name, lineWhy: line.why, days };
   if (days === null) return { ...base, level: 'later', why: 'driver date unknown; check the NVIDIA app.' };
   if (days > 120) return { ...base, level: 'recommended', when: machine === 'PA PC' ? 'between Sixes builds' : 'any time', why: `driver is ${days} days old; install the latest ${line.name} driver from the NVIDIA app.` };
-  if (days > 60) return { ...base, level: 'later', why: `driver is ${days} days old; fine unless something misbehaves.` };
-  return { ...base, level: 'ok', why: `driver is ${days} days old; current enough.` };
+  if (days > 60) return { ...base, level: 'later', why: `driver is ${days} days old; check the NVIDIA app for an update.` };
+  return { ...base, level: 'ok', why: `driver is ${days} days old; recent by date.` };
 }
 
 // ---------- state: skips and alerts ----------
@@ -175,11 +179,13 @@ function label(i) {
 const ver = i => i.from && i.to ? ` ${i.from} → ${i.to}` : i.to && !String(i.name).includes(i.to) ? ` ${i.to}` : '';
 const plain = i => !i.when && !i.restart && i.kind === 'app';
 // A line the owner can paste in PowerShell at that PC: only plain recommended apps, one winget call each.
-const paste = list => list.length ? `Paste at the PC (PowerShell): \`${list.map(i => `'${i.key}'`).join(',')} | % { winget upgrade --id $_ -e --silent --accept-package-agreements }\`` : '';
+const paste = list => list.length && list.every(i => /^[a-z0-9][a-z0-9.+_-]{0,79}$/i.test(i.key)) ? `Paste at the PC (PowerShell): \`${list.map(i => `'${i.key}'`).join(',')} | % { winget upgrade --id $_ -e --silent --accept-package-agreements }\`` : '';
 function format(result, { now = Date.now() } = {}) {
   const { items = [], notes = [] } = result;
-  const when = new Date(now).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const when = new Date(result.at ?? now).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const out = [`**Software updates** · checked ${when}`];
+  for (const row of result.machines || []) out.push('- ' + row.machine + ' · ' + row.summary);
+  if (result.machines) out.push('Driver advice uses age. Vendor firmware and BIOS releases need separate verification.');
   for (const level of ['urgent', 'recommended', 'hold', 'later', 'auto', 'skip']) {
     const here = items.filter(i => i.level === level && i.kind !== 'gpu');
     if (!here.length) continue;
@@ -193,7 +199,7 @@ function format(result, { now = Date.now() } = {}) {
       for (const i of single) out.push(`- ${m} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`);
       if (group.length) {
         out.push(`- ${m} · ${group.length} small app update${group.length === 1 ? '' : 's'}: ${names(group).join(', ')}.`);
-        if (/PC$/.test(m)) out.push('  ' + paste(group) + (m === 'PA PC' ? ' Paste it when no Jarvis task is running there (`tasks` shows); tasks use Node and Git.' : ''));
+        if (/PC$/.test(m) && paste(group) && !result.machines?.find(row => row.machine === m)?.blockPaste) out.push('  ' + paste(group) + (m === 'PA PC' ? ' Paste it when no Jarvis task is running there (`tasks` shows); tasks use Node and Git.' : ''));
       }
     }
   }
@@ -202,9 +208,10 @@ function format(result, { now = Date.now() } = {}) {
     out.push('', '**🎮 Graphics drivers**');
     for (const g of gpus) out.push(`- ${g.machine} · ${g.name}: ${g.why} Line: ${g.line} (${g.lineWhy}).`);
   }
-  if (!items.some(i => !['ok', 'auto', 'skip'].includes(i.level))) out.push('', 'Nothing needs you right now.');
+  if (notes.length) out.push('', 'Partial scan. Resolve missing readings before treating these machines as current.');
+  else if (!items.some(i => !['ok', 'auto', 'skip'].includes(i.level))) out.push('', 'No action flagged by the checks that ran.');
   if (notes.length) out.push('', ...notes.map(n => `_${n}_`));
-  out.push('', '`update tools` updates Jarvis\'s tools and Ollama; `update everything` also the PA PC\'s agent tools. Windows updates: Settings → Windows Update at that PC. `software updates skip <name>` stops one.');
+  out.push('', '`update tools` updates Jarvis\'s tools and Homebrew-managed Ollama; `update everything` also the PA PC\'s agent tools. Windows updates: Settings → Windows Update at that PC. `software updates skip <name>` stops one.');
   return out.join('\n');
 }
 
@@ -215,8 +222,9 @@ async function jarvis(cfg, deps = {}) {
   const items = [], notes = [];
   const sw = await exec('/usr/sbin/softwareupdate', ['-l'], 180000);
   const major = parts((await exec('/usr/bin/sw_vers', ['-productVersion'], 10000)).out)[0];
-  if (sw.ok || /No new software available/i.test(sw.out + sw.err)) items.push(...parseMac(sw.out).map(u => classifyMac(u, major)));
-  else notes.push('Jarvis: Software Update did not answer.');
+  const offers = parseMac(sw.out);
+  if (sw.ok && offers.length && Number.isFinite(major)) items.push(...offers.map(u => classifyMac(u, major)));
+  else if (offers.length || !/No new software available/i.test(sw.out + sw.err)) notes.push('Jarvis: Software Update incomplete.');
   const get = fetchJson || (async url => { const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'jarvis-hub' } }); if (!r.ok) throw Error(r.status); return r.json(); });
   try {
     const have = (await get((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/version')).version;
@@ -224,50 +232,72 @@ async function jarvis(cfg, deps = {}) {
     // Dec 17: Jarvis runs the Ollama app as a service (jarvis-ollama/install.sh). The app is never opened, so its own
     // updater never runs, and `update tools` only upgrades a Homebrew Ollama. Say which applies.
     const brew = (deps.exists || fs.existsSync)('/opt/homebrew/bin/ollama');
-    if (have && latest && newer(have, latest)) items.push({ machine: 'Jarvis', name: 'Ollama', key: 'ollama', from: have, to: latest, kind: 'app', level: 'recommended',
+    if (![have, latest].every(v => /^\d+\.\d+\.\d+$/.test(v))) throw Error('missing version');
+    if (newer(have, latest)) items.push({ machine: 'Jarvis', name: 'Ollama', key: 'ollama', from: have, to: latest, kind: 'app', level: 'recommended',
       when: brew ? 'nightly when idle (`update tools` does it now)' : 'at the Mac when no model is busy: put the new Ollama from ollama.com in Applications (don\'t open it), then `sudo launchctl kickstart -k system/com.pondboys.ollama`',
       why: 'local AI runtime; models stay. Send `health` afterwards.' + (brew ? '' : ' It does not update itself here.') });
   } catch { notes.push('Jarvis: could not compare Ollama with its latest release.'); }
-  return { items, notes };
+  return { items, notes, summary: 'macOS and Ollama' + (notes.length ? ' partially checked' : ' checked') +
+    (items.some(i => i.restart) ? ' · restart after installation' : '') };
 }
 function windows(machine, w, { now = Date.now(), at = null } = {}) {
   if (!w) return { items: [], notes: [`${machine}: no update readings yet.`] };
   const items = [], notes = [];
-  for (const u of w.wu) { if (u.error) notes.push(`${machine}: Windows Update did not answer (${u.error.slice(0, 80)}).`); else items.push(classifyWindowsUpdate(u, machine)); }
-  for (const a of w.apps) if (a.id && a.available) items.push(classifyApp(a, machine));
-  if (w.appsError) notes.push(`${machine}: app list unavailable (${w.appsError.slice(0, 80)}).`);
+  if (machine === 'FL PC' && (!Number.isSafeInteger(at) || at > now || now - at > DAY / 2))
+    return { items, notes: [machine + ': missing or stale update timestamp. Check the scheduled reporter.'] };
+  if (w.wuPartial) notes.push(machine + ': Windows Update incomplete.');
+  for (const u of w.wu) if (!u.error && u.title) items.push(classifyWindowsUpdate(u, machine));
+  if (w.appsError) notes.push(machine + ': app list incomplete.');
+  else for (const a of w.apps) items.push(classifyApp(a, machine));
+  if (!w.gpu.length) notes.push(machine + ': graphics driver not reported.');
+  if (w.rebootPending == null) notes.push(machine + ': restart status unknown.');
   for (const g of w.gpu) { const adv = gpuAdvice(machine, g, w.apps, now); if (adv) items.push(adv); }
   if (w.rebootPending) items.push({ machine, name: 'Restart', key: 'restart', kind: 'windows', level: 'recommended', why: 'Windows is waiting for a restart to finish installing updates.' + (machine === 'PA PC' ? ' `restart pa pc` in HQ does it.' : '') });
-  if (at && now - at > 2 * DAY) notes.push(`${machine}: readings are ${Math.round((now - at) / DAY)} days old.`);
-  return { items, notes };
+  const summary = [
+    at != null && Math.floor((now - at) / 60000) + ' min ago',
+    w.build && 'build ' + w.build,
+    w.rebootPending == null ? 'restart unknown' : w.rebootPending ? 'restart pending' : 'no restart flag',
+    w.wuPartial ? 'Windows scan incomplete' : w.wu.length + ' Windows offers',
+    w.appsError ? 'apps unknown' : w.apps.length + ' app offers',
+    machine === 'PA PC' && w.sevenZip && '7-Zip executable ' + w.sevenZip,
+    w.bios ? 'BIOS ' + w.bios + ' ' + w.biosDate : 'BIOS unreported',
+  ].filter(Boolean).join(' · ');
+  return { items, notes, summary, blockPaste: w.rebootPending !== false || !!w.appsError };
 }
 async function tradingserver(cfg, { remote } = {}) {
   const r = await (remote || require('./desk').remote)(cfg, 'updates', 60000);
   if (/REFUSED/.test(r.out)) return { items: [], notes: ['tradingserver: needs the updated desk key script. Once, on Jarvis\'s admin account: `sudo cp -R /Users/jarvis/projects/server-hub/desk-remote ~/ && sudo chown -R $USER ~/desk-remote && sudo bash ~/desk-remote/setup-desk-remote.sh`'] };
-  if (!r.ok && !r.out) return { items: [], notes: ['tradingserver: did not answer.'] };
+  if (!r.ok || !r.out) return { items: [], notes: ['tradingserver: did not answer.'] };
   const a = parseApt(r.out), items = a.items.map(classifyApt);
   if (a.reboot) items.push({ machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' });
-  return { items, notes: [] };
+  const count = /^APT-COMPLETE (\d+)$/m.exec(r.out);
+  const complete = a.os && count && Number(count[1]) === a.items.length && a.reboot !== null;
+  return { items, summary: 'cached package lists · ' + (a.reboot == null ? 'restart unknown' : a.reboot ? 'restart pending' : 'no restart flag'),
+    notes: complete ? [] : ['tradingserver: incomplete package or restart readings. Refresh the desk helper.'] };
 }
 
 // Everything, for the report and the urgent check. `parts` lets tests and callers swap collectors.
 async function check(cfg, deps = {}) {
   const { workerOp, flPc, busy = () => null, now = Date.now() } = deps;
   const results = await Promise.all([
-    (deps.jarvis || jarvis)(cfg, deps).catch(e => ({ items: [], notes: ['Jarvis: ' + e.message] })),
+    (deps.jarvis || jarvis)(cfg, deps).catch(() => ({ items: [], notes: ['Jarvis: scan unavailable.'] })),
     (async () => {
       if (busy()) return { items: [], notes: [`PA PC: skipped while ${busy()} runs; checked next time.`] };
       const out = workerOp ? await workerOp('updates', cfg, 240000) : '';
       const w = parseWindowsLine(out);
-      if (!w) return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight (`updates` is new); checked next time.' : 'PA PC: no update readings (' + String(out).replace(/\s+/g, ' ').slice(0, 80) + ').'] };
+      if (!w) return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight (`updates` is new); checked next time.' : 'PA PC: no update readings.'] };
       return windows('PA PC', w, { now });
-    })().catch(e => ({ items: [], notes: ['PA PC: ' + e.message] })),
-    (async () => { const r = flPc ? flPc() : null; return windows('FL PC', r ? cleanWindows(r.updates) : null, { now, at: r?.at || null }); })(),
-    (deps.tradingserver || tradingserver)(cfg, deps).catch(e => ({ items: [], notes: ['tradingserver: ' + e.message] })),
+    })().catch(() => ({ items: [], notes: ['PA PC: scan unavailable.'] })),
+    (async () => { const r = flPc ? flPc() : null; return windows('FL PC', r ? cleanWindows(r.updates) : null, { now, at: r?.at ?? null }); })().catch(() => ({ items: [], notes: ['FL PC: intake unavailable.'] })),
+    (deps.tradingserver || tradingserver)(cfg, deps).catch(() => ({ items: [], notes: ['tradingserver: scan unavailable.'] })),
   ]);
   const st = readState(deps.dir);
   const items = applySkips(results.flatMap(r => r.items), st);
-  const result = { at: now, items, notes: results.flatMap(r => r.notes) };
+  const machines = ['Jarvis', 'PA PC', 'FL PC', 'tradingserver'].map((machine, i) => ({
+    machine, summary: results[i].summary || (results[i].notes.length ? 'scan unavailable' : 'checked'),
+    blockPaste: !!results[i].blockPaste,
+  }));
+  const result = { at: now, items, machines, notes: results.flatMap(r => r.notes) };
   try { fs.mkdirSync(deps.dir || STATE_DIR(), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(deps.dir || STATE_DIR(), 'last.json'), JSON.stringify(result), { mode: 0o600 }); } catch {}
   return result;
 }

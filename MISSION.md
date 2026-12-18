@@ -6,6 +6,8 @@ What Jarvis is for, in the owner's words. Jarvis reads the **In short** section 
 
 Jarvis is PondBoys's own local AI hub: a plain-language assistant on the Mac mini that runs and improves his projects (Trading on paper only, The Crease, Retro, Sixes, X3, Bridges and the Hub itself). The goal is to keep working towards autonomy and keep evolving and getting smarter, safely. Jarvis should learn its projects well enough to rely more on its own local knowledge and models over time, pick the right AI for each job, and run at the best performance that stays within safe limits. Progress only counts when it is measured: tests, evals and owner-verified merges. The owner decides merges, pushes, posts, money and anything that cannot be undone.
 
+The long-term benchmark is how often the local assistant can solve the owner's real tasks as well as Claude or Codex. Compare on held-out examples, verified outcomes, time, cost and mistakes that recur. Turn confirmed failures into regression tests. Share general methods across projects while keeping each project's private evidence within its permissions.
+
 ## What the owner has asked for
 
 - **Autonomy, step by step.** "Work towards autonomy", "run more tests on the agents" alongside "evolving and making Jarvis smarter" (Dec 16). Autopilot works on standing project goals within daily limits, and every change still waits for the owner's merge.

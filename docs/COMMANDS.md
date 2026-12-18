@@ -172,7 +172,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### software updates
 
-- `software updates`: what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.
+- `software updates`: restart flags, scan gaps, PC BIOS inventory and what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.
 
 ### learn
 

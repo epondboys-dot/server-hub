@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'jarvis-worker.ps1'),[ref]$null,[ref]$errors)
 if ($errors) { throw $errors[0] }
-foreach ($name in 'Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
+foreach ($name in 'Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
   $fn = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
   . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -28,3 +28,11 @@ if ((Install-JarvisUpdate $item $scan) -ne 'restart' -or !$registered -or !$remo
 $scan.apps=@(@{id='7zip.7zip';version='1.0';available='2.1';source='winget'})
 if ((Install-JarvisUpdate @{id='7zip.7zip';from='1.0';to='2.0'} $scan) -ne 'blocked') { throw 'version changed' }
 'Simulated patch checks passed'
+
+$app = @{id='7zip.7zip';from='19.00.00.0';to='26.06'}
+foreach ($v in '26.06','26.06.00.0') {
+  if ((Get-JarvisAppResult $app @("7-Zip 7zip.7zip $v winget")) -ne 'installed') { throw 'verified version' }
+}
+if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 19.00.00.0 26.06 winget')) -ne 'unchanged') { throw 'old version' }
+if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 26.06.01 winget')) -ne 'unknown') { throw 'wrong version' }
+if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 26.06','7-Zip 7zip.7zip 19.00')) -ne 'unknown') { throw 'ambiguous version' }

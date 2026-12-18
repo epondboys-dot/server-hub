@@ -20,11 +20,14 @@ function assessment(sent,now,h){
   if(h.sshState!=='Running')issues.push('SSH status unverified');
   if(!/^\d+\.\d+/.test(h.claudeVersion))issues.push('Claude version check unavailable');
   if(!/^(?:codex(?:-cli)? )?\d+\.\d+/.test(h.codexVersion))issues.push('Codex version check unavailable');
-  if(!h.codexRunner||h.codexRunnerState==='Disabled')issues.push('Codex runner unavailable');
-  if(h.rebootPending)issues.push('Windows still requests a restart');
+  if(h.sshStartMode!=='Auto')issues.push('automatic SSH startup unverified');
+  if(h.autoLogonEnabled!==true)issues.push('automatic sign-in unverified');
+  if(!h.codexRunner||!['Ready','Running'].includes(h.codexRunnerState))issues.push('Codex runner unavailable');
+  if(typeof h.rebootPending!=='boolean')issues.push('Windows restart status unknown');
+  else if(h.rebootPending)issues.push('Windows still requests a restart');
   if(issues.length&&!late)return null;
   return 'PA PC reboot verified. '+(issues.length?'Still needs attention · '+issues.join(', ')+'. No automatic restart.':
-    'Desktop signed in, SSH running, Claude and Codex version checks passed. Agent sign-in and file access untested.');
+    'Desktop signed in, SSH running, Claude and Codex version checks passed. No Windows restart flag. Check `software updates` for remaining patches. Agent sign-in and file access untested.');
 }
 function create(file,clock=Date.now){
   let checking=false;

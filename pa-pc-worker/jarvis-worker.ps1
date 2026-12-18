@@ -95,23 +95,31 @@ function Checkpoint($label) {
 
 # Read-only update readings (Dec 17, software updates scout): Windows Update items with category, severity and restart,
 # winget upgrades, the GPU driver and the OS build. One JSON object; every part is best-effort and nothing is installed.
+function Get-JarvisRestartState {
+  try {
+    if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop) -or
+        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction Stop)) { return $true }
+    return (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired
+  } catch { return $null }
+}
 function Get-JarvisUpdates {
   $u = [ordered]@{ wu = @(); apps = @(); gpu = @() }
   try { $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
         $u.os = "$((Get-CimInstance Win32_OperatingSystem).Caption) $($cv.DisplayVersion)"; $u.build = "$($cv.CurrentBuild).$($cv.UBR)" } catch {}
   try {
     $r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
+    if ($null -eq $r -or $r.ResultCode -ne 2) { throw 'Incomplete scan' }
     $u.wu = @(foreach ($x in $r.Updates) { [ordered]@{ title = "$($x.Title)"; kb = (@($x.KBArticleIDs) -join ','); cats = @($x.Categories | ForEach-Object { "$($_.Name)" })
       uid = "$($x.Identity.UpdateID)"; rev = [int]$x.Identity.RevisionNumber; eligible = (Test-JarvisPatch $x)
       sev = "$($x.MsrcSeverity)"; reboot = [bool]$x.RebootRequired; driver = ($x.Type -eq 2) } })
-  } catch { $u.wu = @(@{ error = "$($_.Exception.Message)" }) }
+  } catch { $u.wu = @(@{ error = 'Windows Update unavailable' }) }
   try {
     $w = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
     if (-not $w) { $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe' }
     if (-not (Test-Path -LiteralPath $w)) { $u.appsError = 'winget not found' } else {
       $lines = @(& $w upgrade --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
       $hi = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'Name\s+Id\s+Version\s+Available') { $hi = $i; break } }
-      if ($hi -lt 0) { $u.appsError = (($lines | Where-Object { $_.Trim() } | Select-Object -Last 1) -as [string]).Trim() } else {
+      if ($hi -lt 0 -or $LASTEXITCODE -ne 0) { $u.appsError = 'No verified winget table' } else {
         $h = $lines[$hi]; $h = $h.Substring($h.IndexOf('Name'))
         $cId = $h.IndexOf(' Id ') + 1; $cVer = $h.IndexOf('Version'); $cAv = $h.IndexOf('Available'); $cSrc = $h.IndexOf('Source')
         foreach ($l in $lines[($hi + 1)..($lines.Count - 1)]) {
@@ -122,14 +130,24 @@ function Get-JarvisUpdates {
         }
       }
     }
-  } catch { $u.appsError = "$($_.Exception.Message)" }
+  } catch { $u.appsError = 'winget unavailable' }
   try { $nv = "$(& nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>$null | Select-Object -First 1)".Trim() } catch { $nv = '' }
   try { $u.gpu = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual' } | ForEach-Object {
         [ordered]@{ name = "$($_.Name)"; version = "$($_.DriverVersion)"; date = $(if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { '' }); nv = $(if ($_.Name -match 'NVIDIA') { $nv } else { '' }) } }) } catch {}
-  $u.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+  try {
+    $bios = Get-CimInstance Win32_BIOS -ErrorAction Stop
+    $u.bios = [string]$bios.SMBIOSBIOSVersion
+    $u.biosDate = $bios.ReleaseDate.ToString('yyyy-MM-dd')
+  } catch {}
+  $u.rebootPending = Get-JarvisRestartState
+  # Direct evidence even if winget omits a package after an upgrade.
+  try {
+    $exe = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+    $v = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo.ProductVersion
+    if ($v -match '^\d+(\.\d+){1,5}$') { $u.sevenZip = $v }
+  } catch {}
   return $u
 }
-
 function Test-JarvisPatch($x) {
   $classes = @('0fa1201d-4330-4fa8-8ae9-b877473b6441','e6cf1350-c01b-414d-a61f-263d14d133b4')
   $approved = @($x.Categories | Where-Object { $_.CategoryID -in $classes })
@@ -191,6 +209,19 @@ Invoke-JarvisPatch '$guid' $revision"
     if ($finished) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
   }
 }
+# winget can display a padded installed version (26.06.00.0 for 26.06).
+# Only accept one exact package row. Never infer installation from a missing upgrade offer.
+function Get-JarvisAppResult($item,$listed) {
+  $pattern = '\s' + [regex]::Escape($item.id) + '\s+(\d+(?:\.\d+){1,5})(?:\s|$)'
+  $versions = @(foreach ($line in $listed) {
+    if ($line -match $pattern) { $Matches[1] }
+  })
+  if ($versions.Count -ne 1) { return 'unknown' }
+  if ($versions[0] -eq $item.from) { return 'unchanged' }
+  if ($versions[0] -eq $item.to) { return 'installed' }
+  if ($item.id -eq '7zip.7zip' -and $versions[0] -match ('^' + [regex]::Escape($item.to) + '(?:\.0+)+$')) { return 'installed' }
+  return 'unknown'
+}
 function Install-JarvisUpdate($item,$scan) {
   if ($scan.rebootPending -ne $false -or $item.id -isnot [string]) { return 'blocked' }
   if ($item.id -match '^KB[0-9]{6,8}$') {
@@ -206,11 +237,11 @@ function Install-JarvisUpdate($item,$scan) {
   $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
   if (!(Test-Path -LiteralPath $w)) { return 'blocked' }
   & $w upgrade --exact --id $a.id --version $a.available --source winget --silent --disable-interactivity *> $null
-  if ($LASTEXITCODE -ne 0) { return 'unknown' }
   $listed = & $w list --exact --id $a.id --source winget --disable-interactivity 2>$null
-  $pattern = '\s' + [regex]::Escape($a.id) + '\s+' + [regex]::Escape($a.available) + '(\s|$)'
-  if ($LASTEXITCODE -eq 0 -and ($listed -match $pattern)) { return 'installed' }
-  return 'unknown'
+  if ($LASTEXITCODE -ne 0) { return 'unknown' }
+  $outcome = Get-JarvisAppResult $item $listed
+  if ($outcome -eq 'installed' -and (Get-JarvisRestartState) -eq $true) { return 'restart' }
+  return $outcome
 }
 switch ($action) {
   'installupdate' {
@@ -372,7 +403,7 @@ switch ($action) {
         Remove-Job $job -Force
       }
     }
-    $h.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+    $h.rebootPending = Get-JarvisRestartState
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }
   'status' {

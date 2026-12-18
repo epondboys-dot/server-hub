@@ -46,3 +46,13 @@ test('PA Windows preview excludes ambiguous and ineligible patches and pins the 
   await send((await preview()).split(String.fromCharCode(96))[1]);
   assert.deepEqual(calls,[{id:'KB1234567',uid:report.wu[0].uid,rev:2}]);
 });
+
+test('an unchanged PA app is reported once without retrying or claiming success',async()=>{
+  const {send}=setup();
+  const code=(await send('install pa update 7zip.7zip')).split(String.fromCharCode(96))[1];
+  let attempts=0;
+  const opts={worker:async()=>{attempts++;return '@@install unchanged';}};
+  assert.match(await send(code,opts),/previous version still detected/);
+  await send(code,opts);
+  assert.equal(attempts,1);
+});

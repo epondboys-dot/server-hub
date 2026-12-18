@@ -545,3 +545,17 @@ Full exams also score review pairs. Credit requires identifying the planted chan
 For a browser timeout, reproduce the individual spec and inspect the earliest failed assertion. A full run still needs its own passing evidence. The Retro helper gets up to 45 minutes per automated browser suite and 10 minutes for each unit or build step. Preserve explicit owner exclusions.
 
 Use the Sweep view for existing project artifacts before asking an agent to read private chat history. The PA inventory refresh runs the worker updater first. Listing a file does not copy its contents. For agent development, check Workplace first. An approved shadow builder proposes an implementation and regression check against a past verified change. Only the judge sees the reference for that task. The exercise cannot edit files, run the proposed code or qualify a builder for promotion.
+
+### Machine maintenance
+
+Use `recovery check` after a restart and `software updates` for remaining offers. A new boot does
+not prove installation. PA recovery checks the new boot, desktop, SSH startup, runner, tool
+versions and Windows restart signal for up to 20 minutes. It never retries a restart.
+PA also reports the 7-Zip executable version when available. After an unknown install result,
+compare that reading with the approved version before considering a retry.
+
+FL pushes health every 10 minutes and updates every six hours. Readings older than 12 hours
+are excluded from recommendations. Check the scheduled JarvisHealthPush task if readings stop.
+The PC BIOS version and date are inventory only. Verify firmware with the hardware maker.
+The Mac check covers Apple updates and Ollama. The desk helper reads cached apt lists.
+An incomplete or refused scan needs follow-up even if there are no urgent offers.
