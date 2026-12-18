@@ -25,7 +25,7 @@ test('Codex gets one prompt through a closed pipe and no event stream leaks into
     });
     return child;
   });
-  const run=()=>require('../tasks')._test.runCodex({},process.cwd(),prompt,false,3000,'fixture');
+  const run=()=>require('../tasks')._test.hooks.runCodex({},process.cwd(),prompt,false,3000,'fixture');
   mode='ok';
   assert.deepEqual(await run(),{text:'done',tokens:{in:3,out:4}});
   for(const [kind,reason] of [['limit',/usage limit/],['empty',/no final message/],['banner',/No Codex diagnostic/]]){
