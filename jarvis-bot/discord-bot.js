@@ -273,6 +273,7 @@ const HELP = [
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
+  '- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. No restart requested.',
   '- `software updates`: what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.',
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30). `learn status`: check the latest step and the last completed index.',
   '- `reviewer check`: test six examples. `reviewer details`: see each practice verdict. `reviewer T<n>`: review a local hub task. `reviewer last`: recall the latest result. `reviewer progress`: see owner-checked outcomes.',
@@ -561,6 +562,14 @@ async function onMessage(msg) {
     if (!action || meta.attachments || ['cancel','help','status','tasks'].includes(action.cmd)) return run();
     if (tasks.busyLabel()) return reply('Project work is busy. Try again shortly.');
     return tasks.exclusive('project channel task',reply,()=>withTyping(msg.channel,run));
+  }
+  const paUpdates=require('./pa-updates');
+  if(paUpdates.matches(text)){
+    if(!meta.owner || msg.channelId!==channelId || msg.attachments.size || msg.brain || !msg.guild)return;
+    return withTyping(msg.channel,()=>paUpdates.handle(text,{
+      owner:true,user:msg.author.id,channel:msg.channelId,reply:t=>send(msg.channel,t),
+      busy:tasks.busyLabel,exclusive:tasks.exclusive,worker:(op,ms,input)=>tasks.workerOp(op,cfg,ms,input)
+    }));
   }
   // Standing authorization only comes from direct owner text in the configured home.
   if (meta.owner && msg.channelId===channelId && !msg.attachments.size) {

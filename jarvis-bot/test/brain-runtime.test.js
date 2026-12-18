@@ -50,6 +50,16 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   });
   const merge=content=>message({guild:{},channelId:hq,author:{id:owner,username:'tester'},mentions:{has:()=>false},
     attachments:new Map(),content,channel:{sendTyping:async()=>{},send:async m=>messages.push(m.content)}});
+  const worker=t.mock.method(require('../tasks'),'workerOp',async op=>{
+    assert.equal(op,'updates');
+    return '@@updates {"rebootPending":true}';
+  });
+  await merge('install pa update 7zip.7zip');
+  assert.match(messages.pop(),/restart first/);
+  await merge('confirm install pa update 7zip.7zip 00000000');
+  assert.match(messages.pop(),/No matching/);
+  assert.equal(worker.mock.callCount(),1);
+  worker.mock.restore();
   await merge('Merge116');
   assert.equal(messages.length,1);
   assert.match(messages[0],/PR #116.*confirm merge pr 116/s);

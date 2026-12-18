@@ -2982,10 +2982,10 @@ async function fetchRemoteDiff(t, machine, cfg) {
   return true;
 }
 // The PA PC worker: one-word maintenance operations (selfupdate, tools, status). Quietly reports if the PC is off.
-async function workerOp(op, cfg, timeoutMs = 10 * 60000) {
+async function workerOp(op, cfg, timeoutMs = 10 * 60000, input = '') {
   const m = machineFor('lax-sixes', cfg);
   if (!fs.existsSync(m.key)) return `PA PC worker not set up yet (no key on Jarvis).`;
-  try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 lax-sixes -`), timeoutMs, `pa-${op}`, 'the PA PC worker', '', false); }
+  try { return await runProc('/usr/bin/ssh', cfg, HOME, sshArgs(m, `${op} T0 lax-sixes -`), timeoutMs, `pa-${op}`, 'the PA PC worker', input, false); }
   catch (e) { return `PA PC ${op} skipped: ${e.message.slice(0, 200)}`; }
 }
 

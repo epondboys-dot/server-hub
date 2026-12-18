@@ -55,7 +55,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|updates|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|updates|installupdate|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -102,6 +102,7 @@ function Get-JarvisUpdates {
   try {
     $r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0')
     $u.wu = @(foreach ($x in $r.Updates) { [ordered]@{ title = "$($x.Title)"; kb = (@($x.KBArticleIDs) -join ','); cats = @($x.Categories | ForEach-Object { "$($_.Name)" })
+      uid = "$($x.Identity.UpdateID)"; rev = [int]$x.Identity.RevisionNumber; eligible = (Test-JarvisPatch $x)
       sev = "$($x.MsrcSeverity)"; reboot = [bool]$x.RebootRequired; driver = ($x.Type -eq 2) } })
   } catch { $u.wu = @(@{ error = "$($_.Exception.Message)" }) }
   try {
@@ -116,7 +117,7 @@ function Get-JarvisUpdates {
         foreach ($l in $lines[($hi + 1)..($lines.Count - 1)]) {
           if ($l -match '^-+$' -or $l.Length -le $cAv -or $l -match '^\d+ upgrades? available' -or $l -match 'package\(s\)') { continue }
           $end = if ($cSrc -gt 0 -and $l.Length -gt $cSrc) { $cSrc } else { $l.Length }
-          $u.apps += [ordered]@{ name = $l.Substring(0, $cId).Trim(); id = $l.Substring($cId, $cVer - $cId).Trim()
+          $u.apps += [ordered]@{ source = $(if ($cSrc -gt 0 -and $l.Length -gt $cSrc) { $l.Substring($cSrc).Trim() }); name = $l.Substring(0, $cId).Trim(); id = $l.Substring($cId, $cVer - $cId).Trim()
             version = $l.Substring($cVer, $cAv - $cVer).Trim(); available = $l.Substring($cAv, $end - $cAv).Trim() }
         }
       }
@@ -129,7 +130,98 @@ function Get-JarvisUpdates {
   return $u
 }
 
+function Test-JarvisPatch($x) {
+  $classes = @('0fa1201d-4330-4fa8-8ae9-b877473b6441','e6cf1350-c01b-414d-a61f-263d14d133b4')
+  $approved = @($x.Categories | Where-Object { $_.CategoryID -in $classes })
+  return ($approved.Count -gt 0 -and $x.Type -eq 1 -and $x.EulaAccepted -eq $true -and
+    $x.InstallationBehavior.CanRequestUserInput -eq $false -and $x.Title -notmatch 'Preview|Feature Update')
+}
+function Invoke-JarvisPatch($uid,$rev) {
+  $ErrorActionPreference = 'Stop'
+  $s = New-Object -ComObject Microsoft.Update.Session
+  $r = $s.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and UpdateID='$uid' and RevisionNumber=$rev")
+  if ($r.ResultCode -ne 2 -or $r.Updates.Count -ne 1 -or !(Test-JarvisPatch $r.Updates.Item(0))) { exit 20 }
+  $installer = $s.CreateUpdateInstaller()
+  if ($installer.IsBusy -or $installer.RebootRequiredBeforeInstallation) { exit 20 }
+  $download = $s.CreateUpdateDownloader()
+  $download.Updates = $r.Updates
+  if ($download.Download().ResultCode -ne 2) { exit 21 }
+  $installer.Updates = $r.Updates
+  $installer.ForceQuiet = $true
+  $installer.AllowSourcePrompts = $false
+  $result = $installer.Install()
+  if ($result.ResultCode -ne 2 -or $result.GetUpdateResult(0).ResultCode -ne 2) { exit 22 }
+  if ($result.RebootRequired) { exit 10 }
+  exit 0
+}
+function Start-JarvisPatch($uid,$rev) {
+  # Fixed code and typed identifiers only. No editable script or input file.
+  $guid = ([guid]::ParseExact($uid,'D')).ToString('D')
+  $revision = [int]$rev
+  if ($revision -lt 1) { return 'blocked' }
+  $ErrorActionPreference = 'Stop'
+  $name = 'JarvisPatch-' + [guid]::NewGuid().ToString('N')
+  $body = "function Test-JarvisPatch { $(Get-Content Function:\Test-JarvisPatch) }
+function Invoke-JarvisPatch { $(Get-Content Function:\Invoke-JarvisPatch) }
+Invoke-JarvisPatch '$guid' $revision"
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+  $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $run = New-ScheduledTaskAction -Execute $exe -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+  $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+  Register-ScheduledTask -TaskName $name -Action $run -Principal $principal | Out-Null
+  $finished = $false
+  try {
+    $before = (Get-ScheduledTaskInfo -TaskName $name).LastRunTime
+    Start-ScheduledTask -TaskName $name
+    for ($i=0; $i -lt 660; $i++) {
+      Start-Sleep -Seconds 5
+      $info = Get-ScheduledTaskInfo -TaskName $name
+      if ($info.LastRunTime -le $before -or (Get-ScheduledTask -TaskName $name).State -ne 'Ready') { continue }
+      $finished = $true
+      switch ($info.LastTaskResult) {
+        0 { return 'installed' }
+        10 { return 'restart' }
+        20 { return 'blocked' }
+        default { return 'unknown' }
+      }
+    }
+    return 'unknown'
+  } finally {
+    if ($finished) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+  }
+}
+function Install-JarvisUpdate($item,$scan) {
+  if ($scan.rebootPending -ne $false -or $item.id -isnot [string]) { return 'blocked' }
+  if ($item.id -match '^KB[0-9]{6,8}$') {
+    $rows = @($scan.wu | Where-Object { "KB$($_.kb)" -eq $item.id })
+    if ($rows.Count -ne 1 -or !$rows[0].eligible -or $rows[0].uid -ne $item.uid -or $rows[0].rev -ne $item.rev) { return 'blocked' }
+    return Start-JarvisPatch $rows[0].uid $rows[0].rev
+  }
+  if ($item.id -notin @('7zip.7zip','VideoLAN.VLC','Notepad++.Notepad++')) { return 'blocked' }
+  $apps = @($scan.apps | Where-Object { $_.id -eq $item.id })
+  $a = $apps[0]
+  if ($scan.appsError -or $apps.Count -ne 1 -or $a.source -ne 'winget' -or $a.version -ne $item.from -or
+      $a.available -ne $item.to -or $a.available -notmatch '^\d+(\.\d+){1,5}$' -or $a.version -eq $a.available) { return 'blocked' }
+  $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
+  if (!(Test-Path -LiteralPath $w)) { return 'blocked' }
+  & $w upgrade --exact --id $a.id --version $a.available --source winget --silent --disable-interactivity *> $null
+  if ($LASTEXITCODE -ne 0) { return 'unknown' }
+  $listed = & $w list --exact --id $a.id --source winget --disable-interactivity 2>$null
+  $pattern = '\s' + [regex]::Escape($a.id) + '\s+' + [regex]::Escape($a.available) + '(\s|$)'
+  if ($LASTEXITCODE -eq 0 -and ($listed -match $pattern)) { return 'installed' }
+  return 'unknown'
+}
 switch ($action) {
+  'installupdate' {
+    if ($cmd -ne 'installupdate T0 lax-sixes -') { Fail 'Invalid installation request' }
+    try {
+      $item = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
+      $status = Install-JarvisUpdate $item (Get-JarvisUpdates)
+    } catch { $status = 'unknown' }
+    Note "installupdate result $status"
+    Write-Output "@@install $status"; exit 0
+  }
   'updates' {
     # Read-only readings for Jarvis's software updates scout (owner, Dec 17). Nothing is installed.
     Write-Output ('@@updates ' + ((Get-JarvisUpdates) | ConvertTo-Json -Compress -Depth 5)); exit 0
