@@ -23,11 +23,29 @@ function mutate(patch){
   }
   return null;
 }
+function located(r){
+  return r.result==='concern' && typeof r.at==='string' && /^.+:\d+$/.test(r.at) && r.location===r.at;
+}
+function examRows(data,model){
+  if(data.model!==model || !Array.isArray(data.rows) || !data.rows.length)throw Error('Invalid review report');
+  const clean=new Map(),bug=new Map();
+  for(const r of data.rows){
+    const target=r.kind==='clean'?clean:r.kind==='bug'?bug:null;
+    if(!target||!/^[0-9a-f]{9}$/.test(r.sha)||target.has(r.sha))throw Error('Invalid review case');
+    target.set(r.sha,r);
+  }
+  if(!clean.size||clean.size!==bug.size)throw Error('Unpaired reviews');
+  return [...clean].map(([id,c])=>{
+    const b=bug.get(id);
+    if(!b)throw Error('Unpaired reviews');
+    return {id,clear:c.result==='clear',caught:located(b),
+      incomplete:[c,b].some(r=>!['clear','concern'].includes(r.result))};
+  });
+}
 function score(rows){
-  const seen=rows.filter(r=>r.result!=='manual review required'),clean=seen.filter(r=>r.kind==='clean'),bug=seen.filter(r=>r.kind==='bug');
-  const near=r=>r.location&&r.at&&r.location.split(':')[0]===r.at.split(':')[0]&&Math.abs(r.location.split(':')[1]-r.at.split(':')[1])<=1;
+  const seen=rows.filter(r=>['clear','concern'].includes(r.result)),clean=seen.filter(r=>r.kind==='clean'),bug=seen.filter(r=>r.kind==='bug');
   return {reviewed:clean.length,cleanCleared:clean.filter(r=>r.result==='clear').length,
-    bugsFlagged:bug.filter(r=>r.result!=='clear').length,bugsAtLine:bug.filter(near).length,guarded:rows.length-seen.length};
+    bugsFlagged:bug.filter(r=>r.result==='concern').length,bugsAtLine:bug.filter(located).length,guarded:rows.length-seen.length};
 }
 async function main(){
   const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
@@ -46,7 +64,10 @@ async function main(){
   const runCfg=model?{...cfg,OLLAMA_AGENT_MODEL:model}:cfg;
   const local=localReview.create({cfg:runCfg,level:async()=>0}),rows=[];
   for(const c of cases)for(const kind of ['clean','bug']){
-    for(let i=0;i<20&&await heat.currentLevel({cfg}).catch(()=>0)>=1;i++){console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));}
+    for(let i=0;await heat.currentLevel({cfg}).catch(()=>3)!==0;i++){
+      if(i>=20)throw Error('Machine still warm');
+      console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));
+    }
     const r=await pilot.review({files:c.files,doneBy:'codex',request:c.subject},{available:()=>false,run:()=>{throw Error('no paid runs');},
       fallback:true,local,diff:()=>kind==='bug'?c.m.patch:c.patch});
     const row={sha:c.sha.slice(0,9),kind,result:r.result,location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
@@ -56,5 +77,5 @@ async function main(){
   fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval'+(model?'-'+model.replace(/[^\w.-]/g,'_'):'')+'.json'),JSON.stringify(out,null,1));
   console.log('SCORE',JSON.stringify(out.score));
 }
-if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
-module.exports={mutate,score};
+if(require.main===module)main().catch(e=>{console.error('Review evaluation failed.');process.exitCode=1;});
+module.exports={mutate,score,examRows};

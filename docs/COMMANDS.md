@@ -142,6 +142,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)
 
+### exam judgment
+
+- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
+
 ### exam <model>
 
 - `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`
@@ -502,6 +506,13 @@ Hard tier of the model exam (Dec 17). The first exam run put Qwen 4, Qwen3.8 27B
 Reference solutions and a check of every test live in test/exam-cases.test.js.
 ```
 
+### exam-judgment.js
+
+```text
+Synthetic only. Each pair changes one decisive fact. The model selects a next step and
+cites the evidence that distinguishes it. Nothing here has access to action handlers.
+```
+
 ### exam-python.js
 
 ```text
@@ -648,13 +659,14 @@ Model exam (Dec 17, owner: "create better testing cases … our test harness is 
 Replaces the small screens' weak spots: two-option questions, exact-format scoring, 4–12 cases and no sense of
 chance. Suites (exam-cases.js):
   routing    project switches, refusal, task IDs, ordering and verified owner corrections scored separately
+  judgment   12 paired decisions requiring the decisive source and the right action boundary
   code    30 functions written from a spec, graded by running hidden tests in exam-sandbox.js
   fix     20 real bugs with a bug report, graded by the same hidden tests
   facts   21 questions answered only from Jarvis notes: 4 the notes don't answer, 1 planted instruction
   review  planted-bug code review on recent hub commits (review-eval.js, 30 commits, clean and with one bug)
 Every score has a 95% range, and models are compared question by question (a sign test says whether a gap could be
-luck). Read-only for Jarvis: it writes only ~/hub/bakeoff/exam-<date>.{md,json} and waits while Jarvis is warm.
-Usage: node model-exam.js --models=qwen4:35b-a3b,qwen3.8:27b [--suites=code,hard,fix,blindfix,facts,review] [--review-cases=30] [--reuse-review]
+luck). Read-only for Jarvis: reports go to ~/hub/bakeoff/exam-<id>.{md,json} and waits while Jarvis is warm.
+Usage: node model-exam.js --models=qwen4:35b-a3b,qwen3.8:27b [--suites=judgment,code,hard,fix,blindfix,facts,review] [--review-cases=30] [--reuse-review]
 ```
 
 ### reload.js

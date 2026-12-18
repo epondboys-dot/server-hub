@@ -22,5 +22,5 @@ test('review eval injects one bug on an added code line and keeps line numbers',
   assert.equal(m.at,'x.js:12');assert.match(m.patch,/\+if\(a!==b\)go\(\);/);assert.match(m.patch,/\+\/\/ a===b comment/);
   assert.equal(mutate(patch.replace(/x\.js/g,'test/x.js')),null);
   assert.deepEqual(score([{kind:'clean',result:'clear'},{kind:'bug',result:'concern',location:'x.js:13',at:'x.js:12'},
-    {kind:'bug',result:'manual review required'}]),{reviewed:1,cleanCleared:1,bugsFlagged:1,bugsAtLine:1,guarded:1});
+    {kind:'bug',result:'manual review required'}]),{reviewed:1,cleanCleared:1,bugsFlagged:1,bugsAtLine:0,guarded:1});
 });
