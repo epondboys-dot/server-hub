@@ -24,6 +24,7 @@ function fixture(){
 test('draft publication pins revision and never copies owner text',async()=>{
   const {opts,task,calls}=fixture();
   assert.match(await publish(opts),/pull\/7/);
+  assert.equal(task.pushedHead,sha);
   assert.deepEqual(calls[0],['org/'+task.repo,'jarvis/T2',sha]);
   assert.equal(calls[1][2].draft,true);
   assert.doesNotMatch(JSON.stringify(calls),/private owner/);
