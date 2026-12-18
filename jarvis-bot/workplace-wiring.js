@@ -8,7 +8,7 @@ const workplace=require('./workplace');
 const SKIP=/(^|\/)(node_modules|dist|build|vendor|\.venv|Binaries|Intermediate|Saved|DerivedDataCache)\//;
 function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFile}){
   const dir=repo=>path.join(home,'projects',repo);
-  const git=(repo,args,max=2*1048576)=>execFileSync('/usr/bin/git',['-C',dir(repo),...args],{encoding:'utf8',timeout:20000,maxBuffer:max,stdio:['ignore','pipe','ignore']});
+  const git=(repo,args,max=2*1048576)=>execFileSync(process.platform==='win32'?'git.exe':'/usr/bin/git',['-C',dir(repo),...args],{encoding:'utf8',timeout:20000,maxBuffer:max,stdio:['ignore','pipe','ignore']});
   const model=()=>cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL;
   async function ask({system,user,max=300}){
     if(!model())throw Error('No local model configured');
