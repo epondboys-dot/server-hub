@@ -171,6 +171,11 @@ function pcReadings(j, t, P) {
   if ('desktopUser' in j) r.push(j.desktopUser
     ? { key: P + '.desktop', label: 'Signed in', value: 'yes (Codex jobs run here)', level: OK }
     : { key: P + '.desktop', label: 'Signed in', value: 'no desktop user reported; desktop-dependent Codex work is unavailable. Check automatic sign-in or verified remote desktop access.', level: WARN });
+  if ('claudeVersion' in j) {
+    const v = String(j.claudeVersion), ok = /^\d+\.\d+(?:\.\d+)?$/.test(v);
+    r.push({key:P+'.claude',label:'Claude Code',value:ok ? 'version '+v+' (sign-in untested)' :
+      v==='missing'?'not found in worker session':v==='HUNG'?'version check timed out':'version check failed',level:ok?OK:WARN});
+  }
   if ('codexVersion' in j) {
     const v = String(j.codexVersion || ''), ver = (/(\d+\.\d+[\w.-]*)/.exec(v) || [])[1];
     r.push(ver ? { key: P + '.codex', label: 'Codex', value: `answering (${ver})`, level: OK }

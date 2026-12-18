@@ -868,17 +868,23 @@ function runClaude(cfg, cwd, args, timeoutMs, id) {
 async function runCodex(cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   const outFile = path.join(os.tmpdir(), `jarvis-codex-${id}-${Date.now()}.txt`);
   const args = ['exec', '--skip-git-repo-check', '--json', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile,
-    ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), prompt];
-  const stdout = await runProc(cfg.CODEX_BIN || '/opt/homebrew/bin/codex', cfg, cwd, args, timeoutMs, id, 'Codex');
-  let last = '';
-  try { last = fs.readFileSync(outFile, 'utf8').trim(); fs.unlinkSync(outFile); } catch {}
+    ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), '-'];
+  // One prompt source. runProc ends the pipe immediately, including for long prompts.
+  let stdout, last;
+  try {
+    stdout = await runProc(cfg.CODEX_BIN || '/opt/homebrew/bin/codex', cfg, cwd, args, timeoutMs, id, 'Codex', prompt);
+    try { last = fs.readFileSync(outFile, 'utf8').trim(); } catch {}
+    if (!last) throw new Error('Codex returned no final message.');
+  } finally {
+    try { fs.unlinkSync(outFile); } catch {}
+  }
   // --json prints events; the token counts are in the last event that carries usage.
   let tokens = null;
   for (const line of String(stdout).split('\n')) {
     try { const e = JSON.parse(line); const u = e.usage || (e.msg && e.msg.info && e.msg.info.total_token_usage) || (e.info && e.info.total_token_usage);
       if (u && (u.input_tokens || u.output_tokens)) tokens = { in: (u.input_tokens || 0) + (u.cached_input_tokens || 0), out: (u.output_tokens || 0) + (u.reasoning_output_tokens || 0) }; } catch {}
   }
-  return { text: last || (tokens ? '' : stdout), tokens };
+  return { text: last, tokens };
 }
 
 // ---- automatic agent choice ----
@@ -1118,7 +1124,7 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
         // input from stdin...", so the owner saw no reason and usage limits weren't recognised.
         const agentError=label==='Codex'?codexError(out):'';
         const quietErr=String(err).replace(/^Reading (?:additional input|prompt) from stdin\.\.\.\s*$/gm,'').trim();
-        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(agentError||quietErr||out).trim().slice(-600)+(expired&&!/timed out/.test(quietErr)?' (timed out)':'');
+        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(agentError||quietErr||(label==='Codex'?'No Codex diagnostic returned':out)).trim().slice(-600)+(expired&&!/timed out/.test(quietErr)?' (timed out)':'');
         const failure = new Error(`${label} stopped (code ${code}). ${detail}`);
         if(check) {
           failure.checkReason=detail;
@@ -1198,7 +1204,7 @@ async function routeProject(text, cfg) {
 }
 
 // Tests swap in a stand-in for the command handler (testHooks.handle); the bot never sets it.
-const testHooks = { handle: null };
+const testHooks = { handle: null, runCodex };
 // Dec 16 (owner): requests from the brain run like HQ, but approving, pushing, merging and retrying stay in Discord.
 // Plain words ("go ahead with the retro plan", "push the branch") reach these verbs through converse, so check here.
 const REMOTE_HELD = /^(?:approve|retry|push|commit|accept)\b|^confirm\b|^go\b/i;
