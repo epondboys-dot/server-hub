@@ -11,6 +11,27 @@ function setup({tags=['qwen4:35b-a3b','qwen3.8:27b']}={}){
   return {home,co,r,spawned,advance:m=>{t+=m*60000;}};
 }
 const cfg={OLLAMA_MODEL:'qwen4:35b-a3b'};
+test('judgment can test the active agent alone and never picks up an earlier report',async()=>{
+  const s=setup(),posts=[],options={post:async text=>posts.push(text)};
+  const settings={...cfg,OLLAMA_AGENT_MODEL:'qwen3.8:27b'};
+  const starts=await Promise.all([s.r.start(['judgment'],settings,options),s.r.start(['judgment'],settings,options)]);
+  assert.ok(starts.some(t=>/Judgment exam started/.test(t)));
+  assert.equal(s.spawned.length,1);
+  const first=s.spawned[0];
+  assert.deepEqual(first.args.slice(1),['--models=qwen3.8:27b','--suites=judgment']);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'private raw output\n');
+  assert.doesNotMatch(s.r.status(),/private/);
+  first.c.emit('error',Error('offline'));
+  first.c.emit('exit',1);
+  assert.equal(posts.length,1);
+  assert.equal(s.r.running(),false);
+  await s.r.start(['judgment',cfg.OLLAMA_MODEL],settings,options);
+  assert.notEqual(first.opts.env.JARVIS_EXAM_ID,s.spawned[1].opts.env.JARVIS_EXAM_ID);
+  assert.match(s.spawned[1].args[1],/qwen3.8:27b,qwen4:35b-a3b/);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-'+first.opts.env.JARVIS_EXAM_ID+'.md'),'STALE');
+  s.spawned[1].c.emit('exit',0);
+  assert.doesNotMatch(posts[1],/STALE|Full report/);
+});
 test('exam: checks, starts one run against the brain, reports and posts the result',async()=>{
   const s=setup(),posts=[];const post=async x=>{posts.push(x);};
   assert.match(await s.r.start([],cfg,{post}),/Name a model/);
@@ -23,8 +44,8 @@ test('exam: checks, starts one run against the brain, reports and posts the resu
   assert.match(await s.r.start(['qwen3.8:27b'],cfg,{post}),/already running/);
   fs.appendFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'qwen4:35b-a3b code parse-clock 7/7\nqwen4:35b-a3b hard cron-match 10/10\n');
   s.advance(12);
-  assert.match(s.r.status(),/Exam running 12 min .* 2 answers so far · last: qwen4:35b-a3b hard cron-match/);
-  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-2026-12-17.md'),'**Model exam**\n| Suite | a | b |\n\n**Head to head (same questions)**\n- code: …\n\n**Missed**\n- secret detail');
+  assert.match(s.r.status(),/Exam running 12 min .* 2 results so far · last: qwen4:35b-a3b hard cron-match/);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-'+s.spawned[0].opts.env.JARVIS_EXAM_ID+'.md'),'**Model exam**\n| Suite | a | b |\n\n**Head to head (same questions)**\n- code: …\n\n**Missed**\n- secret detail');
   s.advance(40);s.spawned[0].c.emit('exit',0);await new Promise(r=>setImmediate(r));
   assert.match(posts[0],/Exam finished\*\* · qwen4:35b-a3b vs qwen3.8:27b · 52 min\n\*\*Model exam\*\*[\s\S]*Head to head/);
   assert.doesNotMatch(posts[0],/secret detail/,'the misses stay in the file');

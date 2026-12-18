@@ -533,3 +533,9 @@ The full model exam adds 96 synthetic cases across projects and separately score
 With health checks enabled, a confirmed PA restart starts a read-only watch at dispatch. Jarvis checks every two minutes for a new Windows boot timestamp, desktop sign-in, SSH and agent availability. It posts to HQ when verified or reports missing evidence after 20 minutes. The watch survives bot updates. Older workers without a boot timestamp cannot prove a restart. Jarvis never repeats the restart automatically.
 
 Owner chat checks explicit project names before starting model-routed work. A simple read-only lookup can use the named project and original question. Conflicting plans stop for clarification. Project answers expire after 15 minutes and must come from the same speaker and channel. A generic refusal prevents new work. Use the specific cancellation command for already queued work.
+
+### Decision checks
+
+In owner HQ, use `exam judgment` for the configured agent or `exam judgment <tag>` to compare it with another installed model. The same cases run in the full exam. Each of 12 pairs changes a deciding fact, covering recovery, deployment, test evidence, access, project switches and approval boundaries. Both answers and evidence citations must match. The report highlights false approvals and unsupported success claims. Treat any such failure as a reason to investigate before increasing permissions. These synthetic decisions execute no actions and do not test the full live assistant.
+
+Full exams also score review pairs. Credit requires identifying the planted change at its exact line and clearing the original patch. Incomplete pairs earn no credit. A merged patch may contain real issues and a mutation can be harmless, so inspect misses before drawing conclusions. Older review scores used a looser measure. Discord exams save separate reports under `~/hub/bakeoff`.
