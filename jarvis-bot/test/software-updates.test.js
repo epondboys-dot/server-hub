@@ -50,6 +50,22 @@ test('the rules: security urgent, timing for hub tools, big jumps held, feature 
   assert.equal(S.classifyApt({name:'linux-image-generic',source:'noble-updates',version:'1',available:'2',security:false}).restart,true);
 });
 
+test('apps that open internet files are not held when far behind; labels drop repeated versions',()=>{
+  const z=S.classifyApp(app('7zip.7zip','19.00.00.0','26.06','7-Zip 19.00 (x64 edition)'),'PA PC');
+  assert.equal(z.level,'urgent');assert.match(z.why,/known security holes/);
+  assert.equal(S.classifyApp(app('VideoLAN.VLC','3.0.20','3.0.21','VLC media player'),'FL PC').level,'recommended');
+  const text=S.format({items:[z,S.classifyApp(app('Audacity.Audacity','3.3.3','4.0.2','Audacity 3.3.3'),'PA PC'),
+    S.classifyApp(app('Microsoft.DotNet.Runtime.8','8.0.14','8.0.34','Microsoft .NET Runtime - 8.0.14 (x64)'),'PA PC'),
+    S.classifyWindowsUpdate({title:'Realtek Semiconductor Corp. - Bluetooth - 1/30/2018 12:00:00 AM - 1.4.1015.3002',cats:['Drivers'],driver:true},'PA PC')],notes:[]},{now:NOW});
+  assert.match(text,/PA PC · 7-Zip \(x64 edition\) 19\.00\.00\.0 → 26\.06: far behind/);
+  assert.match(text,/PA PC · Audacity 3\.3\.3 → 4\.0\.2:/);
+  assert.match(text,/Microsoft \.NET Runtime \(x64\)\./);
+  assert.match(text,/PA PC · Realtek Bluetooth driver \(1\/30\/2018\): optional/);
+  assert.match(text,/Paste it when no Jarvis task is running there/);
+  const mac=S.format({items:[S.classifyMac({name:'macOS 27.3',available:'27.3',restart:true},27),S.classifyMac({name:'Command Line Tools for Xcode 27.3',available:'27.3',restart:false},27)],notes:[]},{now:NOW});
+  assert.match(mac,/Jarvis · macOS 27\.3:/);assert.match(mac,/Jarvis · Command Line Tools for Xcode 27\.3:/);
+});
+
 test('the graphics driver line follows the machine; the driver age decides',()=>{
   const g=d=>({name:'NVIDIA GeForce RTX 3050',version:'32.0.16.2147',date:new Date(NOW-d*DAY).toISOString().slice(0,10)});
   assert.equal(S.gpuAdvice('PA PC',g(20),[],NOW).line,'Studio');
