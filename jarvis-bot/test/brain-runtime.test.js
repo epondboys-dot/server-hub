@@ -100,6 +100,18 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.equal(sent.at(-1).components[0].components[0].custom_id,'pocket:v1:open');
   assert.equal(sent.at(-1).embeds,undefined);
   assert.equal(probes.length,5);
+  await merge('learning');
+  assert.match(messages.at(-1),/Command checks 53\/53/);
+  const phrase={text:'read the energy meter',source:'correction',profile:'owner',route:{intent:'action',action:'machine_health',project:'hub'}};
+  require('../tasks').savePhrases([phrase]);
+  const verify='verify phrase '+require('../tasks').phraseId(phrase);
+  await merge(verify);
+  assert.match(messages.at(-1),/Verified\./);
+  assert.equal(require('../tasks').loadPhrases()[0].source,'verified');
+  await merge(verify);
+  assert.match(messages.at(-1),/already verified/);
+  await merge('forget phrase 1');
+  assert.equal(require('../tasks').loadPhrases().length,0);
   // Exercise the real Discord dispatch order with both targets pending.
   const tasks=require('../tasks');
   let release;

@@ -38,12 +38,13 @@ function candidates(phrases, model, heldOut) {
   for (const p of phrases) {
     if (!p?.route || !mayLearn(p) || !safe(p.text) || !p.text.trim() || p.text.length>200) continue;
     const {intent,action=null,project=null} = p.route;
-    if (!['action','look','work'].includes(intent) || (intent==='action' ? !Object.hasOwn(require('./router-prompt').ACTIONS,action) : !project)) continue;
+    if (project && !require('./router-prompt').schema().properties.project.enum.includes(project)) continue;
+    if (!['action','look','work'].includes(intent) || (intent==='action' ? !Object.hasOwn(require('./router-prompt').ACTIONS,action) : !project || project==='none' || action)) continue;
     const meta = {key:'phrase:'+p.text.trim().toLowerCase(),kind:'route'};
-    if (heldOut({meta})) continue;
+    if (heldOut({meta}) || require('./brain-relay').held(p.text)) continue;
     const route = {intent,action,project};
     const key = digest([require('./model-screen').suite,model,meta.key,route]);
-    rows.set(key,{key,corrected:p.source==='correction',route,meta,text:p.text});
+    rows.set(key,{key,corrected:p.source==='correction'||p.source==='verified',verified:p.source==='verified',route,meta,text:p.text});
   }
   return rows;
 }
@@ -51,7 +52,7 @@ async function drill(dir, pool, evaluate, now=Date.now()) {
   const rows = history(dir,now);
   if (rows.filter(r=>r.at>now-day).length >= 4 || rows.some(r=>r.at>now-3600000)) return;
   const last = new Map(rows.map(r=>[r.key,r]));
-  const priority = p => (last.has(p.key) ? Math.floor((now-last.get(p.key).at)/day)-1 : 4) + (last.get(p.key)?.pass === false ? 4 : 0) + (p.corrected?2:0) + (!last.has(p.key)?1:0);
+  const priority = p => (last.has(p.key) ? Math.floor((now-last.get(p.key).at)/day)-1 : p.verified?10:4) + (last.get(p.key)?.pass === false ? 4 : 0) + (p.corrected?2:0) + (!last.has(p.key)?1:0);
   const next = [...pool.values()].filter(p=>!last.has(p.key) || last.get(p.key).at<=now-day)
     .sort((a,b)=>priority(b)-priority(a) || (last.get(a.key)?.at||0)-(last.get(b.key)?.at||0))[0];
   if (!next) return;
@@ -87,8 +88,12 @@ function report(dir,pool,now=Date.now()) {
     }
     if (typeof r.pass==='boolean') last.set(r.key,r.pass);
   }
+  const verified=[...pool.values()].filter(p=>p.verified);
+  const checked=verified.filter(p=>last.has(p.key));
+  const retained=checked.filter(p=>last.get(p.key)).length;
+  const retention=verified.length?' Verified corrections (30d, latest completed): '+retained+'/'+checked.length+' passed, '+(verified.length-checked.length)+' untested.':'';
   return 'Router practice (24h, familiar phrases): '+(total ? pass+'/'+total+' correct' : 'no completed checks')+
     ', '+errors+' incomplete. '+(paired ? paired+' retested, '+fixed+' improved, '+slipped+' regressed, '+repeat+' repeated miss'+(repeat===1?'':'es')+'.' : 'No paired results yet.')+
-    (repeat ? ' Review: '+[...misses].map(([k,n])=>k+' ('+n+')').join(', ')+'.' : '');
+    (repeat ? ' Review: '+[...misses].map(([k,n])=>k+' ('+n+')').join(', ')+'.' : '')+retention;
 }
 module.exports={experience,candidates,drill,report};

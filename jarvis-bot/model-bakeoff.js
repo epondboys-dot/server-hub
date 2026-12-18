@@ -46,6 +46,8 @@ function evidence(role,cases,results,stable) {
   const best=ranked[0];
   if(best.ownerPassed<floor*cases.length || best.ownerPassed===ranked[1].ownerPassed)return 'No unique leader above the owner accuracy floor.';
   if(agent && !best.researchPassed)return 'The leader did not pass all research checks.';
+  if(!agent && best!==results[0] && best.regressions>0)
+    return 'The leader lost '+best.regressions+' previously correct held-out routes. Review misses before switching.';
   return {pick:best.name};
 }
 const gb = bytes => (bytes / 1e9).toFixed(1) + ' GB';
@@ -192,7 +194,7 @@ async function modelReview(cfg,dir=hub(),now=Date.now()) {
       if(!result)note='no comparison saved yet';
       else if(result.version!==1 || !validTime(result.at,now) || !validComparison(result))
         note='invalid comparison, retest';
-      else if(role==='fast' && result.routerSuite!==routerScreen.suite)
+      else if(role==='fast' && (result.routerSuite!==routerScreen.suite || result.scores.some(r=>!Number.isSafeInteger(r.regressions)||r.regressions<0||r.regressions>r.ownerTotal)))
         note='routing tests changed, rerun bakeoff fast';
       else if(result.stable!==true || result.incumbent!==active || result.scores.some(s=>!/^[a-f0-9]{64}$/.test(s.digest)||digestOf(installed,s.name)!==s.digest))
         note='assignment or weights changed, rerun comparison';
@@ -528,6 +530,9 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
   const best = Math.max(...results.map(r=>r.passed));
   const after=(await (await request(cfg,'tags')).json()).models;
   const stable=candidates.every(n=>/^[a-f0-9]{64}$/.test(digestOf(tags,n)) && digestOf(tags,n)===digestOf(after,n));
+  if(role==='fast')for(const row of results){
+    row.regressions=cases.filter(e=>results[0].outcomes.get(e)?.pass && !row.outcomes.get(e)?.pass).length;
+  }
   const decision=evidence(role,cases,results,stable);
   const pick=decision.pick;
   const comparisons=results.slice(1).map(r=>{
@@ -570,7 +575,7 @@ async function compare(cfg,role,explicit,judge,{file,dir=hub()}={}) {
       sample:createHash('sha256').update(JSON.stringify(cases.map(e=>e.messages))).digest('hex'),
       recommendation:pick||null,reason:pick?null:decision,judgeAnswers:cfg.BAKEOFF_JUDGE_ANSWERS==='on',
       scores:results.map(r=>({name:r.name,digest:digestOf(tags,r.name),ownerPassed:r.ownerPassed,ownerTotal:cases.length,
-        researchPassed:r.researchPassed,errors:r.errors,peakModelBytes:r.peak,peakLoadedBytes:r.totalPeak}))};
+        regressions:r.regressions,researchPassed:r.researchPassed,errors:r.errors,peakModelBytes:r.peak,peakLoadedBytes:r.totalPeak}))};
     const ledgerFile=path.join(dir,'model-evidence.jsonl');
     // Separate the next complete record from a partial line after an interrupted write.
     const fd=fs.openSync(ledgerFile,'a+',0o600);
@@ -674,19 +679,21 @@ module.exports = { modelReview, evidence, idleScreen, readiness, practice, pract
 
 const feedback = require('./feedback');
 function routeSummary(cfg,phrases,dir=hub()) {
-  if (cfg.BAKEOFF_BACKGROUND === 'off') return 'Background practice disabled.';
+  const checks=require('./command-benchmark').summary(require('./tasks'))+'\n';
+  if (cfg.BAKEOFF_BACKGROUND === 'off') return checks+'Background practice disabled.';
   try {
     const model = tag(roles(cfg).fast);
-    return model+' · '+feedback.report(dir,feedback.candidates(phrases,model,heldOut))+
+    return checks+model+' · '+feedback.report(dir,feedback.candidates(phrases,model,heldOut))+
       ' Active corrections: '+phrases.filter(p=>p.source==='correction').length+'.';
-  } catch { return 'Router practice history unavailable.'; }
+  } catch { return checks+'Router practice history unavailable.'; }
 }
 async function practiceRoutes(cfg,phrases,dir=hub()) {
-  if (controller || cfg.BAKEOFF_BACKGROUND === 'off' || !fs.existsSync(dir) ||
-      !fs.readdirSync(dir).some(f=>/^\d{4}-\d\d-\d\d-fast\.md$/.test(f))) return;
+  if (controller || cfg.BAKEOFF_BACKGROUND === 'off') return;
   const model = tag(roles(cfg).fast);
-  const pool = feedback.candidates(phrases,model,heldOut);
+  const started=fs.existsSync(dir) && fs.readdirSync(dir).some(f=>/^\d{4}-\d\d-\d\d-fast\.md$/.test(f));
+  const pool = feedback.candidates(started?phrases:phrases.filter(p=>p?.source==='verified'&&p.profile==='owner'),model,heldOut);
   if (!pool.size) return;
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
   await feedback.drill(dir,pool,async p=>{
     controller = new AbortController();
     try {

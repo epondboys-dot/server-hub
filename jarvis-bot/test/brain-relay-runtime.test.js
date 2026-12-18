@@ -55,6 +55,10 @@ test('a brain message runs through the HQ handler as the owner and confirmations
   assert.match((await brainOptions.ask('confirm merge pr 116',{}, {viewer:owner})).text,/OK in Discord.*confirm merge pr 116/);
   assert.deepEqual(posted,[]);
 
+  for(const phrase of ['please confirm merge 76-84 and update','install pa update 7zip.7zip','reboot pa pc','test crease','checkpoint sixes']){
+    assert.match((await brainOptions.ask(phrase,{}, {viewer:owner,spoken:true})).text,/OK in Discord/);
+    assert.deepEqual(posted,[]);
+  }
   // Not an owner: no fallback answer either.
   await assert.rejects(brainOptions.ask('Merge 116',{}, {viewer:'3'.repeat(18)}),/Not an owner/);
   assert.deepEqual(posted,[]);

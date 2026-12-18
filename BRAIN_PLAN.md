@@ -289,3 +289,7 @@ Search scores one vector at a time and reads only the selected passages from the
 The owner briefing now looks for reproducible regressions in branch checks, local task history and X3 service readings. It proposes work using fixed descriptions. The owner selects the scope. Only a freshly confirmed draft-enabled goal can publish eligible X3, Retro or Hub changes. Keep reviews and merge consent independent. Crease Mac work requires a separate explicit goal, setup and review against master.
 
 Use the task ledger and roadmap as handoff history. A PR, merged commit, installed revision and healthy service are distinct observations. Calendar availability, uptime signals and founder task counts stay outside training. Live account connections and production operations need separate verification.
+
+## Command reliability · Dec 17
+
+Permanent parser checks run in CI, in the staged update tests and in the learning report. Model exams replay synthetic project routing and eligible verified corrections separately. Exact phrase recall helps immediately. Idle practice measures whether the unaided router can repeat the correction. The fast bake-off checks the held-out subset and withholds a recommendation on a regression. Owner verification and withdrawal control which corrections remain active. No fine-tuning or automatic promotion.

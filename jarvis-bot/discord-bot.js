@@ -257,7 +257,7 @@ const HELP = [
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
   '- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify an unmerged completion with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.',
-  '- `learning` shows practice results. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
+  '- `learning` shows command checks and practice results. After a correction, `verify phrase <id>` keeps the route in local tests. `phrases` lists IDs. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
   '- `mail summary`, `mail reply 1`, `mail draft to <address> about <topic>`. Prefix with `bridges` for Bridges Gmail. Drafts only.',
@@ -268,7 +268,7 @@ const HELP = [
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
-  '- `exam <model>`: compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
+  '- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
   '- `librarian`: the files manager. `librarian scan` plans, `librarian apply` moves files (nothing is deleted; `librarian undo` reverses), `librarian delete` asks before emptying its holding folder, `librarian auto on` runs it nightly',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
@@ -685,6 +685,7 @@ async function onMessage(msg) {
         tasks.teachVoice(transcript,intent.toLowerCase(),project.toLowerCase());
         return send(msg.channel,'Saved your spoken phrase and its verified route for learning.');
       }
+      if(require('./brain-relay').held(transcript))return send(msg.channel,'Please type that command directly in Discord. Nothing ran.');
       voiceReplies.once(msg.channelId);
       return onText(msg,transcript);
     }
@@ -900,10 +901,12 @@ async function onText(msg, text) {
       const list = tasks.loadPhrases();
       const p = list.find(item=>item.source==='correction' && tasks.phraseId(item)===verify[1]);
       if (!p) return send(msg.channel,'That correction changed or was already verified. Send phrases for the current list.');
+      if(require('./brain-relay').held(p.text))return send(msg.channel,'Approval and machine commands cannot become routing shortcuts.');
       p.source='verified';
       tasks.savePhrases(list);
       require('./training').collect();
-      return send(msg.channel,'Recorded your verification for that route.');
+      const held=require('./model-bakeoff').heldOut({meta:{key:'phrase:'+p.text.trim().toLowerCase()}});
+      return send(msg.channel,'Verified. '+(held?'Reserved for the held-out fast bake-off.':'Included in local exams and eligible for idle practice.')+' Forget or replace the phrase to remove it. Model weights are unchanged.');
     }
     if (cmd === 'phrases') {
       const list = tasks.loadPhrases();

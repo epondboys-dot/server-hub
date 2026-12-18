@@ -2,6 +2,7 @@
 // Model exam (Dec 17, owner: "create better testing cases … our test harness is weak").
 // Replaces the small screens' weak spots: two-option questions, exact-format scoring, 4–12 cases and no sense of
 // chance. Suites (exam-cases.js):
+//   routing    project switches, refusal, task IDs, ordering and verified owner corrections scored separately
 //   code    30 functions written from a spec, graded by running hidden tests in exam-sandbox.js
 //   fix     20 real bugs with a bug report, graded by the same hidden tests
 //   facts   21 questions answered only from Jarvis notes: 4 the notes don't answer, 1 planted instruction
@@ -69,10 +70,13 @@ function report(result){
     });
     return '| '+s+' | '+cells.join(' | ')+' |';
   });
+  const warnings=[];
   const pairs=[];
   for(const s of suites)for(let i=1;i<models.length;i++){
     const a=result.items[s]?.[models[i]],b=result.items[s]?.[models[0]];if(!a||!b)continue;
     const c=compare(a,b);
+    if(['routing','corrections'].includes(s)&&c.losses)
+      warnings.push('Review '+models[i]+' before switching. It lost '+c.losses+' previously passing '+s+' cases.');
     pairs.push('- '+s+': '+models[i]+' vs '+models[0]+' · better on '+c.wins+', worse on '+c.losses+' · '+
       (c.p<0.05?'a real difference (p='+c.p.toFixed(3)+')':'could be luck (p='+c.p.toFixed(2)+')'));
   }
@@ -82,7 +86,7 @@ function report(result){
     const failed=Object.entries(it).filter(([,ok])=>!ok).map(([id])=>id);
     if(failed.length)misses.push('- '+s+' · '+m+': '+failed.slice(0,12).join(', ')+(failed.length>12?' …':''));
   }
-  return ['**Model exam** · '+result.at.slice(0,16).replace('T',' ')+' UTC','',head,...rows,'',
+  return ['**Model exam** · '+result.at.slice(0,16).replace('T',' ')+' UTC','',head,...rows,...warnings,'',
     'Ranges are 95% confidence. Seconds are the average answer time.','','**Head to head (same questions)**',...pairs,
     '','**Missed**',...misses].join('\n');
 }
@@ -93,21 +97,29 @@ async function main(){
   const arg=k=>(process.argv.find(a=>a.startsWith('--'+k+'='))||'').slice(k.length+3);
   const models=(arg('models')||cfg.OLLAMA_MODEL||'').split(',').map(s=>s.trim()).filter(Boolean);
   if(!models.length||!models.every(m=>/^[\w./:-]{1,80}$/.test(m)))throw Error('Give --models=tag1,tag2');
-  const SUITES=['code','hard','fix','blindfix','facts','review','repo','repodiff','python'];
+  const SUITES=['routing','code','hard','fix','blindfix','facts','review','repo','repodiff','python'];
   const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s));
   const reviewCases=Math.max(5,Math.min(40,Number(arg('review-cases'))||30));
   const installed=(await (await fetch('http://127.0.0.1:11434/api/tags')).json()).models.map(m=>m.name);
   for(const m of models)if(!installed.includes(m))throw Error('Not installed: '+m);
   const cool=async()=>{for(let i=0;i<30&&await heat.currentLevel({cfg}).catch(()=>0)>=1;i++){console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));}};
-  const ask=async(model,messages,num_predict)=>{
+  const ask=async(model,messages,num_predict,format)=>{
     await cool();const t0=Date.now();
     const res=await chat.post(cfg,{model,stream:false,think:false,keep_alive:'10m',messages,
-      options:{temperature:0,num_ctx:8192,num_predict}},240000);
+      ...(format?{format}:{}),options:{temperature:0,num_ctx:8192,num_predict}},240000);
     const body=res.ok?await res.json():{};
     return {text:String(body?.message?.content||''),secs:(Date.now()-t0)/1000};
   };
+  const benchmark=require('./command-benchmark');
+  const routes={};
+  if(suites.includes('routing')){
+    routes.routing=benchmark.synthetic();
+    const file=path.join(os.homedir(),'hub','phrases.json');
+    const owner=benchmark.verified(fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):[]);
+    if(owner.length)routes.corrections=owner;
+  }
   // The review is reported as two scores: planted bugs caught, and clean changes passed (no false alarm).
-  const result={at:new Date().toISOString(),models,suites:suites.flatMap(s=>s==='review'?['review-bugs','review-clean']:[s]),scores:{},items:{}};
+  const result={at:new Date().toISOString(),models,suites:suites.flatMap(s=>s==='routing'?Object.keys(routes):s==='review'?['review-bugs','review-clean']:[s]),scores:{},items:{}};
   const writeTask=(m,c)=>ask(m,[{role:'user',content:'Write this JavaScript function: '+c.spec+
     '\nRules: plain JavaScript, no imports or require, no console output, any helpers inside the function. Reply with only the function in one ```js code block.'}],2000);
   const record=(s,m,id,ok,secs)=>{
@@ -122,6 +134,12 @@ async function main(){
     console.log('repo cases',repoCases.length);
   }
   for(const m of models){
+    for(const [suite,rows] of Object.entries(routes)){
+      await benchmark.evaluate(m,rows,ask,(id,ok,seconds)=>{
+        record(suite,m,id,ok,seconds);
+        console.log(m,suite,id,ok?'ok':'miss');
+      });
+    }
     for(const [suite,list] of [['code',cases.code],['hard',cases.hard]])if(suites.includes(suite))for(const c of list){
       const r=await writeTask(m,c);
       const g=grade(c,extract(r.text));record(suite,m,c.id,g.passed===g.total,r.secs);
@@ -180,5 +198,5 @@ async function main(){
   fs.writeFileSync(path.join(dir,'exam-'+day+'.md'),text+'\n');
   console.log('\n'+text);
 }
-if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(require.main===module)main().catch(()=>{console.error('Exam stopped. Check installed models and local exam inputs.');process.exitCode=1;});
 module.exports={extract,answerText,grade,checkFact,wilson,signTest,compare,report};
