@@ -297,3 +297,9 @@ Permanent parser checks run in CI, in the staged update tests and in the learnin
 Idle routing practice now informs live owner questions. Within the existing 40-example limit, up to three related owner-verified phrases missed by this fast model get priority. A successful retest, withdrawal, changed model or benchmark, or 30 days without fresh evidence removes that priority. Incomplete attempts do not count as mistakes. Held-out cases stay outside practice hints. No additional inference, weight updates or automatic approvals.
 
 The local exam measures evidence-based judgment separately from routing and code generation. Record the active model's paired baseline before comparing candidates. Keep approval mistakes visible even when overall accuracy rises. The tests use synthetic records only and cannot authorize actions or update weights.
+
+## Recovery lessons from December 18
+
+- A handoff is a lead. Reproduce it, separate focused checks from full verification and report the evidence for each. A passing editor build does not verify gameplay.
+- A request to confirm existing tasks is about those records. Do not generate an unrelated plan on the last focused project.
+- Check installed capabilities before planning new ones. Sweep inventories artifacts. Workplace shadow builders now rehearse implementation proposals. Only verified owner answers, eligible checked tasks and approved or merged examples belong in shared practice. Proposals cannot prove a patch works.

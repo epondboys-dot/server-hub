@@ -39,11 +39,11 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · Workplace shows the agent workplace:
 
-- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work and nothing it says is used; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
+- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents rehearse proposals only and cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
 
 ### Owner HQ · Sweep summarizes the file sweep
 
-- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain's Sweep view lists them. “Sweep pa” lists the PA PC through its worker. Nothing is copied or changed.
+- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain's Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.
 
 ### Owner HQ · Supabase status says whether Retro's
 

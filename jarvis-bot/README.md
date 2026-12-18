@@ -539,3 +539,9 @@ Owner chat checks explicit project names before starting model-routed work. A si
 In owner HQ, use `exam judgment` for the configured agent or `exam judgment <tag>` to compare it with another installed model. The same cases run in the full exam. Each of 12 pairs changes a deciding fact, covering recovery, deployment, test evidence, access, project switches and approval boundaries. Both answers and evidence citations must match. The report highlights false approvals and unsupported success claims. Treat any such failure as a reason to investigate before increasing permissions. These synthetic decisions execute no actions and do not test the full live assistant.
 
 Full exams also score review pairs. Credit requires identifying the planted change at its exact line and clearing the original patch. Incomplete pairs earn no credit. A merged patch may contain real issues and a mutation can be harmless, so inspect misses before drawing conclusions. Older review scores used a looser measure. Discord exams save separate reports under `~/hub/bakeoff`.
+
+### Recovering stalled work
+
+For a browser timeout, reproduce the individual spec and inspect the earliest failed assertion. A full run still needs its own passing evidence. The Retro helper gets up to 45 minutes per automated browser suite and 10 minutes for each unit or build step. Preserve explicit owner exclusions.
+
+Use the Sweep view for existing project artifacts before asking an agent to read private chat history. The PA inventory refresh runs the worker updater first. Listing a file does not copy its contents. For agent development, check Workplace first. An approved shadow builder proposes an implementation and regression check against a past verified change. Only the judge sees the reference for that task. The exercise cannot edit files, run the proposed code or qualify a builder for promotion.

@@ -278,7 +278,9 @@ async function retroCheck(key,installFirefox,execute,dirs) {
   if (!profiles['retro-game-platform'].includes(key) && key!=='firefox') throw Error('Unknown check');
   const installed=key==='firefox' && installFirefox && await prepareBrowser('firefox',execute,dirs);
   if (stopped()) throw Error('Cancelled');
-  const output=await execute(helper,wt,[key==='unit'?'test':key],10);
+  // A single-worker run has 158+ WebKit cases. Bound the complete run separately from unit/build.
+  const browser=key==='browser'||key==='firefox';
+  const output=await execute(helper,wt,[key==='unit'?'test':key],browser?45:10);
   return {installed,output};
 }
 
