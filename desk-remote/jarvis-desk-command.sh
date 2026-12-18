@@ -38,8 +38,9 @@ case "$REQ" in
     echo "tradingserver: desk stopped, but it can't power itself off yet (the one-time sudo rule is missing: rerun setup-desk-remote.sh)."; exit 5 ;;
   updates)  # read-only (Dec 17, software updates scout): apt's own lists, nothing installed or refreshed
     printf 'OS %s\n' "$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}")"
-    [ -f /var/run/reboot-required ] && echo "REBOOT-REQUIRED yes"
-    apt list --upgradable 2>/dev/null | grep -v '^Listing' | head -n 300 ;;
+    if [ -f /var/run/reboot-required ]; then echo "REBOOT-REQUIRED yes"; else echo "REBOOT-REQUIRED no"; fi
+    packages=$(LC_ALL=C apt list --upgradable 2>/dev/null) || exit 1
+    printf '%s\n' "$packages" | awk '!/^Listing/ && NF {if (++n<=300) print} END {if (n<=300) print "APT-COMPLETE " n}' ;;
   health)  # read-only machine readings (Nov 29): temperatures, disk, memory, load, uptime, desk service state
     t=$(for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do [ -r "$z" ] && cat "$z"; done 2>/dev/null | sort -n | tail -1)
     d=$(df -Pk / | awk 'NR==2{print $4, $2}'); m=$(awk '/MemAvailable/{a=$2}/MemTotal/{t=$2}END{print a, t}' /proc/meminfo)

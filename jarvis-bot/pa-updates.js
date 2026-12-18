@@ -55,8 +55,8 @@ function controller(now=Date.now){
       if(now()>=p.until)return reply('PA preview expired. Nothing installed.');
       await reply('Requesting '+id+' on PA PC. I will report the result here.');
       const result=await worker('installupdate',65*60000,JSON.stringify(p.item));
-      const status=new Map([['installed','installed'],['restart','installed, restart needed'],['blocked','blocked before install']]);
-      const code=/^@@install (installed|restart|blocked)$/.exec(result.trim())?.[1];
+      const status=new Map([['installed','installed'],['restart','installed, restart needed'],['blocked','blocked before install'],['unchanged','previous version still detected. No automatic retry.']]);
+      const code=/^@@install (installed|restart|blocked|unchanged)$/.exec(result.trim())?.[1];
       return reply('PA PC '+id+' · '+(status.get(code)||'outcome unknown. Check software updates and Windows history before retrying.'));
     });
   };

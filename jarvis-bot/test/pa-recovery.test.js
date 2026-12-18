@@ -4,7 +4,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const path=require('node:path'),os=require('node:os');
 const {create,assessment}=require('../pa-recovery');
 const sent=1000000000,minute=60000;
-const ok={bootTimeMs:sent+minute,desktopUser:'private',sshState:'Running',codexRunner:true,
+const ok={rebootPending:false,autoLogonEnabled:true,sshStartMode:"Auto",bootTimeMs:sent+minute,desktopUser:'private',sshState:'Running',codexRunner:true,
   codexRunnerState:'Ready',claudeVersion:'2.1.351',codexVersion:'0.178.0'};
 
 test('restart needs a new boot and waits for the desktop and tools',()=>{
@@ -13,7 +13,7 @@ test('restart needs a new boot and waits for the desktop and tools',()=>{
     assert.match(assessment(sent,sent+20*minute,{...ok,bootTimeMs}),/unverified/);
   }
   for(const issue of [{desktopUser:''},{codexVersion:'HUNG'},{claudeVersion:'missing'},
-    {sshState:'Stopped'},{codexRunnerState:'Disabled'},{rebootPending:true}]){
+    {sshState:'Stopped'},{sshStartMode:'Manual'},{autoLogonEnabled:false},{codexRunnerState:undefined},{rebootPending:null},{codexRunnerState:'Disabled'},{rebootPending:true}]){
     assert.equal(assessment(sent,sent+2*minute,{...ok,...issue}),null);
     assert.match(assessment(sent,sent+20*minute,{...ok,...issue}),/attention/);
   }

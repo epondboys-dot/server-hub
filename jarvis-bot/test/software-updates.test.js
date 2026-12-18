@@ -83,10 +83,10 @@ test('check: all four machines, busy and missing readings explained, skips remem
     jarvis:async()=>({items:[S.classifyMac({name:'macOS 27.3',available:'27.3',restart:true},27)],notes:[]}),
     tradingserver:async()=>({items:S.parseApt('openssl/noble-security 2 amd64 [upgradable from: 1]').items.map(S.classifyApt),notes:[]}),
     workerOp:async op=>{assert.equal(op,'updates');return 'x\n'+winLine(sample);},
-    flPc:()=>({at:NOW-3*DAY,updates:sample})};
+    flPc:()=>({at:NOW-DAY/4,updates:sample})};
   const r=await S.check({},deps);
   assert.ok(['Jarvis','PA PC','FL PC','tradingserver'].every(m=>r.items.some(i=>i.machine===m)));
-  assert.match(r.notes.join('\n'),/FL PC: readings are 3 days old/);
+  assert.match(S.format(r),/FL PC · 360 min ago/);
   const text=S.format(r,{now:NOW});
   assert.match(text,/🔴 Urgent/);assert.match(text,/tradingserver · openssl/);assert.match(text,/Line: Game Ready/);
   assert.match(text,/Paste at the PC \(PowerShell\): `'Git\.Git','Microsoft\.VCRedist\.2015\+\.x64','Python\.Launcher' \| % \{ winget upgrade --id \$_ -e --silent --accept-package-agreements \}`/);
@@ -135,4 +135,37 @@ test('schedule, worker and desk scripts know the scout',()=>{
   assert.match(fs.readFileSync(path.join(root,'pa-pc-worker','jarvis-worker.ps1'),'utf8'),/\|inventory\|updates\|/);
   assert.match(fs.readFileSync(path.join(root,'desk-remote','jarvis-desk-command.sh'),'utf8'),/\n  updates\)  # read-only/);
   assert.match(fs.readFileSync(path.join(root,'fl-pc','jarvis-health-push.ps1'),'utf8'),/@@updates/);
+});
+
+test('stale, partial and unavailable scans never clear a machine or expose diagnostics',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'stale-'));
+  const fail=async()=>{throw Error('private detail');};
+  for(const at of [undefined,NOW-3*DAY,NOW+1]){
+    const r=await S.check({},{now:NOW,dir,flPc:()=>({at,updates:{...sample,rebootPending:true}}),
+      workerOp:async()=>'private detail',jarvis:fail,tradingserver:fail});
+    assert.deepEqual(r.items,[]);
+    assert.match(S.format(r),/Partial scan/);
+    assert.doesNotMatch(JSON.stringify(r)+S.format(r),/private detail|Nothing needs|restart pending|winget upgrade/);
+    assert.deepEqual(S.last(dir),r);
+  }
+  const w=S.cleanWindows(S.cleanWindows({wu:[{error:'private detail'}],appsError:'private detail'}));
+  assert.equal(w.rebootPending,null);
+  const report=S.windows('PA PC',w);
+  assert.match(report.summary,/restart unknown.*Windows scan incomplete.*apps unknown/);
+  assert.doesNotMatch(JSON.stringify(w),/private detail/);
+});
+
+test('pending restarts and package scan completeness are distinct from update offers',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pending-'));
+  const r=await S.check({},{dir,now:NOW,workerOp:async()=>winLine({...sample,rebootPending:true,bios:'3.M2',sevenZip:'26.06'}),
+    flPc:()=>{throw Error('private');},remote:async()=>({ok:true,out:'OS Linux\nREBOOT-REQUIRED no\nAPT-COMPLETE 0\n'}),
+    exec:async()=>({ok:true,out:''}),fetchJson:async()=>({})});
+  const text=S.format(r);
+  assert.match(text,/PA PC · .*restart pending.*7-Zip executable 26.06.*BIOS 3.M2/);
+  assert.match(text,/cached package lists · no restart flag/);
+  assert.doesNotMatch(text,/Paste at the PC|private/);
+  assert.match(text,/could not compare Ollama/);
+  for(const out of ['OS Linux','OS Linux\nREBOOT-REQUIRED no\nAPT-COMPLETE 1']){
+    assert.ok((await S.tradingserver({},{remote:async()=>({ok:true,out})})).notes.length);
+  }
 });
