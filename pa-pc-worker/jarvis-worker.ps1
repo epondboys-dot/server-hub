@@ -55,7 +55,7 @@ function Note($m) { Add-Content -Path $Log -Value ("{0} {1}" -f (Get-Date -Forma
 function Fail($m, $code = 2) { Note "FAILED: $m"; [Console]::Error.WriteLine($m); exit $code }
 
 $cmd = "$env:SSH_ORIGINAL_COMMAND".Trim()
-if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|updates|installupdate|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
+if ($cmd -notmatch '^(plan|do|checkpoint|build|push|status|discard|selfupdate|tools|health|inventory|updates|verifyupdate|installupdate|reboot|poweroff|changes|commit|diff) (T\d{1,5}) ([a-z0-9-]{1,40}) (claude|codex|-)( top| mid| light)?( m:[a-z0-9][a-z0-9.-]{0,39})?$') { Fail "Not an allowed worker command: '$cmd'" }
 $action, $id, $repoName, $agent = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
 # Model tier from Jarvis (Nov 28): top/mid/light -> Claude model, Codex reasoning effort. Usage goes back as a last line "@@usage {...}".
 $tier = if ($Matches[5]) { $Matches[5].Trim() } else { '' }
@@ -96,11 +96,21 @@ function Checkpoint($label) {
 # Read-only update readings (Dec 17, software updates scout): Windows Update items with category, severity and restart,
 # winget upgrades, the GPU driver and the OS build. One JSON object; every part is best-effort and nothing is installed.
 function Get-JarvisRestartState {
+  $signals = [ordered]@{wu=$null;cbs=$null;system=$null}
+  try { $signals.wu = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop } catch {}
+  try { $signals.cbs = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction Stop } catch {}
+  try { $signals.system = (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired } catch {}
+  $script:restartSignals = $signals
+  if ($signals.Values -contains $true) { return $true }
+  if ($signals.Values -contains $null) { return $null }
+  return $false
+}
+function Get-JarvisSevenZip {
   try {
-    if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop) -or
-        (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction Stop)) { return $true }
-    return (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired
-  } catch { return $null }
+    $exe = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+    $v = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo.ProductVersion
+    if ($v -match '^\d+(\.\d+){1,5}$') { return $v }
+  } catch {}
 }
 function Get-JarvisUpdates {
   $u = [ordered]@{ wu = @(); apps = @(); gpu = @() }
@@ -140,12 +150,8 @@ function Get-JarvisUpdates {
     $u.biosDate = $bios.ReleaseDate.ToString('yyyy-MM-dd')
   } catch {}
   $u.rebootPending = Get-JarvisRestartState
-  # Direct evidence even if winget omits a package after an upgrade.
-  try {
-    $exe = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
-    $v = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo.ProductVersion
-    if ($v -match '^\d+(\.\d+){1,5}$') { $u.sevenZip = $v }
-  } catch {}
+  $u.restartSignals = $script:restartSignals
+  $u.sevenZip = Get-JarvisSevenZip
   return $u
 }
 function Test-JarvisPatch($x) {
@@ -243,7 +249,42 @@ function Install-JarvisUpdate($item,$scan) {
   if ($outcome -eq 'installed' -and (Get-JarvisRestartState) -eq $true) { return 'restart' }
   return $outcome
 }
+# Read-only follow-up. Never pass the verification request to an installer.
+function Test-JarvisInstalledUpdate($item) {
+  $ErrorActionPreference = 'Stop'
+  if ($item.id -in @('7zip.7zip','VideoLAN.VLC','Notepad++.Notepad++')) {
+    if ($item.from -notmatch '^\d+(\.\d+){1,5}$' -or $item.to -notmatch '^\d+(\.\d+){1,5}$') { return 'unknown' }
+    if ($item.id -eq '7zip.7zip') {
+      $v = Get-JarvisSevenZip
+      if ($v) { return Get-JarvisAppResult $item @("7-Zip 7zip.7zip $v") }
+    }
+    $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
+    $listed = & $w list --exact --id $item.id --source winget --disable-interactivity 2>$null
+    if ($LASTEXITCODE -ne 0) { return 'unknown' }
+    return Get-JarvisAppResult $item $listed
+  }
+  if ($item.id -notmatch '^KB[0-9]{6,8}$' -or $item.uid -notmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
+      $item.rev -notmatch '^[1-9][0-9]{0,8}$') { return 'unknown' }
+  $uid = [guid]::ParseExact([string]$item.uid,'D')
+  $rev = [int]$item.rev
+  $search = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+  $search.Online = $false
+  $r = $search.Search("IsInstalled=1 and UpdateID='$uid' and RevisionNumber=$rev")
+  if ($r.ResultCode -eq 2 -and $r.Updates.Count -eq 1 -and
+      @($r.Updates.Item(0).KBArticleIDs) -contains $item.id.Substring(2)) { return 'installed' }
+  return 'unknown'
+}
 switch ($action) {
+  'verifyupdate' {
+    if ($cmd -ne 'verifyupdate T0 lax-sixes -') { Fail 'Invalid verification request' }
+    try {
+      $item = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
+      $result = Test-JarvisInstalledUpdate $item
+      $restart = Get-JarvisRestartState
+      Write-Output ('@@verified ' + (@{result=$result;restart=$restart} | ConvertTo-Json -Compress))
+    } catch { Write-Output '@@verified {"result":"unknown"}' }
+    exit 0
+  }
   'installupdate' {
     if ($cmd -ne 'installupdate T0 lax-sixes -') { Fail 'Invalid installation request' }
     try {
@@ -404,6 +445,7 @@ switch ($action) {
       }
     }
     $h.rebootPending = Get-JarvisRestartState
+    $h.restartSignals = $script:restartSignals
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }
   'status' {

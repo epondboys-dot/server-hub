@@ -4,17 +4,18 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {controller}=require('../pa-updates');
 function setup(){
   let time=0;
+  const verification=require('../pa-verification').create(require('node:fs').mkdtempSync(require('node:path').join(require('node:os').homedir(),'verify-')),()=>time);
   const run=controller(()=>time),calls=[];
   const report={rebootPending:false,apps:[{id:'7zip.7zip',source:'winget',version:'1.0',available:'2.0'}],
     wu:[{kb:'1234567',eligible:true,rev:2,uid:'11223344-abcd-abcd-1234-112233445566'}]};
-  const send=(text,opts={})=>run(text,{user:'owner',owner:true,channel:'hq',busy:()=>false,
+  const send=(text,opts={})=>run(text,{verification,user:'owner',owner:true,channel:'hq',busy:()=>false,
     exclusive:(_,__,fn)=>fn(),reply:m=>m,worker:async(op,ms,input)=>{
       if(op==='updates')return '@@updates '+JSON.stringify(report);
       assert.equal(op,'installupdate');
       calls.push(JSON.parse(input));
       return '@@install restart';
     },...opts});
-  return {send,calls,report,expire:()=>time+=300000};
+  return {send,calls,report,verification,expire:()=>time+=300000};
 }
 test('PA install binds a one-use confirmation to account, channel, release, preview and expiry',async()=>{
   const {send,calls,expire}=setup();
@@ -55,4 +56,31 @@ test('an unchanged PA app is reported once without retrying or claiming success'
   assert.match(await send(code,opts),/previous version still detected/);
   await send(code,opts);
   assert.equal(attempts,1);
+});
+
+test('uncertain PA installs survive disconnects and block duplicate dispatch until checked',async()=>{
+  const {send,verification,expire}=setup();
+  const preview=async()=>(await send('install pa update 7zip.7zip')).split(String.fromCharCode(96))[1];
+  let count=0;
+  const opts={worker:async()=>{count++;throw Error('private');}};
+  assert.match(await send(await preview(),opts),/outcome unknown/);
+  assert.match(await send(await preview(),opts),/Already verifying/);
+  assert.equal(count,1);
+  expire();
+  const messages=[];
+  await verification.tick({busy:()=>false,worker:async(op,ms,input)=>{
+    assert.equal(op,'verifyupdate');
+    assert.equal(JSON.parse(input).to,'2.0');
+    return '@@verified {"result":"installed","restart":true}';
+  },post:text=>messages.push(text)});
+  assert.match(messages[0],/installation verified.*requests a restart/);
+});
+
+test('failed persistence prevents installs and blocked requests release their follow-up',async()=>{
+  const {send,calls}=setup();
+  const preview=async()=>(await send('install pa update 7zip.7zip')).split(String.fromCharCode(96))[1];
+  assert.match(await send(await preview(),{verification:{begin(){throw Error('private');}}}),/No install requested/);
+  assert.equal(calls.length,0);
+  assert.match(await send(await preview(),{worker:async()=>'@@install blocked'}),/blocked before install/);
+  assert.match(await send(await preview()),/restart needed/);
 });

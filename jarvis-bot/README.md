@@ -559,3 +559,13 @@ are excluded from recommendations. Check the scheduled JarvisHealthPush task if 
 The PC BIOS version and date are inventory only. Verify firmware with the hardware maker.
 The Mac check covers Apple updates and Ollama. The desk helper reads cached apt lists.
 An incomplete or refused scan needs follow-up even if there are no urgent offers.
+
+A confirmed PA install saves its exact target before dispatch. After two minutes, Jarvis
+checks when idle. It reads the installed app version or the matching Windows Update ID,
+revision and KB. Missing evidence gets up to three read-only checks, five minutes apart,
+with a 90-minute deadline. Jarvis reports to HQ and blocks duplicate requests for the
+same target during verification. It never retries an installation or triggers a reboot.
+
+A scheduled update scan that finds PA busy leaves a 12-hour reminder to scan only PA
+when idle. An unavailable worker is retried at most every 15 minutes in that window.
+Manual scans are snapshots. Scheduled alerts count as delivered only after Discord accepts them.

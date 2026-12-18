@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'jarvis-worker.ps1'),[ref]$null,[ref]$errors)
 if ($errors) { throw $errors[0] }
-foreach ($name in 'Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
+foreach ($name in 'Get-JarvisRestartState','Test-JarvisInstalledUpdate','Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
   $fn = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
   . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -36,3 +36,44 @@ foreach ($v in '26.06','26.06.00.0') {
 if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 19.00.00.0 26.06 winget')) -ne 'unchanged') { throw 'old version' }
 if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 26.06.01 winget')) -ne 'unknown') { throw 'wrong version' }
 if ((Get-JarvisAppResult $app @('7-Zip 7zip.7zip 26.06','7-Zip 7zip.7zip 19.00')) -ne 'unknown') { throw 'ambiguous version' }
+
+function Test-Path($Path,$ErrorAction) {
+  if ($Path -match 'RebootRequired' -and $script:noRegistry) { throw 'unavailable' }
+  return ($Path -match 'RebootPending' -and $script:pending)
+}
+function New-Object($ComObject,$ErrorAction) {
+  if ($ComObject -ne 'Microsoft.Update.SystemInfo') { throw 'Unexpected COM request' }
+  if ($script:noCom) { throw 'offline' }
+  return @{RebootRequired=$false}
+}
+if ((Get-JarvisRestartState) -ne $false) { throw 'known clear' }
+$script:noCom=$true
+if ($null -ne (Get-JarvisRestartState)) { throw 'missing restart source' }
+$script:noRegistry=$true
+$script:pending=$true
+if ((Get-JarvisRestartState) -ne $true) { throw 'pending flag lost' }
+if ((Test-JarvisInstalledUpdate @{id='KB1234567';uid='bad';rev=2}) -ne 'unknown') { throw 'invalid identity' }
+if ((Test-JarvisInstalledUpdate @{id='Other.App'}) -ne 'unknown') { throw 'unexpected app' }
+'Read-only verification checks passed'
+
+function Get-JarvisSevenZip { '26.06' }
+if ((Test-JarvisInstalledUpdate $app) -ne 'installed') { throw '7-Zip executable evidence' }
+function New-Object($ComObject) {
+  if ($ComObject -ne 'Microsoft.Update.Session') { throw 'unexpected request' }
+  $session = [pscustomobject]@{}
+  $session | Add-Member ScriptMethod CreateUpdateSearcher {
+    $search = [pscustomobject]@{ Online=$true }
+    $search | Add-Member ScriptMethod Search {
+      param($query)
+      if ($this.Online -or $query -ne "IsInstalled=1 and UpdateID='11223344-abcd-abcd-1234-112233445566' and RevisionNumber=2") { throw 'wrong lookup' }
+      $updates = [pscustomobject]@{Count=1}
+      $updates | Add-Member ScriptMethod Item { param($i) @{KBArticleIDs=@('1234567')} }
+      return @{ ResultCode=2;Updates=$updates }
+    }
+    return $search
+  }
+  return $session
+}
+if ((Test-JarvisInstalledUpdate $item) -ne 'installed') { throw 'missing verified patch' }
+$item.id='KB9999999'
+if ((Test-JarvisInstalledUpdate $item) -ne 'unknown') { throw 'wrong KB' }

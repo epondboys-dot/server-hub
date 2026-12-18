@@ -274,7 +274,7 @@ const HELP = [
   '- `briefing`: the "Needs you" list from the latest daily briefing',
   '- `reset`: forget this conversation',
   '- `ask <question>`: answer from the hub\'s own knowledge base, with sources',
-  '- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. No restart requested.',
+  '- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. Jarvis rechecks the exact installed version when idle. No automatic retry or restart.',
   '- `software updates`: restart flags, scan gaps, PC BIOS inventory and what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.',
   '- `learn`: refresh the knowledge base now (it also learns every night at 02:30). `learn status`: check the latest step and the last completed index.',
   '- `reviewer check`: test six examples. `reviewer details`: see each practice verdict. `reviewer T<n>`: review a local hub task. `reviewer last`: recall the latest result. `reviewer progress`: see owner-checked outcomes.',
@@ -318,6 +318,7 @@ async function homeChannel() {
 // Autopilot builds and tells HQ, emergency stops local AI, voice and builds on the Mac until the owner resumes.
 const heat=require('./heat-guard');
 // What the software updates scout reads from each machine (all read-only).
+const maintenance=require('./software-updates').scheduled();
 const softwareUpdateDeps=()=>({workerOp:tasks.workerOp,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
 async function heatChanged({from,to,level,hold,why,reading}){
   const home=await homeChannel().catch(()=>null);
@@ -1293,6 +1294,12 @@ async function morning(day) {
 
 // Every job claims its own Eastern calendar day before doing any work.
 setInterval(()=>{
+  if(client.isReady()){
+    require('./pa-verification').tick({
+      busy:tasks.busyLabel,worker:(op,ms,input)=>tasks.workerOp(op,cfg,ms,input),
+      post:async message=>send(await homeChannel(),message)
+    }).catch(()=>console.error('PA installation verification unavailable.'));
+  }
   if(client.isReady() && cfg.HEALTH_CHECKS!=='off'){
     require('./pa-recovery').tick(
       async()=>health.parseHealth(await tasks.workerOp('health',cfg,60000)),
@@ -1324,15 +1331,10 @@ setInterval(()=>{
   });
   if(!client.isReady())return;
   // Software updates scout: urgent ones daily (each version once), the full digest weekly.
-  run('swurgent',async()=>{
-    const S=require('./software-updates'),text=S.newUrgent(await S.check(cfg,softwareUpdateDeps()));
-    if(text)await send(await homeChannel(),text);
-  });
-  run('swupdates',async()=>{
-    const S=require('./software-updates'),r=await S.check(cfg,softwareUpdateDeps());
-    S.newUrgent(r);
-    await send(await homeChannel(),S.format(r));
-  });
+  const reportUpdates=async text=>send(await homeChannel(),text);
+  maintenance.tick(cfg,softwareUpdateDeps(),reportUpdates).catch(()=>console.error('Deferred PA scan unavailable.'));
+  run('swurgent',()=>maintenance.run(cfg,softwareUpdateDeps(),false,reportUpdates));
+  run('swupdates',()=>maintenance.run(cfg,softwareUpdateDeps(),true,reportUpdates));
   run('schedule',async()=>{
     const message=await require('./x3-schedule').nightly(client,cfg);
     if(message)await send(await x3Channel(),message);
