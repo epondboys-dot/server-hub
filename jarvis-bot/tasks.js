@@ -867,17 +867,23 @@ function runClaude(cfg, cwd, args, timeoutMs, id) {
 async function runCodex(cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   const outFile = path.join(os.tmpdir(), `jarvis-codex-${id}-${Date.now()}.txt`);
   const args = ['exec', '--skip-git-repo-check', '--json', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile,
-    ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), prompt];
-  const stdout = await runProc(cfg.CODEX_BIN || '/opt/homebrew/bin/codex', cfg, cwd, args, timeoutMs, id, 'Codex');
-  let last = '';
-  try { last = fs.readFileSync(outFile, 'utf8').trim(); fs.unlinkSync(outFile); } catch {}
+    ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), '-'];
+  // One prompt source. runProc ends the pipe immediately, including for long prompts.
+  let stdout, last;
+  try {
+    stdout = await runProc(cfg.CODEX_BIN || '/opt/homebrew/bin/codex', cfg, cwd, args, timeoutMs, id, 'Codex', prompt);
+    try { last = fs.readFileSync(outFile, 'utf8').trim(); } catch {}
+    if (!last) throw new Error('Codex returned no final message.');
+  } finally {
+    try { fs.unlinkSync(outFile); } catch {}
+  }
   // --json prints events; the token counts are in the last event that carries usage.
   let tokens = null;
   for (const line of String(stdout).split('\n')) {
     try { const e = JSON.parse(line); const u = e.usage || (e.msg && e.msg.info && e.msg.info.total_token_usage) || (e.info && e.info.total_token_usage);
       if (u && (u.input_tokens || u.output_tokens)) tokens = { in: (u.input_tokens || 0) + (u.cached_input_tokens || 0), out: (u.output_tokens || 0) + (u.reasoning_output_tokens || 0) }; } catch {}
   }
-  return { text: last || (tokens ? '' : stdout), tokens };
+  return { text: last, tokens };
 }
 
 // ---- automatic agent choice ----
@@ -1117,7 +1123,7 @@ function runProc(bin, cfg, cwd, args, timeoutMs, id, label, input, track = true,
         // input from stdin...", so the owner saw no reason and usage limits weren't recognised.
         const agentError=label==='Codex'?codexError(out):'';
         const quietErr=String(err).replace(/^Reading (?:additional input|prompt) from stdin\.\.\.\s*$/gm,'').trim();
-        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(agentError||quietErr||out).trim().slice(-600)+(expired&&!/timed out/.test(quietErr)?' (timed out)':'');
+        const detail=check?require('./check-diagnostics').classify(expired?'time limit':err+'\n'+out):(agentError||quietErr||(label==='Codex'?'No Codex diagnostic returned':out)).trim().slice(-600)+(expired&&!/timed out/.test(quietErr)?' (timed out)':'');
         const failure = new Error(`${label} stopped (code ${code}). ${detail}`);
         if(check) {
           failure.checkReason=detail;
@@ -3047,5 +3053,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, runCodex, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(build|test|push|checkpoint|commit)\s+(sixes|crease)$|^(sixes|crease)\s+status$|^confirm\s+(build|push|restart|commit)$|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

@@ -29,8 +29,19 @@ $GitAuth = if (Test-Path 'C:\ProgramData\jarvis-worker\git-credentials') {
   @('-c', 'credential.helper=', '-c', 'credential.helper=store --file=C:/ProgramData/jarvis-worker/git-credentials')
 } else { @() }
 # Agent and npm tools live in the user's npm folder, which isn't always on PATH (elevated or SSH sessions).
+if (-not $env:APPDATA) { $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming' }
 $NpmDir = Join-Path $env:APPDATA 'npm'
-if ((Test-Path $NpmDir) -and ($env:Path -notlike "*$NpmDir*")) { $env:Path = "$NpmDir;$env:Path" }
+foreach ($d in @($NpmDir,'C:\Program Files\nodejs',(Join-Path $env:USERPROFILE 'AppData\Local\Programs\nodejs'))) {
+  if ((Test-Path -LiteralPath $d) -and ($env:Path.Split(';') -notcontains $d)) { $env:Path = "$env:Path;$d" }
+}
+function Resolve-JarvisAgent([ValidateSet('claude','codex')]$Name) {
+  $paths = @((Join-Path $env:USERPROFILE ".local\bin\$Name.exe"), (Join-Path $NpmDir "$Name.cmd"),
+    (Join-Path $env:USERPROFILE "AppData\Roaming\npm\$Name.cmd"), "$Name.exe", "$Name.cmd")
+  foreach ($p in $paths) {
+    $found = Get-Command -Name $p -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found }
+  }
+}
 $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Repos = @{
   'lax-sixes'  = @{ Path = 'G:\AI-Projects\lax-sixes'; Build = 'Lax Video Game\Build_DevelopmentEditor.bat'; Exclude = @(':(exclude,glob)**/.vsconfig', ':(exclude,glob)**/*.slnx') }
@@ -248,12 +259,26 @@ switch ($action) {
     try { $h.autoLogonEnabled = (Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name AutoAdminLogon -ErrorAction Stop) -eq '1' } catch {}
     try { $ss = Get-CimInstance Win32_Service -Filter "Name='sshd'" -ErrorAction Stop; if ($ss) { $h.sshStartMode = [string]$ss.StartMode; $h.sshState = [string]$ss.State } } catch {}
     # Dec 3: Codex is the main agent for Sixes and Crease; check it starts at all (Jarvis's own copies hung Dec 1-2).
-    $cx = Join-Path $env:APPDATA 'npm\codex.cmd'
-    if (Test-Path -LiteralPath $cx) {
-      $cj = Start-Job -ScriptBlock { param($p) (& $p --version 2>&1 | Select-Object -First 1) } -ArgumentList $cx
-      if (Wait-Job $cj -Timeout 20) { $h.codexVersion = "$(Receive-Job $cj)".Trim() } else { $h.codexVersion = 'HUNG'; Stop-Job $cj }
-      Remove-Job $cj -Force
-    } else { $h.codexVersion = 'missing' }
+    $probes = @{}
+    foreach ($name in @('claude','codex')) {
+      $tool = Resolve-JarvisAgent $name
+      $h["$($name)Version"] = 'missing'
+      if ($tool) {
+        $probes[$name] = Start-Job -ScriptBlock {
+          param($p)
+          $line = (& $p --version 2>$null | Select-Object -First 1)
+          if ($LASTEXITCODE -eq 0 -and "$line" -match '\b\d+\.\d+(?:\.\d+)?\b') { $Matches[0] } else { 'failed' }
+        } -ArgumentList $tool.Source
+      }
+    }
+    if ($probes.Count) {
+      Wait-Job -Job @($probes.Values) -Timeout 20 | Out-Null
+      foreach ($name in $probes.Keys) {
+        $job = $probes[$name]
+        $h["$($name)Version"] = if ($job.State -eq 'Completed') { "$(Receive-Job $job)" } else { 'HUNG' }
+        Remove-Job $job -Force
+      }
+    }
     $h.rebootPending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
     Write-Output ('@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)); exit 0
   }
@@ -358,24 +383,9 @@ switch ($action) {
 # plan / do: the agent works on the working folder itself
 $prompt = [Console]::In.ReadToEnd()
 if (-not $prompt.Trim()) { Fail 'No prompt on stdin' }
-# Diagnostics for agent runs over SSH (Nov 28: they ended instantly with no output; locally they work).
-if (-not $env:APPDATA) { $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming' }
-$NpmDir = Join-Path $env:APPDATA 'npm'
-if ((Test-Path $NpmDir) -and ($env:Path -notlike "*$NpmDir*")) { $env:Path = "$NpmDir;$env:Path" }
-foreach ($d in @('C:\Program Files\nodejs', (Join-Path $env:USERPROFILE 'AppData\Local\Programs\nodejs'))) { if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path = "$env:Path;$d" } }
-$agentCmd = Get-Command "$agent.cmd" -ErrorAction SilentlyContinue
-if (-not $agentCmd) {
-  foreach ($c in @((Join-Path $NpmDir "$agent.cmd"), "C:\Users\$env:USERNAME\AppData\Roaming\npm\$agent.cmd")) {
-    try { $item = Get-Item -LiteralPath $c -ErrorAction Stop; $agentCmd = Get-Command $item.FullName -ErrorAction Stop; break }
-    catch { Note "look for ${c}: $($_.Exception.GetType().Name): $($_.Exception.Message)" }
-  }
-}
-if (-not $agentCmd) {
-  try { $null = Get-ChildItem -LiteralPath $NpmDir -ErrorAction Stop | Select-Object -First 1; Note "npm folder readable" } catch { Note "npm folder: $($_.Exception.Message)" }
-  Note "whoami: $(whoami); groups admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')); PATH has npm: $($env:Path -like "*$NpmDir*")"
-}
-Note "agent start $id ${agent}: prompt $($prompt.Length) chars; user $env:USERNAME; APPDATA '$env:APPDATA'; found '$(if ($agentCmd) { $agentCmd.Source } else { 'NOT FOUND' })'; repo $(Test-Path $repo)"
-if (-not $agentCmd) { Fail "$agent.cmd not found for this session (APPDATA '$env:APPDATA')" 3 }
+$agentCmd = Resolve-JarvisAgent $agent
+if (-not $agentCmd) { Fail "$agent unavailable in the worker session. Check the desktop install and worker health." 3 }
+Note "agent start $id $agent"
 trap { Note "ERROR in $id at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; [Console]::Error.WriteLine("Worker error at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"); exit 3 }
 $readTools = @('Read', 'Glob', 'Grep')
 $blocked = @('Bash', 'WebFetch', 'WebSearch', 'NotebookEdit')   # no shell at all: building, pushing and git are the worker's job
