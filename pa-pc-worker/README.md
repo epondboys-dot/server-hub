@@ -37,3 +37,9 @@ uncommitted work. `push sixes` will refuse until the two are reconciled; the che
 
 Turn it off on the PA PC any time: `Stop-Service sshd; Set-Service sshd -StartupType Disabled`.
 After editing `jarvis-worker.ps1`, rerun the setup script so the admin-owned copy in C:\ProgramData is updated.
+
+### PA updates from owner HQ
+
+Run `software updates`, then `install pa update 7zip.7zip` (also VideoLAN.VLC or Notepad++.Notepad++) or use a specific KB number. Copy the complete one-use confirmation within five minutes. A pending Windows restart blocks installation. No blanket upgrades, drivers, previews or automatic restart. The worker checks again before installing.
+
+Windows security and critical patches require a signed-in administrator, accepted terms and no user prompts. A one-shot task in that interactive session requests only the selected update and revision. If contact is lost or an outcome is unknown, inspect Update History and Task Scheduler (JarvisPatch-*) before retrying. Completed tasks are unregistered on a normal return. The bot cannot cancel an installer already handed to Windows.

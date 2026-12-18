@@ -162,6 +162,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `ask <question>`: answer from the hub's own knowledge base, with sources
 
+### install pa update 7zip.7zip
+
+- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. No restart requested.
+
 ### software updates
 
 - `software updates`: what needs updating on Jarvis, the PA PC, the FL PC and tradingserver, sorted: urgent, recommended (with when), hold (big changes), updates itself, skipped, and graphics drivers (line picked per machine). Weekly digest on Sundays plus urgent alerts once a day. `software updates skip <name>` stops one until a newer version.
