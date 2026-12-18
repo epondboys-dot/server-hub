@@ -13,3 +13,11 @@ test('the test home is not the real home, and tasks.js stores state there',()=>{
   assert.notEqual(os.homedir(),os.userInfo().homedir);
   assert.ok(os.homedir().startsWith(os.tmpdir()));
 });
+
+test('an inherited test home cannot redirect a new test process to existing records',()=>{
+  const child=require('node:child_process').execFileSync(process.execPath,
+    ['-e',"require('./isolate-home');process.stdout.write(require('node:os').homedir())"],
+    {cwd:__dirname,encoding:'utf8',env:{...process.env,JARVIS_TEST_HOME:os.homedir()}});
+  assert.notEqual(child,os.homedir());
+  assert.equal(path.dirname(child),path.resolve(os.tmpdir()));
+});
