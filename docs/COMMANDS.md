@@ -328,7 +328,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### restart pa pc
 
-- PA PC: `restart pa pc` (you confirm) when `health` says it is stuck at the sign-in screen.
+- PA PC: `restart pa pc` then `confirm restart pa pc` in the same channel within 5 minutes. Check `health` after it returns.
 
 ### kill switch
 
@@ -463,7 +463,7 @@ with the existing deploy key and never pushes, merges or touches main. Founders 
 Jarvis: Trading Desk controls (owner decisions 12 and 13).
   desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
   pause desk / resume desk           paper entries off / on (no confirmation)
-  stop desk, restart desk, start desk   ask first; `confirm <action>` within 5 minutes by the same owner
+  stop desk, restart desk, start desk   ask first. Use confirm stop, confirm restart desk or confirm start within 5 minutes.
 The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear
 hard-off, reset, change limits or keys, or touch real money.
 ```

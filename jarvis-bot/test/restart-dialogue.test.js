@@ -21,7 +21,7 @@ test('refusal never reaches a router, learned phrase, or project planner', async
   for (const text of ['Do not restart pc', "Don't reboot the PA PC", 'cancel restart', 'No, do not restart pc.']) {
     await tasks.handle('restart pa pc', 'owner', {}, reply, ctx);
     assert.equal(await tasks.converse(text,'owner',{},reply,ctx),true);
-    await tasks.handle('confirm restart','owner',{},reply,ctx);
+    await tasks.handle('confirm restart pa pc','owner',{},reply,ctx);
     assert.match(replies.at(-1), /Nothing to confirm/);
   }
   assert.deepEqual(tasks.allTasks(), []);
@@ -39,7 +39,7 @@ test('restart confirmation belongs to the requesting owner and channel', async (
   const replies=[], reply=async s=>replies.push(s);
   await tasks.handle('restart pa pc','owner',{},reply,ctx);
   for (const other of [{...ctx,channel:'other'},{...ctx,userId:'other'}]) {
-    await tasks.handle('confirm restart','owner',{},reply,other);
+    await tasks.handle('confirm restart pa pc','owner',{},reply,other);
     assert.match(replies.at(-1),/Nothing to confirm/);
   }
   await tasks.converse('no','owner',{},reply,ctx);
@@ -49,7 +49,7 @@ test('declining a confirmed but queued restart prevents its execution', async ()
   const gate=Promise.withResolvers(), replies=[], reply=async s=>replies.push(s);
   const busy=tasks.exclusive('test work',reply,()=>gate.promise);
   await tasks.handle('restart pa pc','owner',{},reply,ctx);
-  await tasks.handle('confirm restart','owner',{},reply,ctx);
+  await tasks.handle('confirm restart pa pc','owner',{},reply,ctx);
   await tasks.converse('do not restart pc','owner',{},reply,ctx);
   const idle=new Promise(resolve=>tasks.whenIdle(resolve));
   gate.resolve(); await busy; await idle;
@@ -65,7 +65,7 @@ test('original hypothetical gets current facts without creating an approval or p
   assert.deepEqual(calls,['health']);
   assert.match(replies[0],/do not need to be physically there/);
   assert.doesNotMatch(replies[0],/stuck|confirm restart/i);
-  await tasks.handle('confirm restart','owner',{},reply,ctx);
+  await tasks.handle('confirm restart pa pc','owner',{},reply,ctx);
   assert.match(replies.at(-1),/Nothing to confirm/);
   assert.deepEqual(tasks.allTasks(), []);
   tasks._test.hooks.workerOp=null;

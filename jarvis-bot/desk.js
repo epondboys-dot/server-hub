@@ -1,7 +1,7 @@
 // Jarvis: Trading Desk controls (owner decisions 12 and 13).
 //   desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
 //   pause desk / resume desk           paper entries off / on (no confirmation)
-//   stop desk, restart desk, start desk   ask first; `confirm <action>` within 5 minutes by the same owner
+//   stop desk, restart desk, start desk   ask first. Use confirm stop, confirm restart desk or confirm start within 5 minutes.
 // The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear
 // hard-off, reset, change limits or keys, or touch real money.
 'use strict';
@@ -75,7 +75,7 @@ function summarize(text) {
   return text.split('\n').filter(Boolean).slice(-8).join('\n').slice(0, 1200);
 }
 
-const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start)|cancel)$/i;
+const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart desk|start)|cancel)$/i;
 const isDeskCommand = t => RX.test(t.trim());
 
 async function run(cfg, action, reply, timeoutMs = 60000) {
@@ -84,7 +84,7 @@ async function run(cfg, action, reply, timeoutMs = 60000) {
   return reply(r.ok ? `**Trading Desk:** ${body}` : `**Not done.** ${body || 'The desk machine did not answer.'}`);
 }
 
-async function handle(text, author, cfg, reply) {
+async function handle(text, author, cfg, reply, channel) {
   const cmd = text.trim().toLowerCase();
   if (cmd === 'desk status') return run(cfg, 'status', reply, 30000);
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
@@ -93,17 +93,19 @@ async function handle(text, author, cfg, reply) {
   if (cmd === 'resume desk') return run(cfg, 'resume', reply);
   const ask = /^(stop|restart|start) desk$/.exec(cmd);
   if (ask) {
-    pending = { action: ask[1], by: author, at: Date.now() };
-    return reply(`${CONFIRM[ask[1]]}\nType \`confirm ${ask[1]}\` within 5 minutes, or \`cancel\`.`);
+    pending = { action: ask[1], by: author, channel, at: Date.now() };
+    const target=ask[1]==='restart'?'restart desk':ask[1];
+    return reply(`${CONFIRM[ask[1]]}\nType \`confirm ${target}\` within 5 minutes, or \`cancel\`.`);
   }
   if (cmd === 'cancel') { const had = pending; pending = null; return reply(had ? `${had.action} cancelled.` : 'Nothing to cancel.'); }
-  const confirm = /^confirm (stop|restart|start)$/.exec(cmd);
+  const confirm = /^confirm (?:(restart) desk|(stop|start))$/.exec(cmd);
   if (confirm) {
-    if (!pending || pending.action !== confirm[1] || Date.now() - pending.at > WINDOW_MS) { pending = null; return reply(`Nothing to confirm. Type \`${confirm[1]} desk\` first.`); }
-    if (pending.by !== author) return reply('Only the owner who asked can confirm this.');
+    const action=confirm[1]||confirm[2];
+    if (!pending || pending.action !== action || Date.now() - pending.at > WINDOW_MS) return reply(`Nothing to confirm. Type \`${action} desk\` first.`);
+    if (pending.by !== author || pending.channel!==channel) return reply('Only the owner who asked can confirm this in the original channel.');
     pending = null;
-    await reply(`Working on it: ${confirm[1]} desk…`);
-    return run(cfg, confirm[1], reply, 180000);
+    await reply(`Working on it: ${action} desk…`);
+    return run(cfg, action, reply, 180000);
   }
   return null;
 }
