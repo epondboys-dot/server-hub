@@ -168,7 +168,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### install pa update 7zip.7zip
 
-- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. No restart requested.
+- HQ owner only: `install pa update 7zip.7zip` or `install pa update KB1234567` previews one eligible update. Copy the exact confirmation within five minutes. Jarvis rechecks the exact installed version when idle. No automatic retry or restart.
 
 ### software updates
 

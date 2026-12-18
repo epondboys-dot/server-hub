@@ -39,11 +39,18 @@ function parseApt(text) {
 }
 // The Windows collector's JSON line (`@@updates {...}`), cleaned: short strings, capped lists.
 const s = (v, n = 120) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '';
+function restartGaps(j) {
+  if (!j.restartSignals) return '';
+  return Object.entries({wu:'Windows Update registry',cbs:'servicing registry',system:'Windows Update system info'})
+    .filter(([key])=>typeof j.restartSignals[key]!=='boolean').map(([,name])=>name).join(', ');
+}
 function cleanWindows(j) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
   const list = (a, n) => Array.isArray(a) ? a.slice(0, n).filter(x => x && typeof x === 'object') : [];
   return {
     os: s(j.os, 80), build: s(j.build, 30), rebootPending: typeof j.rebootPending === 'boolean' ? j.rebootPending : null,
+    restartSignals: j.restartSignals ? Object.fromEntries(['wu','cbs','system'].map(k=>
+      [k,typeof j.restartSignals[k]==='boolean'?j.restartSignals[k]:null])) : null,
     sevenZip: typeof j.sevenZip === 'string' && /^\d+(\.\d+){1,5}$/.test(j.sevenZip) ? j.sevenZip : '',
     bios: s(j.bios, 32).replace(/[^\w .-]/g, ''), biosDate: /^\d{4}-\d\d-\d\d$/.test(j.biosDate) ? j.biosDate : '',
     wuPartial: !!j.wuPartial || !Array.isArray(j.wu) || j.wu.length > 60 || j.wu.some(u => !s(u?.title) || u.error),
@@ -250,7 +257,7 @@ function windows(machine, w, { now = Date.now(), at = null } = {}) {
   if (w.appsError) notes.push(machine + ': app list incomplete.');
   else for (const a of w.apps) items.push(classifyApp(a, machine));
   if (!w.gpu.length) notes.push(machine + ': graphics driver not reported.');
-  if (w.rebootPending == null) notes.push(machine + ': restart status unknown.');
+  if (w.rebootPending == null) notes.push(machine + ': restart status unknown.' + (restartGaps(w) ? ' Missing ' + restartGaps(w) + '.' : ''));
   for (const g of w.gpu) { const adv = gpuAdvice(machine, g, w.apps, now); if (adv) items.push(adv); }
   if (w.rebootPending) items.push({ machine, name: 'Restart', key: 'restart', kind: 'windows', level: 'recommended', why: 'Windows is waiting for a restart to finish installing updates.' + (machine === 'PA PC' ? ' `restart pa pc` in HQ does it.' : '') });
   const summary = [
@@ -276,18 +283,23 @@ async function tradingserver(cfg, { remote } = {}) {
     notes: complete ? [] : ['tradingserver: incomplete package or restart readings. Refresh the desk helper.'] };
 }
 
+async function scanPa(cfg, { busy = () => null, workerOp, now = Date.now() }) {
+  const task = busy();
+  if (task) return { deferred: true, items: [], notes: ['PA PC: skipped while ' + (/^T\d+$/.test(task) ? task : 'another task') + ' runs.'] };
+  try {
+    const out = workerOp ? await workerOp('updates', cfg, 240000) : '';
+    const w = parseWindowsLine(out);
+    if (w) return windows('PA PC', w, { now });
+    return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight.' : 'PA PC: no update readings.'] };
+  } catch { return { items: [], notes: ['PA PC: scan unavailable.'] }; }
+}
+
 // Everything, for the report and the urgent check. `parts` lets tests and callers swap collectors.
 async function check(cfg, deps = {}) {
-  const { workerOp, flPc, busy = () => null, now = Date.now() } = deps;
+  const { flPc, now = Date.now() } = deps;
   const results = await Promise.all([
     (deps.jarvis || jarvis)(cfg, deps).catch(() => ({ items: [], notes: ['Jarvis: scan unavailable.'] })),
-    (async () => {
-      if (busy()) return { items: [], notes: [`PA PC: skipped while ${busy()} runs; checked next time.`] };
-      const out = workerOp ? await workerOp('updates', cfg, 240000) : '';
-      const w = parseWindowsLine(out);
-      if (!w) return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight (`updates` is new); checked next time.' : 'PA PC: no update readings.'] };
-      return windows('PA PC', w, { now });
-    })().catch(() => ({ items: [], notes: ['PA PC: scan unavailable.'] })),
+    scanPa(cfg, deps),
     (async () => { const r = flPc ? flPc() : null; return windows('FL PC', r ? cleanWindows(r.updates) : null, { now, at: r?.at ?? null }); })().catch(() => ({ items: [], notes: ['FL PC: intake unavailable.'] })),
     (deps.tradingserver || tradingserver)(cfg, deps).catch(() => ({ items: [], notes: ['tradingserver: scan unavailable.'] })),
   ]);
@@ -297,20 +309,69 @@ async function check(cfg, deps = {}) {
     machine, summary: results[i].summary || (results[i].notes.length ? 'scan unavailable' : 'checked'),
     blockPaste: !!results[i].blockPaste,
   }));
-  const result = { at: now, items, machines, notes: results.flatMap(r => r.notes) };
+  const result = { at: now, deferred: !!results[1].deferred, items, machines, notes: results.flatMap(r => r.notes) };
   try { fs.mkdirSync(deps.dir || STATE_DIR(), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(deps.dir || STATE_DIR(), 'last.json'), JSON.stringify(result), { mode: 0o600 }); } catch {}
   return result;
 }
 function last(dir = STATE_DIR()) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'last.json'), 'utf8')); } catch { return null; } }
 // Urgent items not announced before (each version once).
-function newUrgent(result, dir = STATE_DIR()) {
+function newUrgent(result, dir = STATE_DIR(), delivered = true) {
   const st = readState(dir); st.alerted = st.alerted || {};
   const fresh = result.items.filter(i => i.level === 'urgent' && st.alerted[id(i)] !== (i.to || i.name));
   if (!fresh.length) return null;
   for (const i of fresh) st.alerted[id(i)] = i.to || i.name;
-  writeState(st, dir);
+  if (delivered) writeState(st, dir);
   return ['🔴 **Urgent updates**', ...fresh.map(i => `- ${i.machine} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`),
     'Full list: `software updates`.'].join('\n');
 }
 
-module.exports = { check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };
+// If the PA worker was busy, finish just that part after work ends. Never replay an install.
+function scheduled(dir = STATE_DIR(), clock = Date.now) {
+  let checking = false;
+  async function publish(result, digest, post) {
+    const text = digest ? format(result) : newUrgent(result, dir, false);
+    if (text) {
+      await post(text);
+      newUrgent(result, dir);
+    }
+    return result.notes.length ? 'partial' : 'complete';
+  }
+  async function run(cfg, deps, digest, post) {
+    const result = await check(cfg, { ...deps, dir });
+    if (result.deferred) {
+      const state = readState(dir);
+      state.paDue = { until: clock() + DAY / 2, digest: digest || !!state.paDue?.digest };
+      writeState(state, dir);
+      result.notes.push('PA PC: I will check again when idle within 12 hours.');
+    }
+    return publish(result, digest, post);
+  }
+  async function tick(cfg, deps, post) {
+    if (checking || cfg.SOFTWARE_UPDATES === 'off') return;
+    const state = readState(dir), due = state.paDue;
+    if (!due) return;
+    if (clock() >= due.until) {
+      delete state.paDue;
+      writeState(state, dir);
+      return;
+    }
+    if (deps.busy() || clock() < due.next) return;
+    checking = true;
+    try {
+      due.next = clock() + 15 * 60000;
+      writeState(state, dir);
+      const pa = await scanPa(cfg, deps);
+      if (pa.deferred || !pa.summary) return;
+      const result = { at: clock(), items: applySkips(pa.items, readState(dir)), notes: pa.notes,
+        machines: [{machine:'PA PC', summary:pa.summary, blockPaste:pa.blockPaste}] };
+      await publish(result, due.digest, post);
+      const current = readState(dir);
+      if (current.paDue?.until === due.until) {
+        delete current.paDue;
+        writeState(current, dir);
+      }
+    } finally { checking = false; }
+  }
+  return { run, tick };
+}
+module.exports = { scheduled, restartGaps, check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };

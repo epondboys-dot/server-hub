@@ -27,7 +27,7 @@ function select(out,id){
 }
 function controller(now=Date.now){
   const pending=new Map();
-  return async function handle(text,{user,channel,owner,worker,busy,exclusive,reply}){
+  return async function handle(text,{user,channel,owner,worker,busy,exclusive,reply,verification=require("./pa-verification")}){
     if(!owner||!user||!channel)return;
     const key=JSON.stringify([user,channel]);
     const match=/^(confirm )?install pa update ([a-z0-9+.]+)(?: ([a-f0-9]{8}))?$/i.exec(text.trim());
@@ -53,11 +53,19 @@ function controller(now=Date.now){
     pending.delete(key);
     return exclusive('PA update '+id,reply,async()=>{
       if(now()>=p.until)return reply('PA preview expired. Nothing installed.');
-      await reply('Requesting '+id+' on PA PC. I will report the result here.');
-      const result=await worker('installupdate',65*60000,JSON.stringify(p.item));
+      let clear;
+      try{clear=verification.begin(p.item);}
+      catch{return reply('Unable to save the PA follow-up. No install requested.');}
+      if(!clear)return reply('Already verifying this PA update. No additional install requested.');
+      try{await reply('Requesting '+id+' on PA PC. I will report the result here.');}
+      catch(e){clear();throw e;}
+      let result='';
+      try{result=String(await worker('installupdate',65*60000,JSON.stringify(p.item)));}catch{}
       const status=new Map([['installed','installed'],['restart','installed, restart needed'],['blocked','blocked before install'],['unchanged','previous version still detected. No automatic retry.']]);
       const code=/^@@install (installed|restart|blocked|unchanged)$/.exec(result.trim())?.[1];
-      return reply('PA PC '+id+' · '+(status.get(code)||'outcome unknown. Check software updates and Windows history before retrying.'));
+      if(code==='blocked')clear();
+      return reply('PA PC '+id+' · '+(status.get(code)||'outcome unknown.')+
+        (code==='blocked'?'':' I will check the installed version when idle.'));
     });
   };
 }

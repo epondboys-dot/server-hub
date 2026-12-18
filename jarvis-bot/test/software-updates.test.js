@@ -169,3 +169,41 @@ test('pending restarts and package scan completeness are distinct from update of
     assert.ok((await S.tradingserver({},{remote:async()=>({ok:true,out})})).notes.length);
   }
 });
+
+test('busy PA digest resumes once across bot restarts without repeating fleet scans',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pa-due-'));
+  let now=NOW,work='T86',calls=0;
+  const deps={now,busy:()=>work,workerOp:async op=>{assert.equal(op,'updates');calls++;return winLine(sample);},
+    flPc:()=>({at:now,updates:sample}),jarvis:async()=>({items:[],notes:[]}),tradingserver:async()=>({items:[],notes:[]})};
+  const posts=[],post=m=>posts.push(m);
+  const start=()=>S.scheduled(dir,()=>now);
+  assert.equal(await start().run({},deps,true,post),'partial');
+  assert.match(posts[0],/when idle within 12 hours/);
+  const job=start();
+  await job.tick({},deps,post);
+  work=null;
+  await job.tick({SOFTWARE_UPDATES:'off'},deps,post);
+  assert.equal(calls,0);
+  await Promise.all([job.tick({},deps,post),job.tick({},deps,post)]);
+  await start().tick({},deps,post);
+  assert.equal(calls,1);
+  assert.equal(posts.length,2);
+  assert.match(posts[1],/PA PC · build/);
+  assert.doesNotMatch(posts[1],/FL PC/);
+});
+test('failed alert delivery never silences a version and expired scans do not run',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pa-alert-'));
+  let now=NOW;
+  const deps={now,busy:()=>null,workerOp:async()=>winLine(sample),flPc:()=>null,
+    jarvis:async()=>({items:[],notes:[]}),tradingserver:async()=>({items:[],notes:[]})};
+  const job=S.scheduled(dir,()=>now);
+  await assert.rejects(job.run({},deps,false,async()=>{throw Error('offline');}),/offline/);
+  const posts=[];
+  await job.run({},deps,false,text=>posts.push(text));
+  await job.run({},deps,false,text=>posts.push(text));
+  assert.equal(posts.length,1);
+  await job.run({},{...deps,busy:()=> 'private'},false,assert.fail);
+  now+=DAY;
+  await job.tick({},{...deps,workerOp:assert.fail},assert.fail);
+  assert.doesNotMatch(JSON.stringify(S.last(dir)),/private/);
+});

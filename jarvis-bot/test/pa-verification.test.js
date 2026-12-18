@@ -1,0 +1,67 @@
+'use strict';
+require('./isolate-home');
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {create}=require('../pa-verification');
+const item={id:'KB1234567',uid:'11223344-abcd-abcd-1234-112233445566',rev:2};
+function fixture(){
+  let clock=0;
+  const dir=fs.mkdtempSync(path.join(os.homedir(),'follow-up-'));
+  const load=()=>create(dir,()=>clock);
+  return {load,advance:minutes=>clock+=minutes*60000};
+}
+test('restarting the bot and retrying delivery never repeats a verified operation',async()=>{
+  const {load,advance}=fixture();
+  load().begin({...item,ignored:'private'});
+  let calls=0,posts=0;
+  const deps={busy:()=>false,worker:async(op,ms,input)=>{
+    calls++;
+    assert.equal(op,'verifyupdate');
+    assert.deepEqual(JSON.parse(input),item);
+    return '@@verified {"result":"installed","restart":false}';
+  },post:m=>{
+    assert.match(m,/revision 2.*verified.*No Windows restart flag/);
+    assert.doesNotMatch(m,/private/);
+    if(++posts===1)throw Error('offline');
+  }};
+  const watcher=load();
+  await watcher.tick(deps);
+  advance(2);
+  await watcher.tick({...deps,busy:()=>true});
+  assert.equal(calls,0);
+  await assert.rejects(Promise.all([watcher.tick(deps),watcher.tick(deps)]),/offline/);
+  advance(5);
+  await load().tick(deps);
+  advance(5);
+  await load().tick(deps);
+  assert.equal(calls,1);
+  assert.equal(posts,2);
+});
+test('missing evidence has a bounded retry budget, never assumes success, and expires when busy',async()=>{
+  const {load,advance}=fixture();
+  const watcher=load(),posts=[];
+  assert.throws(()=>watcher.begin({...item,id:'untrusted'}));
+  watcher.begin(item);
+  let calls=0;
+  const worker=async()=>['@@verified {}','private','@@verified {"result":"unknown"}'][calls++];
+  for(let i=0;i<5;i++){
+    advance(5);
+    await watcher.tick({busy:()=>false,worker,post:m=>posts.push(m)});
+  }
+  assert.equal(calls,3);
+  assert.equal(posts.length,1);
+  assert.match(posts[0],/installation unverified.*Restart status unknown/);
+  assert.doesNotMatch(posts[0],/private/);
+  watcher.begin(item);
+  advance(91);
+  await watcher.tick({busy:()=>true,worker,post:m=>posts.push(m)});
+  assert.equal(posts.length,2);
+  assert.equal(calls,3);
+});
+test('missing restart evidence cannot produce a normal health summary',()=>{
+  const h=require('../health');
+  const readings=h._test.pcReadings({rebootPending:null,restartSignals:{wu:false,cbs:false,system:null}},h._test.T({}),'pa');
+  const report={at:Date.now(),machines:[{name:'PA PC',online:true,readings}],peers:[]};
+  assert.match(h.format(report),/missing Windows Update system info/);
+  assert.doesNotMatch(h.format(report)+h.oneLine(report),/normal range|all normal/);
+});
