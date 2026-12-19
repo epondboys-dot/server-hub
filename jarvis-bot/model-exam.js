@@ -76,6 +76,7 @@ function report(result){
   if(suites.includes('review-bugs'))warnings.push('Review bugs require the exact changed line. Review pairs also require clearing the original patch.');
   const pairs=[];
   for(const s of suites)for(let i=1;i<models.length;i++){
+    if(s==="reviewed")continue; // Different reviewers for each candidate.
     const a=result.items[s]?.[models[i]],b=result.items[s]?.[models[0]];if(!a||!b)continue;
     const c=compare(a,b);
     if(Object.keys(a).length!==Object.keys(b).length||Object.keys(a).some(id=>!Object.hasOwn(b,id))){
@@ -116,10 +117,17 @@ async function main(){
   const models=(arg('models')||cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'').split(',').map(s=>s.trim()).filter(Boolean);
   if(!models.length||!models.every(m=>/^[\w./:-]{1,80}$/.test(m)))throw Error('Give --models=tag1,tag2');
   const SUITES=['routing','judgment','code','hard','fix','blindfix','facts','review','repo','repodiff','python'];
-  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s));
+  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed');
+  if(suites.includes('fixed')&&(models.length>2||suites.length!==1||new Set(models).size!==models.length))throw Error('Fixed exam needs one or two distinct model tags');
   if(!suites.length)throw Error('No supported suites');
   const reviewCases=Math.max(5,Math.min(30,Number(arg('review-cases'))||30));
-  const installed=(await (await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)})).json()).models.map(m=>m.name);
+  const tags=(await (await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)})).json()).models;
+  const installed=tags.map(m=>m.name);
+  if(suites.includes('fixed')){
+    const entries=models.map(m=>tags.find(t=>t.name===m));
+    if(entries.some(t=>!t||t.remote_model||t.remote_host||/cloud/i.test(t.name)||!t.digest)||new Set(entries.map(t=>t.digest)).size!==models.length)
+      throw Error('Use distinct local models with known digests');
+  }
   for(const m of models)if(!installed.includes(m))throw Error('Not installed: '+m);
   const cool=async()=>{
     for(let i=0;i<30;i++){
@@ -154,6 +162,16 @@ async function main(){
     ((result.items[s]||={})[m]||={})[id]=ok;
   };
   // Real-code cases are built once from this checkout (it needs the test folder), so every model gets the same bugs.
+  if(suites.includes('fixed')){
+    result.suites=['locate','repair','reviewed','review-pair'];
+    const lab=require('./exam-fixed');
+    result.benchmark='fixed-v1';
+    result.digests=models.map(m=>tags.find(t=>t.name===m).digest);
+    result.warnings.push('Fixed v1 · reviewed counts correct accepted fixes. Review-pair requires accepting a clean control and rejecting the faulty one.',
+      models.length===1?'Same-model second pass. No independent reviewer.':'Cross-review by the other tag. Reviewers differ between candidates.',
+      ...await lab.evaluate(models,(m,q,s)=>ask(m,[{role:'user',content:q}],120,s),record,
+        (m,stage,id,ok)=>console.log(m,stage,id,ok?'ok':'miss')));
+  }
   let repoCases=[];
   const retryRepairs=suites.includes('repo')&&process.argv.includes('--retry-repairs');
   if(retryRepairs)result.suites.push('after-retry');

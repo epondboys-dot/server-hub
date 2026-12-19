@@ -87,3 +87,18 @@ test('the brain view cannot start or stop exams',()=>{
   const {HELD}=require('../brain-relay');
   assert.ok(HELD.test('exam qwen3.8:27b'));assert.ok(HELD.test('exam stop'));assert.ok(!HELD.test('exam status'));assert.ok(!HELD.test('exam'));
 });
+test('fixed exam discovers only one installed coding tag and reports stage progress',async()=>{
+  const options={post:async()=>{}};
+  for(const extra of [[],['coder'],['local-coder:7b']]){
+    const s=setup({tags:[cfg.OLLAMA_MODEL,'local-coder:7b','remote-coder:cloud']});
+    assert.match(await s.r.start(['fixed',...extra],cfg,options),extra.length?/cross-review/:/same-model/);
+    assert.deepEqual(s.spawned[0].args.slice(1),['--models='+cfg.OLLAMA_MODEL+(extra.length?',local-coder:7b':''),'--suites=fixed']);
+    fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'local repair scope ok\n');
+    assert.ok(s.r.status().includes('1/'+(extra.length?60:30)+' stages'));
+  }
+  for(const others of [[],['coder:a','coder:b']]){
+    const s=setup({tags:[cfg.OLLAMA_MODEL,...others]});
+    assert.match(await s.r.start(['fixed','coder'],cfg,options),others.length?/Choose one/:/No other/);
+    assert.equal(s.spawned.length,0);
+  }
+});
