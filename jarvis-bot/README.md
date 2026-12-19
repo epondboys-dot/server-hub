@@ -537,6 +537,10 @@ Owner chat checks explicit project names before starting model-routed work. A si
 
 ### Decision checks
 
+Use `exam repairs` in owner HQ to try up to 15 planted bugs with the configured agent. Add an installed model tag to compare both on the same bugs. The repo score counts first attempts. The after-retry score includes one extra attempt per miss with a generic hint. Its time includes both attempts. No agent is promoted.
+
+The repository exam runs the original module tests and confirms they catch a planted edit in a disposable copy with a temporary home and limited environment. It grades model replies in memory against that tested original. A diff must target the named file with one matching hunk. Alternative fixes can miss, so compare these scores only with exams using the same grading method. This applies to the repo and repodiff suites only.
+
 In owner HQ, use `exam judgment` for the configured agent or `exam judgment <tag>` to compare it with another installed model. The same cases run in the full exam. Each of 12 pairs changes a deciding fact, covering recovery, deployment, test evidence, access, project switches and approval boundaries. Both answers and evidence citations must match. The report highlights false approvals and unsupported success claims. Treat any such failure as a reason to investigate before increasing permissions. These synthetic decisions execute no actions and do not test the full live assistant.
 
 Full exams also score review pairs. Credit requires identifying the planted change at its exact line and clearing the original patch. Incomplete pairs earn no credit. A merged patch may contain real issues and a mutation can be harmless, so inspect misses before drawing conclusions. Older review scores used a looser measure. Discord exams save separate reports under `~/hub/bakeoff`.

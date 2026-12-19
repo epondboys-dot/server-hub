@@ -269,6 +269,7 @@ const HELP = [
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
+  '- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. Reports first tries and recoveries separately.',
   '- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
   '- `librarian`: the files manager. `librarian scan` plans, `librarian apply` moves files (nothing is deleted; `librarian undo` reverses), `librarian delete` asks before emptying its holding folder, `librarian auto on` runs it nightly',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
