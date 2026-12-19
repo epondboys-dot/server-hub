@@ -61,4 +61,25 @@ test('autopilot evidence comes from pinned revisions, shadow choice uses only ea
   assert.deepEqual(leads,[{file:'src/score.js',line:2}]);
   assert.match(helper.handoff(leads),/unverified/);
   assert.doesNotMatch(helper.handoff(leads),/visible|true/);
+  const old={...done,id:'T1',n:1,channel:'hq',approvedBy:'Autopilot'};
+  const prior=git('rev-parse','HEAD');
+  const write=(name,sign)=>fs.writeFileSync(path.join(dir,'src',name+'.js'),
+    Array.from({length:6},(_,i)=>'const flag'+i+' = n '+sign+' '+i+';').join('\n')+'\n');
+  const snapshot=()=>{git('add','src');git('-c','user.name=fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','-qm','snapshot');return git('rev-parse','HEAD');};
+  write('alpha','===');
+  const start=snapshot();
+  write('alpha','!==');write('score','===');
+  const current={...t,id:'T3',n:3,kind:'plan',approvedBy:'Autopilot',channel:'hq',base:start,checkedHead:snapshot()};
+  assert.notEqual(start,prior);
+  const ranked=helper.candidates(current,dir,[old,{...old,id:'T2'}]);
+  assert.equal(ranked.length,4);
+  assert.deepEqual(ranked[0],{file:'src/score.js',line:1,priorRepairs:1});
+  assert.equal(ranked[1].file,'src/alpha.js');
+  assert.doesNotMatch(helper.handoff(ranked),/flag0|T1|T2/);
+  for(const extra of [{training:'off'},{channel:'elsewhere'},{autopilot:'other'},{review:null},
+    {mergedHead:base},{dismissed:true},{repo:'bridges-app'},{repair:{...old.repair,before:[]}}]){
+    const rows=helper.candidates(current,dir,[{...old,...extra}]);
+    assert.equal(rows[0].file,'src/alpha.js');
+    assert.ok(rows.every(r=>!r.priorRepairs));
+  }
 });

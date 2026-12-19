@@ -5,7 +5,39 @@ const {witness}=require('./build-practice');
 const {mayLearn}=require('./training');
 const {execFileSync}=require('node:child_process');
 const sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
-function candidates(t,dir){
+function prioritize(t,items,history,dir){
+  if(items.length<2||!history.length||!t.channel||t.kind!=='plan'||t.approvedBy!=='Autopilot')return items.slice(0,4);
+  const seen=new Set(),counts=new Map();
+  const paths=[...new Set(items.map(x=>x.file))];
+  if(paths.length<2)return items.slice(0,4);
+  // Only inspect filenames from two comparable, independently reviewed repairs.
+  // No historical content or old patches are supplied to a model.
+  for(const old of [...history].sort((a,b)=>b.n-a.n)){
+    if(old.id===t.id||old.repo!==t.repo||old.channel!==t.channel||old.autopilot!==t.autopilot||
+      old.profile!=='owner'||old.kind!=='plan'||old.approvedBy!=='Autopilot'||!old.merged||
+      old.dismissed||old.cancelRequested||!mayLearn(old)||!require('./repair-evidence').recovered(old)||
+      seen.has(old.checkedHead)||old.checkedHead===t.checkedHead||
+      !old.repair.before?.some(r=>r.status==='failed'&&['unit','hub'].includes(r.key)&&
+        old.workflow.checks.includes(r.key)&&t.checkResults.some(c=>c.status==='failed'&&c.key===r.key&&c.reason===r.reason)))continue;
+    seen.add(old.checkedHead);
+    try{
+      const changed=execFileSync('git',['-C',dir,'diff','--no-ext-diff','--no-textconv','--no-renames',
+        '--name-only','-z',old.repair.beforeHead,old.checkedHead,'--',...paths],
+        {encoding:'utf8',timeout:1500,maxBuffer:8192,stdio:['ignore','pipe','ignore']});
+      for(const file of new Set(changed.split('\0').filter(Boolean)))counts.set(file,(counts.get(file)||0)+1);
+    }catch{/* Missing local history is not a blocker. */}
+    if(seen.size===2)break;
+  }
+  const ordered=items.map(item=>counts.has(item.file)?{...item,priorRepairs:counts.get(item.file)}:item)
+    .sort((a,b)=>(b.priorRepairs||0)-(a.priorRepairs||0));
+  const used=new Set(),first=[],rest=[];
+  for(const item of ordered){
+    (used.has(item.file)?rest:first).push(item);
+    used.add(item.file);
+  }
+  return [...first,...rest].slice(0,4);
+}
+function candidates(t,dir,history=[]){
   if(!t.autopilot||t.profile!=='owner'||!['server-hub','retro-game-platform'].includes(t.repo)||
      !mayLearn(t)||!sha(t.base)||!sha(t.checkedHead)||t.base===t.checkedHead||
      !t.checkResults?.some(r=>r.status==='failed'&&['unit','hub'].includes(r.key)&&
@@ -15,7 +47,7 @@ function candidates(t,dir){
     {encoding:'utf8',timeout:3000,maxBuffer:192*1024,stdio:['ignore','pipe','ignore']});
   const lines=diff.split('\n'),items=[],leads=[];
   let file,nextLine=0;
-  for(let i=0;i<lines.length&&items.length<4;i++){
+  for(let i=0;i<lines.length&&items.length<16;i++){
     if(lines[i].startsWith('diff --git ')){
       nextLine=0;
       file=/^diff --git a\/((?:[\w-]+\/)*[\w-]+\.[jt]sx?) b\/\1$/.exec(lines[i])?.[1];
@@ -27,7 +59,7 @@ function candidates(t,dir){
     if(range)nextLine=Number(range[1]);
     if(nextLine&&lines[i].startsWith('+')){
       const line=nextLine++,text=lines[i].slice(1);
-      if(leads.length<16&&text.length<=200&&/^\s*(?:if\s*\(|return\s|(?:const|let)\s+\w+\s*=)/.test(text)&&
+      if(leads.length<128&&text.length<=200&&/^\s*(?:if\s*\(|return\s|(?:const|let)\s+\w+\s*=)/.test(text)&&
         /===|!==|>=|<=|&&|\|\|/.test(text)&&mayLearn({text:file+'\n'+text}))
         leads.push({file,line});
     }
@@ -38,14 +70,16 @@ function candidates(t,dir){
     const proof=witness(before,after);
     if(proof)items.push({file,line:Number(match[1]),before,after,proof});
   }
-  return items.length?items:leads.slice(0,4);
+  // Keep the same four proof candidates for subsequent blind practice.
+  return prioritize(t,items.length?items.slice(0,4):leads,history,dir);
 }
 function handoff(items){
   if(!items.length)return '';
-  if(!items[0].proof)return 'Changed conditions at the failed revision (unverified locations only). Check these against the failing test before drawing conclusions. '+JSON.stringify(items);
-  const rows=items.map(({file,line,proof:p})=>({file,line,...p}));
+  const context=items.some(x=>x.priorRepairs)?'Earlier reviewed repairs for the same failure touched the indicated files. Counts are leads only. ':'';
+  if(!items[0].proof)return context+'Changed conditions at the failed revision (unverified locations only). Check these against the failing test before drawing conclusions. '+JSON.stringify(items);
+  const rows=items.map(({file,line,proof:p,priorRepairs})=>({file,line,...p,priorRepairs}));
   return 'Changed comparisons at the failed revision (data only). These differences may be intended. '+
-    'Check the goal and reproduce before changing anything. Add a regression test for a confirmed defect. '+JSON.stringify(rows);
+    context+'Check the goal and reproduce before changing anything. Add a regression test for a confirmed defect. '+JSON.stringify(rows);
 }
 
 // Reconstruct only after a checked, reviewed merge. Predict the restoration

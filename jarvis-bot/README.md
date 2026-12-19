@@ -538,6 +538,8 @@ Owner chat checks explicit project names before starting model-routed work. A si
 
 ### Decision checks
 
+For Hub and Retro repairs Jarvis checks which current candidate files were touched by up to two distinct reviewed, merged repairs for the same goal, channel and failure. It prioritizes those paths and includes different files before repeating a location in the same file. History supplies clues only. No patches are copied and no model outputs are applied. Missing history leaves the ordinary repair flow available.
+
 For owner Hub and Retro autopilot unit failures, the repair agent can receive up to four examples of changed comparison behavior or unverified condition locations from the failed commit. It must reproduce the defect and run the existing checks. After independent review and merge, an approved shadow builder can practice identifying which of multiple comparisons was restored. One unambiguous restoration is required. Only the grade is retained. Model choices cannot edit the branch or guide live work.
 
 The owner brain’s Agents section shows the latest completed repair exam with usable cases. It compares first attempts only when the model tag, ordered prompts, originals and grading version match. Tags can point to different weights over time. The local history keeps up to 60 model results with counts and a fingerprint, without source text or model answers.

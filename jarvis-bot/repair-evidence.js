@@ -39,12 +39,14 @@ function recovered(t) {
 
 // Only existing goal records. No prompt, path, log or reviewer text is copied.
 function references(task,history) {
+  const optedOut=t=>t.training===false||t.training==='off'||t.training==='never';
+  if(optedOut(task))return '';
   if(!task.autopilot || !task.channel || !task.repo || task.profile!=='owner' || task.kind!=='plan')return '';
   const reasons=new Set(['assertion failed','runtime error','syntax or compiler error','runner reported failures','layout defect']);
   const checks=new Set(['x3','unit','browser','firefox','hub','build','layout']);
   const matches=(task.checkResults || []).filter(c=>c.status==='failed' && checks.has(c.key) && reasons.has(c.reason));
   if(!matches.length)return '';
-  const rows=history.filter(t=>t.id!==task.id && /^T\d+$/.test(t.id) && t.autopilot===task.autopilot &&
+  const rows=history.filter(t=>!optedOut(t)&&t.id!==task.id && /^T\d+$/.test(t.id) && t.autopilot===task.autopilot &&
     t.channel===task.channel && t.profile==='owner' && t.repo===task.repo && t.kind==='plan' &&
     t.approvedBy==='Autopilot' && t.merged && !t.dismissed && !t.cancelRequested && recovered(t) &&
     t.repair.before?.some(r=>r.status==='failed' && matches.some(c=>r.key===c.key && r.reason===c.reason) &&
