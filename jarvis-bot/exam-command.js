@@ -32,7 +32,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
       {cwd:checkout,stdio:['ignore',out,out],env:{...process.env,JARVIS_EXAM_ID:id,EXAM_NODE_MODULES:path.join(__dirname,'node_modules')}});
     }finally{fs.closeSync(out);}
-    run={at:now(),models:list,child};
+    run={at:now(),models:list,child,repairs};
     const finish=code=>{
       if(run?.child!==child)return;
       const done=run;run=null;
@@ -50,11 +50,22 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
       'About 45-90 minutes; it pauses when Jarvis is warm, and chat may be a few seconds slower while models swap. `exam status` to check, `exam stop` to cancel.';
   }
   function status(){
-    if(!run)return 'No exam running. `exam <model>` compares a model with the brain.';
-    let lines=[];
-    try{lines=fs.readFileSync(log,'utf8').split('\n').filter(l=>/^[\w./:-]+ (routing|judgment|corrections|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
+    if(!run){
+      const last=require('./repair-report').latest(path.join(home,'hub','bakeoff','repair-history.json'));
+      if(!last)return 'No exam running. `exam <model>` compares a model with the brain.';
+      return ['No exam running. Last saved repair exam · '+new Date(last.at).toISOString().slice(0,16).replace('T',' ')+' UTC',
+        ...last.models.map(m=>m.model+' · '+m.first+'/'+m.total+' first try · '+m.recovered+' recovered · '+
+          (m.total-m.first-m.recovered)+' unresolved'+(m.prior==null?'':' · previous first try '+m.prior+'/'+m.total+' on the same cases'))].join('\n');
+    }
+    let lines=[],raw='';
+    try{raw=fs.readFileSync(log,'utf8');lines=raw.split('\n').filter(l=>/^[\w./:-]+ (routing|judgment|corrections|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
     const last=lines.at(-1),answered=lines.length;
-    return 'Exam running '+Math.round((now()-run.at)/60000)+' min · '+run.models.join(' vs ')+' · '+answered+' results so far'+(last?' · last: '+last.slice(0,120):'');
+    let phase='';
+    if(run.repairs){
+      const count=/^repo cases (\d+)$/m.exec(raw);
+      phase=count?' · '+answered+'/'+(Number(count[1])*run.models.length)+' cases scored':' · preparing test cases';
+    }
+    return 'Exam running '+Math.round((now()-run.at)/60000)+' min · '+run.models.join(' vs ')+phase+' · '+answered+' results so far'+(last?' · last: '+last.slice(0,120):'');
   }
   function stop(){
     if(!run)return 'No exam running.';

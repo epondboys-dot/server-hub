@@ -1282,12 +1282,13 @@ function renderPanel(){
       // Dec 16 (owner): the agent workplace. Local agents learn jobs from Claude and Codex; the owner approves each one.
       const wp=data.workplace;
       if(wp){
-        const tint={proposed:['Waiting for you','#ffc87c'],shadow:['Shadow','#aebdfa'],paused:['Paused','#6f93b8']};
+        const tint={proposed:['Waiting for you','#ffc87c'],collecting:['Collecting lessons','#90bddd'],shadow:['Shadow','#aebdfa'],paused:['Paused','#6f93b8']};
         const rate=a=>a.score.runs?a.score.passed/a.score.runs:null;
         const wpAgent=a=>{const r=rate(a);return {id:'wp-'+a.id,name:a.id,group:'Workplace',home:JARVIS,project:a.project,
-          health:a.ready?'healthy':r==null?'unproven':r>=.8?'healthy':r>=.5?'watch':'failing',
+          health:a.status==='collecting'?'unproven':a.ready?'healthy':r==null?'unproven':r>=.8?'healthy':r>=.5?'watch':'failing',
           line:a.label+' · '+a.status+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),
           detail:[a.status==='proposed'?'Proposed by the Builder manager. Approve in HQ: “approve agent '+a.id+'” (starts in shadow mode, graded and not used).':
+            a.status==='collecting'?a.lessons+'/'+a.min+' eligible lessons. No approval needed yet.':
             a.status==='shadow'?'In shadow mode: graded on each new task Claude and Codex finish on '+a.project+'. Nothing it says is used yet.':'Paused.',
             ...practiceLines(a),
             ...a.recent.map(g=>g.task+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note)]};};

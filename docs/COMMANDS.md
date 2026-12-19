@@ -148,7 +148,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### exam repairs
 
-- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. Reports first tries and recoveries separately.
+- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. `exam status` shows progress or the last saved repair scores.
 
 ### exam <model>
 

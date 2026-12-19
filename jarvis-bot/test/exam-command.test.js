@@ -16,10 +16,22 @@ test('repair exam runs alone or paired on the same suite and status accepts modu
     const s=setup();
     assert.match(await s.r.start(['repairs',...extras],cfg,{post:async()=>{}}),/Repair exam started/);
     assert.deepEqual(s.spawned[0].args.slice(1),['--models='+[cfg.OLLAMA_MODEL,...extras].join(','),'--suites=repo','--retry-repairs']);
-    fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'private\nlocal repo foo-bar:34 ok\n');
+    assert.match(s.r.status(),/preparing test cases/);
+    fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'private\nrepo cases 12\nlocal repo foo-bar:34 ok\n');
+    assert.ok(s.r.status().includes('1/'+(extras.length?24:12)+' cases scored'));
     assert.match(s.r.status(),/1 results so far .*foo-bar:34 ok/);
     assert.doesNotMatch(s.r.status(),/private/);
   }
+});
+test('status on restart shows dated aggregate repair results without starting a new exam',()=>{
+  const s=setup(),dest=path.join(s.home,'hub','bakeoff');
+  fs.mkdirSync(dest,{recursive:true});
+  fs.writeFileSync(path.join(dest,'repair-history.json'),JSON.stringify([2,1].map(n=>({
+    at:Date.UTC(2026,11,n),model:'local:a',total:15,first:n,final:7,key:'a'.repeat(64),secret:'private'
+  }))));
+  assert.match(s.r.status(),/2026-12-02 .*UTC\nlocal:a .*2\/15 first try .*5 recovered .*8 unresolved .*previous first try 1\/15/);
+  assert.doesNotMatch(s.r.status(),/private|aaaa/);
+  assert.equal(s.spawned.length,0);
 });
 test('judgment can test the active agent alone and never picks up an earlier report',async()=>{
   const s=setup(),posts=[],options={post:async text=>posts.push(text)};

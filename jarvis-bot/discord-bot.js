@@ -269,7 +269,7 @@ const HELP = [
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
-  '- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. Reports first tries and recoveries separately.',
+  '- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. `exam status` shows progress or the last saved repair scores.',
   '- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
   '- `librarian`: the files manager. `librarian scan` plans, `librarian apply` moves files (nothing is deleted; `librarian undo` reverses), `librarian delete` asks before emptying its holding folder, `librarian auto on` runs it nightly',
   '- `briefing`: the "Needs you" list from the latest daily briefing',
@@ -589,6 +589,8 @@ async function onMessage(msg) {
     const wpCmd=/^(?:workplace|agent workplace)(?: (status|propose))?[.!?]*$/i.exec(text.trim());
     const agentCmd=/^(approve|decline|pause|resume|audit) agent ([a-z0-9-]{3,60})[.!?]*$/i.exec(text.trim());
     if(wpCmd||agentCmd){
+      if((wpCmd?.[1]?.toLowerCase()==='propose'||agentCmd?.[1].toLowerCase()==='audit')&&examRunner?.running())
+        return send(msg.channel,'A model exam is running. Wait for it to finish before starting another evaluation.');
       const w=workshop(),all=()=>w.lessons(tasks.allTasks());
       workplaceCache=null;
       if(wpCmd&&wpCmd[1]?.toLowerCase()==='propose'){
@@ -611,7 +613,8 @@ async function onMessage(msg) {
         const rows=r.results.map(([t,g])=>'- '+t+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note);
         return send(msg.channel,'Audited `'+id+'` · '+sc.passed+'/'+sc.runs+' passed overall.\n'+(rows.join('\n')||'No new results this run.'));
       });
-      const a=w.wp.set(id,{approve:'shadow',decline:'declined',pause:'paused',resume:'shadow'}[verb]);
+      const a=w.wp.set(id,{approve:'shadow',decline:'declined',pause:'paused',resume:'shadow'}[verb],all());
+      if(a?.status==='collecting')return send(msg.channel,'`'+id+'` has '+a.lessons+'/'+a.min+' eligible lessons. No approval needed yet.');
       workplaceCache=null;
       if(!a)return send(msg.channel,'No agent `'+id+'`. `workplace` lists them.');
       return send(msg.channel,'`'+id+'` is now '+({shadow:'in shadow mode: the Auditor grades it on each new task Claude and Codex finish on '+a.project+'; nothing it says is used yet.',declined:'declined. The Builder manager won\'t propose it again for 30 days.',paused:'paused.',proposed:'still waiting for approval.'}[a.status]||a.status));
@@ -1205,7 +1208,7 @@ setInterval(async () => {
     if(changed.length)await send(await homeChannel(),require('./supabase-status').shared().text(changed));
   }).catch(e=>console.error('supabase status:',e.message));
   // The agent workplace, at most every 6 hours and only when Jarvis is idle: proposals and promotion news only.
-  if(!tasks.busyLabel()&&!heat.blocks('background')&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
+  if(!examRunner?.running()&&!tasks.busyLabel()&&!heat.blocks('background')&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
     globalThis.__workplaceTick=Date.now();
     (async()=>{
       const w=workshop(),all=w.lessons(tasks.allTasks());
