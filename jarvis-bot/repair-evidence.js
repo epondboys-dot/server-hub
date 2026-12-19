@@ -57,6 +57,15 @@ function references(task,history) {
     ...rows.map(t=>t.id+' '+t.repair.beforeHead+'..'+t.checkedHead)].join('\n');
 }
 
+function overlap(t){
+  const o=t.repair?.overlap;
+  if(!o||!['server-hub','retro-game-platform'].includes(t.repo)||t.profile!=='owner'||
+    !t.autopilot||t.approvedBy!=='Autopilot'||!t.merged||t.dismissed||t.cancelRequested||
+    !require('./training').mayLearn(t)||!recovered(t)||o.before!==t.repair.beforeHead||o.after!==t.checkedHead||
+    typeof o.ranked!=='boolean'||typeof o.baseline!=='boolean')return null;
+  return o;
+}
+
 function warning(t,head) {
   if(missingChecks(t).length)return 'Warning · a planned check has no recorded result. Verify before publishing.\n';
   if(!t.checkedHead)return '';
@@ -65,4 +74,4 @@ function warning(t,head) {
   return '';
 }
 
-module.exports={verified,changed,recovered,references,warning,reviewGap,missingChecks};
+module.exports={verified,changed,recovered,references,warning,reviewGap,missingChecks,overlap};

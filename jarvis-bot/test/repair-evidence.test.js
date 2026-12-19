@@ -13,6 +13,17 @@ const prior={...current,id:'T1',n:1,merged:true,mergedHead:head,approvedBy:'Auto
   repair:{finished:1,beforeHead,beforeTree,before:[fail]},finished:new Date().toISOString(),
   summary:'private',files:['private'],review:{head,result:'clear',note:'private'}};
 
+test('repair suggestion metrics require a current reviewed merge and count each revision only once',()=>{
+  const row={...prior,repo:'server-hub',workflow:{checks:['hub']},checkResults:[{key:'hub',status:'passed'}],
+    repair:{...prior.repair,before:[{...fail,key:'hub'}],overlap:{before:beforeHead,after:head,ranked:true,baseline:false}}};
+  const scope={channel:'hq',repo:row.repo};
+  const text=analyze([row,{...row,id:'T2'}],scope).lines.join(' ');
+  assert.match(text,/ranked 1\/1 vs original order 0\/1/);
+  assert.doesNotMatch(text,/private/);
+  for(const change of [{training:'off'},{dismissed:true},{merged:false},{mergedHead:beforeHead},{review:null},
+    {repair:{...row.repair,overlap:{...row.repair.overlap,before:head}}}])
+    assert.doesNotMatch(analyze([{...row,...change}],scope).lines.join(' '),/line overlap/);
+});
 test('only two newest matching same-goal Git ranges are exposed',()=>{
   const rows=[1,2,3].map(n=>({...prior,n,id:'T'+n}));
   const result=evidence.references(current,rows);
