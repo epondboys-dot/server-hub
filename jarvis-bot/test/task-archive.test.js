@@ -94,3 +94,32 @@ test('the brain relay holds a reset for Discord',()=>{
   assert.ok(held('tasks reset'));assert.ok(held('confirm tasks reset'));assert.ok(held('keep tasks archive'));
   assert.ok(!held('tasks archive'));
 });
+test('keep at creation bypasses protected restore files and survives the expiry sweep',async()=>{
+  const st=tasks._test.state();
+  st.tasks.T31={id:'T31',status:'failed',repo:'server-hub'};
+  st.next=32;tasks._test.save();
+  const protectedFile=path.join(dir,'tasks.backup-20261216-2218.json');
+  fs.writeFileSync(protectedFile,'restore');
+  assert.ok(require('../brain-relay').held('tasks reset keep'));
+  assert.match(await say('tasks reset keep'),/kept indefinitely/);
+  assert.match(await say('confirm tasks reset'),/indefinitely/);
+  const [a]=archive.all(dir);
+  assert.equal(a.keep,true);
+  assert.equal(a.left,1);
+  assert.equal(fs.readFileSync(protectedFile,'utf8'),'restore');
+  assert.equal(await tasks.archiveSweep({},Date.now()+365*DAY),null);
+  assert.match(await say('tasks archive'),/no automatic delete/);
+});
+test('permission denied moving an old restore file leaves it untouched',t=>{
+  const p=fs.mkdtempSync(path.join(home,'denied-')),name='tasks.backup-20261216-2218.json';
+  fs.writeFileSync(path.join(p,name),'restore');
+  const orig=fs.renameSync;
+  t.mock.method(fs,'renameSync',(from,to)=>{
+    if(from===path.join(p,name))throw Object.assign(Error(),{code:'EACCES'});
+    return orig(from,to);
+  });
+  const a=archive.write(tasksFixture,{stateDir:p});
+  assert.equal(a.left,1);
+  assert.ok(archive.holds(a.dir,tasksFixture));
+  assert.equal(fs.readFileSync(path.join(p,name),'utf8'),'restore');
+});

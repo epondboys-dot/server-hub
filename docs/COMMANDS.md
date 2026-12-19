@@ -330,9 +330,9 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch (several at once: `discard T3 T6 T8 …`)
 
-### tasks reset
+### tasks reset keep
 
-- `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.
+- `tasks reset keep` retains the archive and task copies indefinitely and leaves old restore files in place. `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.
 
 ### Ask how did that go? for results or
 

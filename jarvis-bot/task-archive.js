@@ -52,7 +52,7 @@ function lessons(state, { now = Date.now() } = {}) {
   const s = summary(state);
   return [`# Task lessons: T1-T${s.through} (archived ${nice(now)}, ${new Date(now).getFullYear()})`, '',
     `The owner reset Jarvis's task list on ${day(now)}. These tasks were mostly test runs while Jarvis was being built, ` +
-    'so their work is not continued. The full records were archived for 30 days; this note is what Jarvis keeps.', '',
+    'so their work is not continued. The full records were archived; this note is what Jarvis keeps.', '',
     '## What happened', '',
     `- ${s.count} tasks from ${s.from || '?'} to ${s.to || '?'}.`,
     `- Outcome: ${list(s.status)}.`,
@@ -67,7 +67,7 @@ function lessons(state, { now = Date.now() } = {}) {
 }
 
 // Archive every task record; returns the archive. Throws (and changes nothing) unless the copy reads back whole.
-function write(state, { stateDir, now = Date.now() }) {
+function write(state, { stateDir, now = Date.now(), keep = false }) {
   const root = path.join(stateDir, 'archive');
   let dir = path.join(root, day(now));
   for (let i = 2; fs.existsSync(dir); i++) dir = path.join(root, day(now) + '-' + i);
@@ -81,9 +81,16 @@ function write(state, { stateDir, now = Date.now() }) {
     throw Error('The archive copy did not read back whole, so nothing was changed.');
   }
   const meta = { archivedAt: new Date(now).toISOString(), deleteAfter: new Date(now + KEEP_DAYS * DAY).toISOString(),
-    through: (Number(state.next) || 1) - 1, count: ids.length, ids, keep: false, strays: [] };
+    through: (Number(state.next) || 1) - 1, count: ids.length, ids, keep, strays: [], left: 0 };
   for (const f of fs.readdirSync(stateDir).filter(f => STRAY.test(f))) {
-    fs.renameSync(path.join(stateDir, f), path.join(dir, f)); meta.strays.push(f);
+    if (keep) { meta.left++; continue; }
+    try {
+      fs.renameSync(path.join(stateDir, f), path.join(dir, f));
+      meta.strays.push(f);
+    } catch (e) {
+      if (!['EACCES','EPERM','EROFS'].includes(e.code)) throw e;
+      meta.left++;
+    }
   }
   fs.writeFileSync(path.join(dir, META), JSON.stringify(meta, null, 2), { mode: 0o600 });
   return { dir, ...meta };
