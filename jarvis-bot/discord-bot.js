@@ -372,7 +372,7 @@ function workshop(){return workplaceRig||=require('./workplace-wiring').create({
 function proposalText(a){
   const sc=a.score;
   return '🛠️ **Builder manager proposes `'+a.id+'`** · '+require('./workplace').JOBS[a.job].label+' on '+a.project+'. It learned from '+a.lessons+' tasks Claude and Codex did there.'+
-    (a.job==='build'?' Building is graded once local agents can build in a scratch copy, so for now it only collects lessons.':sc?' First audit: '+sc.passed+' of '+sc.runs+' passed.':'')+
+    (a.job==='build'?' After approval it practices past edits and proposals without running code.':sc?' First audit: '+sc.passed+' of '+sc.runs+' passed.':'')+
     '\n`approve agent '+a.id+'` starts it in shadow mode (graded, not used) · `decline agent '+a.id+'`';
 }
 function workplaceView(){

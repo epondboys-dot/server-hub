@@ -10,6 +10,33 @@ const task={id:'T12',profile:'owner',repo,kind:'plan',status:'done',doneBy:'code
   base:'a'.repeat(40),mergedHead:'b'.repeat(40),merged:'2026-12-18T03:00:00Z'};
 const lesson=t=>workplace.lessons([t]).find(l=>l.job==='build');
 const boundary={file:'a.ts',first:1,last:1,expected:'  return n <= 10;',excerpt:'1   return n < 10;'};
+test('reminders survive restart, require two different revisions and follow project and withdrawal rules',async()=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'lessons-')),'agents.json');
+  const all=['b','b','c','d','e'].map((c,i)=>lesson({...task,id:'T'+i,mergedHead:c.repeat(40)}));
+  const prompts=[];
+  const open=()=>workplace.create({file,exerciseOf:()=>boundary,ask:async q=>{
+    prompts.push(q.system);
+    return q.system.includes('fractional inputs')?boundary.expected:'return n < 10;';
+  }});
+  const wp=open();
+  await wp.propose(all);
+  wp.set('retro-build','shadow');
+  await wp.audit('retro-build',all,{limit:3});
+  assert.ok(prompts.every(s=>!s.includes('fractional inputs')));
+  const restarted=open();
+  await restarted.audit('retro-build',all,{limit:1});
+  assert.match(prompts.at(-1),/fractional inputs/);
+  const view=restarted.summary(all,[]);
+  assert.deepEqual(view.agents[0].practice,{misses:2,assisted:1,assistedPassed:1});
+  assert.match(restarted.text(view),/boundary misses on 2 revisions .*with reminder 1\/1/);
+  const reduced=all.map(l=>l.id==='T2'?{...l,project:'hub'}:l);
+  const filtered=restarted.summary(reduced,[]).agents[0];
+  assert.equal(filtered.practice.misses,1);
+  assert.equal(filtered.recent.some(r=>r.task==='T2'),false);
+  await restarted.audit('retro-build',reduced,{limit:1});
+  assert.doesNotMatch(prompts.at(-1),/fractional inputs/);
+  assert.equal(restarted.summary([],[]).agents[0].edits.runs,0);
+});
 test('numeric comparison checker handles reversed operands and fractional counterexamples',()=>{
   for(const [op,reverse] of [['<','>'],['>','<'],['<=','>='],['>=','<=']]){
     const problem={...boundary,expected:'return n '+op+' 10;'};

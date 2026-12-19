@@ -98,6 +98,28 @@ function requestOf(input){
 
 const GRADER=2;
 
+// Derive reminders from current evidence so withdrawing a task also withdraws its vote.
+function builderGrades(agent,available){
+  const active=new Map(available.map(l=>[l.id,l.practice?.after]));
+  return Object.fromEntries(Object.entries(agent.graded||{}).filter(([id,g])=>
+    g.v===GRADER&&active.has(id)&&g.revision===active.get(id)));
+}
+function boundaryMisses(grades,exclude){
+  return new Set(Object.values(grades).filter(g=>g.firstResult==='boundary'&&g.revision&&g.revision!==exclude)
+    .map(g=>g.revision)).size;
+}
+function builderStats(grades){
+  const valid=Object.values(grades).filter(r=>r.how!=='error');
+  const edits=valid.filter(r=>r.how==='exact edit'||r.how==='edit');
+  const retries=edits.filter(r=>r.retry);
+  return {score:{runs:valid.length,passed:valid.filter(r=>r.pass).length},
+    edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&r.firstResult!=='numeric').length,
+      numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
+      recovered:retries.filter(r=>r.retry==='exact'||r.retry==='numeric').length},
+    practice:{misses:boundaryMisses(grades),assisted:edits.filter(r=>r.reminded).length,
+      assistedPassed:edits.filter(r=>r.reminded&&r.pass).length}};
+}
+
 const PROMPTS={
   questions:p=>'You answer questions about the '+p+' project for its owner. Be specific and short. Say plainly when you are not sure.',
   plans:p=>'You draft the first step of a plan for a change to the '+p+' project: which files to change and why.',
@@ -165,7 +187,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     if(lesson.job==='build'){
       const problem=lesson.practice&&exerciseOf?.(lesson);
-      if(problem)return practice.replay(lesson.input,problem,ask,canRetry);
+      if(problem){
+        const reminder=boundaryMisses(agent.graded,lesson.practice.after)>=2;
+        return practice.replay(lesson.input,problem,ask,canRetry,reminder);
+      }
       // A shadow builder rehearses a change without invoking a shell or editing files.
       const proposal=await ask({system,user:'Request: '+lesson.input+
         '\nPropose a minimal implementation, one regression test and how to verify the outcome. Do not claim to have run anything.',max:600});
@@ -190,11 +215,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     for(const [k,g] of Object.entries(a.graded||{}))if(g.v!==GRADER)delete a.graded[k];
     if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
     const available=all.filter(l=>l.job===a.job&&l.project===a.project);
-    if(a.job==='build'){
-      const active=new Map(available.map(l=>[l.id,l.practice?.after]));
-      for(const [k,g] of Object.entries(a.graded||{}))
-        if(!active.has(k)||g.revision!==active.get(k))delete a.graded[k];
-    }
+    if(a.job==='build')a.graded=builderGrades(a,available);
     const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
     const results=[];
@@ -214,13 +235,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
     a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
-    if(a.job==='build'){
-      const edits=g.filter(r=>r.how==='exact edit'||r.how==='edit');
-      const retries=edits.filter(r=>r.retry);
-      a.edits={runs:edits.length,passed:edits.filter(r=>r.pass&&r.firstResult!=='numeric').length,
-        numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
-        recovered:retries.filter(r=>r.retry==='exact'||r.retry==='numeric').length};
-    }
+    if(a.job==='build')Object.assign(a,builderStats(a.graded));
     a.audited=now();
     save();
     return {agent:a,ran:results.length,results};
@@ -284,10 +299,15 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
 
   function summary(all,usage){
     const s=load();
-    const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>({id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
-      status:a.status,edits:a.edits,lessons:all.filter(l=>l.job===a.job&&l.project===a.project).length,score:a.score||{runs:0,passed:0},
+    const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>{
+      const available=all.filter(l=>l.job===a.job&&l.project===a.project);
+      const grades=a.job==='build'?builderGrades(a,available):a.graded||{};
+      return {id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
+      status:a.status,lessons:available.length,score:a.score||{runs:0,passed:0},
+      ...(a.job==='build'?builderStats(grades):{}),
       ready:a.job!=='build'&&Boolean(s.announced[a.id]),audited:a.audited||null,
-      recent:Object.entries(a.graded||{}).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))}));
+      recent:Object.entries(grades).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))};
+    });
     const byJob={};
     for(const l of all)byJob[l.job]=(byJob[l.job]||0)+1;
     const cost=costs(usage);
@@ -311,6 +331,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
         (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
         (a.edits?.retries?' · recovered '+a.edits.recovered+'/'+a.edits.retries+' retries':'')+
+        (a.practice?.misses>=2?' · boundary misses on '+a.practice.misses+' revisions':'')+
+        (a.practice?.assisted?' · with reminder '+a.practice.assistedPassed+'/'+a.practice.assisted:'')+
         (a.ready?' · **ready for promotion**':'')));
     }
     if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
