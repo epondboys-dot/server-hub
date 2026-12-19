@@ -253,13 +253,15 @@ async function main(){
     }
     if(suites.includes('review')){
       // --reuse-review reads the last review run for this model instead of repeating it (slow for dense models).
-      const run=process.argv.includes('--reuse-review')?null:(await cool(),
-        spawnSync(process.execPath,[path.join(__dirname,'review-eval.js'),String(reviewCases),'--model='+m],{encoding:'utf8',timeout:3600000}));
+      const fresh=!process.argv.includes('--reuse-review');
       const file=path.join(os.homedir(),'hub','last-review-eval-'+m.replace(/[^\w.-]/g,'_')+'.json');
       try{
-        if(run && (run.error||run.status!==0))throw Error('Review run failed');
+        if(fresh){
+          await cool();
+          await require('./review-eval').evaluate(cfg,reviewCases,m,()=>console.log('review checkpoint'));
+        }
         const rows=require('./review-eval').examRows(JSON.parse(fs.readFileSync(file,'utf8')),m);
-        if(!run)result.warnings.push(m+' · reused cached review by request.');
+        if(!fresh)result.warnings.push(m+' · reused cached review by request.');
         const incomplete=rows.filter(r=>r.incomplete).length;
         if(incomplete)result.warnings.push(m+' · '+incomplete+' incomplete review pairs count as misses.');
         for(const r of rows){

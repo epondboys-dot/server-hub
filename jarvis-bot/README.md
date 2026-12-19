@@ -587,3 +587,9 @@ same target during verification. It never retries an installation or triggers a 
 A scheduled update scan that finds PA busy leaves a 12-hour reminder to scan only PA
 when idle. An unavailable worker is retried at most every 15 minutes in that window.
 Manual scans are snapshots. Scheduled alerts count as delivered only after Discord accepts them.
+
+### Nightly checks and fresh measurements
+
+In owner HQ, `exam baseline` runs repository repairs with one retry plus up to 30 new paired reviews on the current agent. Use `exam status` for progress. Repository cases drift as main changes. Use `exam fixed` for a stable comparison.
+
+The Mac checks the installed commit at 04:15 Eastern in a temporary clone with a separate home and no inherited credentials. At 04:35 it asks 18 fixed questions against the server-hub knowledge index. Each needs the exact answer and a citation to commands or current settings. This new question set starts a separate series. A score below 16 or a failed run alerts HQ. Success stays quiet. Scores live in ~/hub/scheduled/selfcheck-score.json and quiz-score.json. The scheduler waits up to nine minutes for idle and cool conditions. Interrupted attempts are not replayed. Set HUB_SELF_TEST=off or HUB_KNOWLEDGE_CHECK=off to disable either.
