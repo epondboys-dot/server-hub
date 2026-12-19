@@ -1755,6 +1755,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.repair?.comparisons) lines.push('Repair review · '+t.repair.comparisons+' changed comparisons supplied for verification.');
     if (t.repair?.conditionLeads) lines.push('Repair review · '+t.repair.conditionLeads+' unverified condition locations.');
     if (t.repair?.priorFiles) lines.push('Earlier reviewed repairs touched '+t.repair.priorFiles+' of the suggested files.');
+    const overlap=evidence.overlap(t);
+    if(overlap)lines.push('Merged repair line overlap · ranked '+(overlap.ranked?'yes':'no')+' · original order '+(overlap.baseline?'yes':'no'));
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.fallbackReview && t.fallbackReview.head===t.checkedHead) lines.push(['Fallback pre-review (not independent)',pilot.reviewLabel(t.fallbackReview),t.fallbackReview.result,t.fallbackReview.note].filter(Boolean).join(' · '));
@@ -1955,6 +1957,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       await verifyChange();
       if(ctx.pilot) {
         await reviewChange();
+        let repairItems=[];
+        const baselineItems=[];
         const repaired=await pilot.repair(t,{
           history:Object.values(state.tasks),
           reviewRepair:ctx.pilot.reviewRepair,
@@ -1964,7 +1968,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           fix:async evidence=>{
             let comparison='';
             try{
-              const helper=require('./repair-candidates'),items=helper.candidates(t,wt,Object.values(state.tasks));
+              const helper=require('./repair-candidates'),items=helper.candidates(t,wt,Object.values(state.tasks),baselineItems);
+              repairItems=items;
               comparison=helper.handoff(items);
               if(items.length)t.repair[items[0].proof?'comparisons':'conditionLeads']=items.length;
               const priorFiles=new Set(items.filter(i=>i.priorRepairs).map(i=>i.file));
@@ -1981,6 +1986,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         if(repaired) {
           if(t.repair.review?.head===git(wt,['rev-parse','HEAD'])) t.review=t.repair.review;
           else await reviewChange();
+          if(repairItems.length&&t.review?.result==='clear'&&t.review.head===t.checkedHead){
+            try{
+              t.repair.overlap=require('./repair-candidates').measure(wt,t.repair.beforeHead,t.checkedHead,repairItems,baselineItems);
+            }catch{/* Missing history cannot turn a passing repair into a failure. */}
+          }
         }
       }
       const log = git(wt, ['log', '--oneline', `${t.base}..HEAD`]) || '(no commits)';

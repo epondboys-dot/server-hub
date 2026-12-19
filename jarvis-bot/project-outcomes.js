@@ -13,6 +13,7 @@ function rates(rows) {
   const retries=attempts.filter(retried);
   const first=attempts.filter(t=>!t.repair && !retried(t) && verified(t)).length;
   const repairs=attempts.filter(t=>t.repair);
+  const leads=[...new Map(repairs.map(evidence.overlap).filter(Boolean).map(o=>[o.after,o])).values()];
   const recovered=repairs.filter(evidence.recovered).length;
   const unproven=repairs.filter(t=>verified(t) && !evidence.recovered(t)).length;
   const merged=attempts.filter(t=>t.merged && verified(t)).length;
@@ -21,6 +22,8 @@ function rates(rows) {
   return [first+'/'+attempts.length+' passed first try',
     retries.length && retries.filter(t=>!t.repair && verified(t)).length+'/'+retries.length+' passed after local retry alone',
     repairs.length && recovered+'/'+repairs.length+' passed after repair',
+    leads.length && 'Merged repair line overlap · ranked '+leads.filter(o=>o.ranked).length+'/'+leads.length+
+      ' vs original order '+leads.filter(o=>o.baseline).length+'/'+leads.length,
     unproven && unproven+' passing retest(s) without verified repair evidence',
     suggested.length && matched+'/'+suggested.length+' local shortlists included a changed file',
     merged+' verified and merged'].filter(Boolean).join(' · ');

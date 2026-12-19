@@ -37,7 +37,7 @@ function prioritize(t,items,history,dir){
   }
   return [...first,...rest].slice(0,4);
 }
-function candidates(t,dir,history=[]){
+function candidates(t,dir,history=[],baseline){
   if(!t.autopilot||t.profile!=='owner'||!['server-hub','retro-game-platform'].includes(t.repo)||
      !mayLearn(t)||!sha(t.base)||!sha(t.checkedHead)||t.base===t.checkedHead||
      !t.checkResults?.some(r=>r.status==='failed'&&['unit','hub'].includes(r.key)&&
@@ -71,7 +71,30 @@ function candidates(t,dir,history=[]){
     if(proof)items.push({file,line:Number(match[1]),before,after,proof});
   }
   // Keep the same four proof candidates for subsequent blind practice.
-  return prioritize(t,items.length?items.slice(0,4):leads,history,dir);
+  const pool=items.length?items.slice(0,4):leads;
+  if(baseline)baseline.push(...pool.slice(0,4));
+  return prioritize(t,pool,history,dir);
+}
+// Compare both shortlists against the exact pre-repair line ranges. A hit
+// means overlap, not proof that a suggestion caused the fix.
+function measure(dir,before,after,ranked,baseline){
+  if(!sha(before)||!sha(after)||before===after||!ranked.length||!baseline.length)return null;
+  const files=[...new Set([...ranked,...baseline].map(i=>i.file))];
+  if(files.length>8||files.some(f=>!/^(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(f)))return null;
+  const diff=execFileSync('git',['-C',dir,'diff','--no-ext-diff','--no-textconv','--no-color',
+    '--no-renames','--diff-filter=M','--src-prefix=a/','--dst-prefix=b/','-U0',before,after,'--',...files],
+    {encoding:'utf8',timeout:2500,maxBuffer:192*1024,stdio:['ignore','pipe','ignore']});
+  let file;
+  const hits=new Set();
+  for(const line of diff.split('\n')){
+    if(line.startsWith('diff --git '))file=files.find(f=>line==='diff --git a/'+f+' b/'+f);
+    const h=/^@@ -(\d+)(?:,(\d+))? \+/.exec(line);
+    if(!file||!h)continue;
+    const start=Number(h[1]),end=start+Number(h[2]??1);
+    for(const item of [...ranked,...baseline])
+      if(item.file===file&&item.line>=start&&item.line<end)hits.add(item);
+  }
+  return {before,after,ranked:ranked.some(i=>hits.has(i)),baseline:baseline.some(i=>hits.has(i))};
 }
 function handoff(items){
   if(!items.length)return '';
@@ -108,4 +131,4 @@ async function predict(input,problem,ask){
   return {pass,score:Number(pass),how:'repair choice',note:pass?'Selected the reviewed restoration.':
     /^[1-4]$/.test(pick)&&Number(pick)<=items.length?'Selected another comparison.':'No valid choice.'};
 }
-module.exports={candidates,handoff,exercise,predict};
+module.exports={candidates,handoff,exercise,predict,measure};
