@@ -168,6 +168,7 @@ function save(opts = {}) {
   const temporary = STATE_FILE + '.tmp';
   fs.writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
   fs.renameSync(temporary, STATE_FILE);
+  return true;
 }
 
 // ---- task reset and archive (owner, Dec 17: "archive and delete after like 30 days"; see task-archive.js) ----
@@ -192,29 +193,30 @@ function resetBlocker() {
   return live.length ? `${live.join(', ')} ${live.length === 1 ? 'is' : 'are'} still marked as running. \`cancel\` ${live.length === 1 ? 'it' : 'them'} first, then reset.` : null;
 }
 function autopilotJobs(now = Date.now()) { return Object.values(state.autopilot?.jobs || {}).filter(j => (j.until || 0) > now); }
-function resetPreview() {
+function resetPreview(keep = false) {
   const p = archive.preview(state, { stateDir: STATE_DIR, workDir: WORK_DIR });
   const jobs = autopilotJobs().map(j => j.name);
   return { p, text: [`**Reset the task list?** All ${p.count} task records (T1-T${p.through}) move to an archive. Nothing is deleted today.`,
     `- In them: ${archive.list(p.status)}. ${p.merged} merged; ${p.waiting} plans still waiting for a decision.`,
     '- A lessons note (counts and why tasks stopped) stays in Jarvis\'s knowledge for good. The detailed task notes leave it at the next `learn`; training examples stay.',
-    ...(p.strays.length ? [`- The ${p.strays.length} leftover restore file${p.strays.length === 1 ? '' : 's'} beside the records go${p.strays.length === 1 ? 'es' : ''} into the archive too.`] : []),
+    ...(keep && p.strays.length ? ['- Leftover restore files stay in place.'] : p.strays.length ? [`- The ${p.strays.length} leftover restore file${p.strays.length === 1 ? '' : 's'} beside the records go${p.strays.length === 1 ? 'es' : ''} into the archive too.`] : []),
     ...(jobs.length ? [`- Autopilot ${jobs.join(', ')} end${jobs.length === 1 ? 's' : ''}: ${jobs.length === 1 ? 'it points' : 'they point'} at archived tasks. Start new goals when you're ready.`] : []),
-    `- On ${archive.nice(p.deleteOn)} the archive and its task copies${p.copies.length ? ` (${p.copies.length} on this Mac)` : ''} are deleted automatically and HQ is told. \`keep tasks archive\` stops that.`,
+    keep ? "- Archive and task copies kept indefinitely." : `- On ${archive.nice(p.deleteOn)} the archive and its task copies${p.copies.length ? ` (${p.copies.length} on this Mac)` : ''} are deleted automatically and HQ is told. \`keep tasks archive\` stops that.`,
     `- New tasks continue at T${state.next}.`,
     'Type `confirm tasks reset` within 5 minutes.'].join('\n') };
 }
-function resetTasks(now = Date.now()) {
+function resetTasks(now = Date.now(), keep = false) {
   let disk = null; try { disk = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
   const missing = Object.keys(disk?.tasks || {}).filter(id => !state.tasks[id]);
   if (missing.length) return `The records on disk have tasks Jarvis doesn't have in memory (${missing.slice(0, 5).join(', ')}), so nothing was reset. Send \`reload\`, then \`tasks reset\` again.`;
   let a;
-  try { a = archive.write(state, { stateDir: STATE_DIR, now }); } catch (e) { return 'Reset stopped before changing anything: ' + e.message; }
+  try { a = archive.write(state, { stateDir: STATE_DIR, now, keep }); } catch (e) { return 'Reset stopped before changing anything: ' + e.message; }
   let note = 'A lessons note was saved; the knowledge base learns it at the next `learn`.';
   try {
     fs.mkdirSync(LESSONS_DIR, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(LESSONS_DIR, `tasks-T1-T${a.through}-${a.archivedAt.slice(0, 10)}.md`), archive.lessons(state, { now }), { mode: 0o600 });
   } catch (e) { note = `The lessons note could not be written (${e.message}); the archive still has everything.`; }
+  const before = structuredClone(state);
   const ended = autopilotJobs(now).map(j => j.name);
   for (const j of Object.values(state.autopilot?.jobs || {})) {
     j.until = Math.min(j.until || now, now);
@@ -223,12 +225,19 @@ function resetTasks(now = Date.now()) {
   }
   state.tasks = {};
   state.archivedThrough = Math.max(Number(state.archivedThrough) || 0, a.through);
-  save({ archive: a.dir });
-  return [`Done. ${a.count} task records are archived in \`~/hub/tasks/archive/${path.basename(a.dir)}\` until ${archive.nice(Date.parse(a.deleteAfter))}` +
+  try {
+    if (!save({ archive: a.dir })) throw Error();
+  } catch {
+    state = before;
+    try { archive.update(a,{keep:true}); } catch {}
+    return 'Reset could not save. Task list restored in memory. Check the archive before retrying.';
+  }
+  return [`Done. ${a.count} task records are archived in \`~/hub/tasks/archive/${path.basename(a.dir)}\`${a.keep?' indefinitely':' until '+archive.nice(Date.parse(a.deleteAfter))}` +
     `${a.strays.length ? `, with the ${a.strays.length} leftover restore file${a.strays.length === 1 ? '' : 's'}` : ''}.`,
+    ...(a.left ? [a.left+' restore files left untouched beside the original task list.'] : []),
     `The task list is empty; new tasks start at T${state.next}. ${note}`,
     ...(ended.length ? [`Autopilot ended: ${ended.join(', ')}.`] : []),
-    '`tasks archive` shows it; `keep tasks archive` stops the automatic delete.'].join('\n');
+    a.keep ? '`tasks archive` shows the retained archive.' : '`tasks archive` shows it; `keep tasks archive` stops the automatic delete.'].join('\n');
 }
 function missingTask(id) {
   const n = Number(String(id || '').replace(/^T/i, ''));
@@ -1182,7 +1191,7 @@ const USAGE = [
   '- `training`: how many examples are saved for training my local model (plans, answers, builds, your verdicts)',
   '- `playbook`: what my local model has learned about the agents and how you talk to me (refreshed by `learn`)',
   '- `tasks`: recent tasks · `cancel <id>` (or `stop <id>`): stop a task, no retries · `clear queue`: drop waiting jobs · `discard <id>`: delete its copy and branch (several at once: `discard T3 T6 T8 …`)',
-  '- `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.',
+  '- `tasks reset keep` retains the archive and task copies indefinitely and leaves old restore files in place. `tasks reset`: archive every task record and start a fresh list (shows what happens, then asks you to confirm). The archive and its task copies are deleted after 30 days; `keep tasks archive` keeps them, `tasks archive` shows them.',
   '- Ask “how did that go?” for results or “keep going” for the next plan. Review included checks before saying “go ahead with the retro plan” (use your project name).',
   '- `what needs me?`: plans waiting for approval, stopped tasks, and completed work to review in this channel. `attention 2` shows the next page.',
   '- Projects: trading, retro, x3, bridges, hub (Jarvis\'s own code) (on Jarvis) · sixes and crease (on the PA PC, in its working folders, backed up to GitHub before and after)',
@@ -1244,12 +1253,13 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
 
   // `tasks reset` (owner, Dec 17): archive every task record and start a fresh list. Preview first; `confirm tasks
   // reset` within 5 minutes does it. The archive is deleted automatically after 30 days unless `keep tasks archive`.
-  if (/^tasks\s+reset$/i.test(text.trim())) {
+  if (/^tasks\s+reset(?:\s+keep)?$/i.test(text.trim())) {
     if (!ctx.ownerProfile || ctx.pilot) return reply('Only the owner can reset the task list, in HQ or a DM.');
     const blocked = resetBlocker(); if (blocked) return reply(blocked);
-    const { p, text: preview } = resetPreview();
+    const keep = /keep$/i.test(text.trim());
+    const { p, text: preview } = resetPreview(keep);
     if (!p.count) return reply(`The task list is already empty. New tasks start at T${state.next}.`);
-    pendingConfirm.set(confirmationKey(author, ctx), { action: 'tasksreset', at: Date.now(), count: p.count, next: state.next });
+    pendingConfirm.set(confirmationKey(author, ctx), { action: 'tasksreset', keep, at: Date.now(), count: p.count, next: state.next });
     return reply(preview);
   }
   if (/^confirm\s+tasks\s+reset$/i.test(text.trim())) {
@@ -1258,7 +1268,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     pendingConfirm.delete(confirmationKey(author, ctx));
     const blocked = resetBlocker(); if (blocked) return reply(blocked);
     if (Object.keys(state.tasks).length !== pend.count || state.next !== pend.next) return reply('The task list changed since the preview, so nothing was reset. Type `tasks reset` again.');
-    return reply(resetTasks());
+    return reply(resetTasks(Date.now(),pend.keep));
   }
   if (/^tasks\s+archives?$/i.test(text.trim())) return reply(archive.describe(STATE_DIR));
   if (/^keep\s+(?:the\s+)?tasks?\s+archives?$/i.test(text.trim())) {
