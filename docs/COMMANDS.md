@@ -39,7 +39,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · Workplace shows the agent workplace:
 
-- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents rehearse proposals only and cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
+- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and exact edits from merged work. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
 
 ### Owner HQ · Sweep summarizes the file sweep
 

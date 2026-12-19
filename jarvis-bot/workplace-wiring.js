@@ -10,12 +10,13 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
   const dir=repo=>path.join(home,'projects',repo);
   const git=(repo,args,max=2*1048576)=>execFileSync(process.platform==='win32'?'git.exe':'/usr/bin/git',['-C',dir(repo),...args],{encoding:'utf8',timeout:20000,maxBuffer:max,stdio:['ignore','pipe','ignore']});
   const model=()=>cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL;
-  async function ask({system,user,max=300}){
+  async function ask({system,user,max=300,preserveIndent=false}){
     if(!model())throw Error('No local model configured');
     const res=await post(cfg,{model:model(),stream:false,think:false,keep_alive:'30m',options:{temperature:0.2,num_predict:max},
       messages:[{role:'system',content:system},{role:'user',content:user}]},180000);
     if(!res.ok)throw Error('Local model unavailable');
-    return String((await res.json())?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+    const answer=String((await res.json())?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'');
+    return preserveIndent?answer:answer.trim();
   }
   // The senior engineer's answer is one good answer, not the only one (Dec 16 test pass: "same main conclusion" failed
   // sensible plans that chose a different but reasonable first step).
@@ -130,7 +131,8 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
   // Off by default: the Dec 16 test pass (34 lessons, three runs) scored the same with or without the tools (plans
   // 8-10 of 28, questions 3-4 of 6) at three to four times the time and more GPU heat. WORKPLACE_RESEARCH=on turns
   // them on for the background grading; `node workplace-eval.js 12 --research` tries them.
-  const wp=workplace.shared({ask,judge,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
+  const exerciseOf=l=>require("./build-practice").exercise(l,git);
+  const wp=workplace.shared({ask,judge,exerciseOf,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
   function usage(since=Date.now()-15*864e5){
     try{return fs.readFileSync(usageFile,'utf8').split('\n').slice(-20000).map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(u=>u&&Date.parse(u.at)>since);}
     catch{return [];}

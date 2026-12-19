@@ -11,6 +11,7 @@
 // Approved agents start in shadow mode: they answer next to the paid agent and are graded, but nothing they produce is
 // used. Using an agent's work live comes with promotion, a separate step, again with the owner's approval.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const practice=require('./build-practice');
 const {verified}=require('./repair-evidence');
 const {NAME_OF}=require('./project-catalog');
 
@@ -19,7 +20,7 @@ const JOBS={
   plans:{label:'Drafting plans',min:4},
   diagnosis:{label:'Diagnosing failed checks',min:3},
   review:{label:'Code review',min:3},
-  build:{label:'Build proposals (no execution)',min:4},
+  build:{label:'Build practice (no execution)',min:4},
 };
 const KIND_JOB={look:'questions',plan:'plans',do:'build',review:'review'};
 const READY={runs:8,rate:0.8};
@@ -44,7 +45,7 @@ function lessons(tasks){
     const files=Array.isArray(t.files)?t.files.filter(f=>typeof f==='string'):[];
     if(t.kind==='plan'&&PAID.has(by)&&files.length&&verified(t)){
       out.push({job:'plans',project,id:t.id,at,input:clip(t.request,1500),reference:{files,plan:clip(t.plan,2000)},repo:t.repo,rev:t.plannedOn||t.base||null});
-      out.push({job:'build',project,id:t.id,at,input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
+      out.push({job:'build',project,id:t.id,at,practice:practice.revision(t),input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
     }
     const failed=(t.repair?.before||[]).filter(c=>c&&c.status==='failed');
     if(failed.length&&verified(t))
@@ -105,7 +106,7 @@ const PROMPTS={
   build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
 };
 
-function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,research,now=Date.now}={}){
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,research,now=Date.now}={}){
   let state;
   function load(){
     if(state)return state;
@@ -163,14 +164,17 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       return {pass:said===lesson.reference,score:said===lesson.reference?1:0,how:'verdict',note:'said '+said+', paid reviewer said '+lesson.reference};
     }
     if(lesson.job==='build'){
+      const problem=lesson.practice&&exerciseOf?.(lesson);
+      if(problem)return practice.replay(lesson.input,problem,ask);
       // A shadow builder rehearses a change without invoking a shell or editing files.
       const proposal=await ask({system,user:'Request: '+lesson.input+
         '\nPropose a minimal implementation, one regression test and how to verify the outcome. Do not claim to have run anything.',max:600});
       if(!String(proposal||'').trim()||!lesson.reference.summary)return null;
       if(!mayLearn({text:proposal}))return null;
+      if(agent.status!=='shadow')return null;
       const pass=await judge({candidate:clip(proposal,2200),reference:JSON.stringify(lesson.reference).slice(0,2400),
         task:'Compare the proposed implementation with the verified change. Require the same behavior, a relevant regression test, a verification step and no unsupported claims of execution. Request: '+clip(lesson.input,400)});
-      return {pass:pass===true,score:pass===true?1:0,how:'proposal only',note:'Read-only rehearsal. No code executed.',...looked()};
+      return {pass:pass===true,score:pass===true?1:0,how:'proposal only',note:'Read-only rehearsal. No code executed.'};
     }
     const user=lesson.job==='diagnosis'?'Failed checks:\n'+lesson.input+'\n\nName the cause and the fix.':'Question: '+lesson.input;
     const answer=await think({system,user,max:320});
@@ -185,16 +189,28 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     // Grades from an older grader don't count: they are redone (GRADER went to 2 after the Dec 16 test pass).
     for(const [k,g] of Object.entries(a.graded||{}))if(g.v!==GRADER)delete a.graded[k];
     if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
-    const todo=all.filter(l=>l.job===a.job&&l.project===a.project&&!(fresh&&a.graded?.[l.id])).slice(0,limit);
+    const available=all.filter(l=>l.job===a.job&&l.project===a.project);
+    if(a.job==='build'){
+      const active=new Map(available.map(l=>[l.id,l.practice?.after]));
+      for(const [k,g] of Object.entries(a.graded||{}))
+        if(!active.has(k)||g.revision!==active.get(k))delete a.graded[k];
+    }
+    const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
+      .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
     let ran=0;
     for(const l of todo){
       let r=null;
       try{r=await grade(a,l,all);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
+      if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
-      (a.graded||={})[l.id]={...r,v:GRADER,at:now()};ran++;
+      (a.graded||={})[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after};ran++;
     }
     const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
     a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
+    if(a.job==='build'){
+      const edits=g.filter(r=>r.how==='exact edit');
+      a.edits={runs:edits.length,passed:edits.filter(r=>r.pass).length};
+    }
     a.audited=now();
     save();
     return {agent:a,ran};
@@ -259,7 +275,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   function summary(all,usage){
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>({id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
-      status:a.status,lessons:all.filter(l=>l.job===a.job&&l.project===a.project).length,score:a.score||{runs:0,passed:0},
+      status:a.status,edits:a.edits,lessons:all.filter(l=>l.job===a.job&&l.project===a.project).length,score:a.score||{runs:0,passed:0},
       ready:a.job!=='build'&&Boolean(s.announced[a.id]),audited:a.audited||null,
       recent:Object.entries(a.graded||{}).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))}));
     const byJob={};
@@ -281,7 +297,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const groups=[['proposed','Waiting for your approval'],['shadow','In shadow mode'],['paused','Paused']];
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
-      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+(a.ready?' · **ready for promotion**':'')));
+      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+(a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+(a.ready?' · **ready for promotion**':'')));
     }
     if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
     if(sum.agents.some(a=>a.status==='proposed'))lines.push('`approve agent <id>` starts one in shadow mode; `decline agent <id>` turns it down.');
