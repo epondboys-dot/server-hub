@@ -567,8 +567,8 @@ async function channelContext(question, project) {
   const hits = await search(question,8,project).catch(()=>[]);
   return hits.filter(h => h.score>=0.55 && /^[\w./-]+\.(?:md|txt)$/i.test(h.source)).map(h=>h.source+'\n'+h.text).join('\n').slice(0,6000);
 }
-async function answer(question) {
-  const retrieved = await search(question, 8);
+async function answer(question, project = null) {
+  const retrieved = await search(question, 8, project);
   if (!retrieved.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
   const hits = retrieved.filter(h=>h.score>=0.55);
   if (!hits.length) return 'I could not find a relevant passage in the knowledge index.';

@@ -146,6 +146,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
 
+### exam baseline
+
+- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.
+
 ### exam fixed
 
 - `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.

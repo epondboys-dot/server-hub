@@ -10,6 +10,8 @@ function schedule(cfg){
   const x=cfg.X3_HELPERS!=='off';
   const digest=/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (.+)$/.exec(cfg.BRIDGES_DIGEST||'Mon 09:00');
   return {
+    selfcheck:['Hub self-test',cfg.HUB_SELF_TEST!=='off' && '04:15'],
+    quiz:['Knowledge check',cfg.HUB_KNOWLEDGE_CHECK!=='off' && '04:35'],
     backup:['PC checkpoint','02:00'],
     // Dec 17: software updates scout (owner: weekly digest plus urgent alerts).
     swurgent:['Urgent software updates',cfg.SOFTWARE_UPDATES!=='off' && (cfg.SOFTWARE_URGENT_TIME||'12:10')],
@@ -28,9 +30,9 @@ const valid=([,time,day])=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) &&
   (!day || /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/.test(day));
 const states=['started','complete','failed','skipped','queued','partial'];
 const minutes=hm=>Number(hm.slice(0,2))*60+Number(hm.slice(3));
-// Only the owner briefing can catch up. Never replay a claimed attempt,
+// The owner briefing and local checks can catch up. Never replay a claimed attempt,
 // including a partial post, and never carry a job across an Eastern date.
-const grace=k=>k==='morning'?15:0;
+const grace=k=>k==='morning'?15:['quiz','selfcheck'].includes(k)?9:0;
 function due(k,time,hm){
   const late=minutes(hm)-minutes(time);
   return late>=0 && late<=grace(k);

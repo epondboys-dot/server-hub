@@ -51,6 +51,10 @@ async function main(){
   const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
   const limit=Math.max(1,Math.min(30,Number(process.argv[2])||14));
   const repo=(process.argv.find(a=>a.startsWith('--repo='))||'').slice(7)||path.join(os.homedir(),'projects','server-hub');
+  const model=(process.argv.find(a=>a.startsWith('--model='))||'').slice(8);
+  await evaluate(cfg,limit,model,row=>console.log(JSON.stringify(row)),repo);
+}
+async function evaluate(cfg,limit,model,onRow,repo=path.join(os.homedir(),'projects','server-hub')){
   const git=a=>execFileSync('git',['-C',repo,...a],{encoding:'utf8',maxBuffer:8e6});
   const cases=[];
   for(const sha of git(['log','--no-merges','--format=%H','-n','300','--','jarvis-bot']).trim().split('\n')){
@@ -59,7 +63,6 @@ async function main(){
     const m=patch.length>=1500&&patch.length<=14000&&mutate(patch);
     if(m)cases.push({sha,subject:git(['show','-s','--format=%s',sha]).trim(),patch,files:[...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(x=>x[1]),m});
   }
-  const model=(process.argv.find(a=>a.startsWith('--model='))||'').slice(8);
   if(model&&!/^[\w./:-]{1,80}$/.test(model))throw Error('Bad model tag.');
   const runCfg=model?{...cfg,OLLAMA_AGENT_MODEL:model}:cfg;
   const local=localReview.create({cfg:runCfg,level:async()=>0}),rows=[];
@@ -71,11 +74,11 @@ async function main(){
     const r=await pilot.review({files:c.files,doneBy:'codex',request:c.subject},{available:()=>false,run:()=>{throw Error('no paid runs');},
       fallback:true,local,diff:()=>kind==='bug'?c.m.patch:c.patch});
     const row={sha:c.sha.slice(0,9),kind,result:r.result,location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
-    rows.push(row);console.log(JSON.stringify(row));
+    rows.push(row);onRow(row);
   }
   const out={at:new Date().toISOString(),model:runCfg.OLLAMA_AGENT_MODEL||runCfg.OLLAMA_MODEL,score:score(rows),rows};
   fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval'+(model?'-'+model.replace(/[^\w.-]/g,'_'):'')+'.json'),JSON.stringify(out,null,1));
   console.log('SCORE',JSON.stringify(out.score));
 }
 if(require.main===module)main().catch(e=>{console.error('Review evaluation failed.');process.exitCode=1;});
-module.exports={mutate,score,examRows};
+module.exports={evaluate,mutate,score,examRows};

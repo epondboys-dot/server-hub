@@ -102,3 +102,10 @@ test('fixed exam discovers only one installed coding tag and reports stage progr
     assert.equal(s.spawned.length,0);
   }
 });
+test('baseline runs fresh reviews and repairs together, tracking completed decisions',async()=>{
+  const s=setup();
+  assert.match(await s.r.start(['baseline'],cfg,{post:async()=>{}}),/Baseline started/);
+  assert.deepEqual(s.spawned[0].args.slice(1),['--models='+cfg.OLLAMA_MODEL,'--suites=repo,review','--retry-repairs']);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'review checkpoint\nprivate\n');
+  assert.match(s.r.status(),/1 review decisions/);
+});

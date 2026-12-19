@@ -269,6 +269,7 @@ const HELP = [
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
+  '- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.',
   '- `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.',
   '- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. `exam status` shows progress or the last saved repair scores.',
   '- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',
@@ -1338,6 +1339,16 @@ setInterval(()=>{
     return pending.error?'partial':'queued';
   });
   if(!client.isReady())return;
+  // Claim each check only while idle. The scheduler allows nine minutes of catch-up.
+  const readyForCheck=()=>!busy&&!examRunner?.running()&&!heat.blocks('background');
+  if(process.platform==='darwin'&&readyForCheck()&&!tasks.busyLabel()){
+    for(const key of ['selfcheck','quiz'])run(key,()=>tasks.exclusive('nightly '+key,async()=>{},()=>
+      require('./nightly-check').check(key,{
+        repo:HUB_CLONE,version:installedVersion(),cfg,idle:readyForCheck,
+        answer:q=>knowledge.answer(q,'server-hub'),
+        post:async text=>send(await homeChannel(),text)
+      })));
+  }
   // Software updates scout: urgent ones daily (each version once), the full digest weekly.
   const reportUpdates=async text=>send(await homeChannel(),text);
   maintenance.tick(cfg,softwareUpdateDeps(),reportUpdates).catch(()=>console.error('Deferred PA scan unavailable.'));
