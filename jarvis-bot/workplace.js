@@ -45,7 +45,8 @@ function lessons(tasks){
     const files=Array.isArray(t.files)?t.files.filter(f=>typeof f==='string'):[];
     if(t.kind==='plan'&&PAID.has(by)&&files.length&&verified(t)){
       out.push({job:'plans',project,id:t.id,at,input:clip(t.request,1500),reference:{files,plan:clip(t.plan,2000)},repo:t.repo,rev:t.plannedOn||t.base||null});
-      out.push({job:'build',project,id:t.id,at,practice:practice.revision(t),input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
+      out.push({job:'build',project,id:t.id,at,practice:practice.revision(t),
+        repairTask:t.repair?.comparisons>=2?t:undefined,input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
     }
     const failed=(t.repair?.before||[]).filter(c=>c&&c.status==='failed');
     if(failed.length&&verified(t))
@@ -113,6 +114,7 @@ function builderStats(grades){
   const valid=Object.values(grades).filter(r=>r.how!=='error');
   const edits=valid.filter(r=>r.how==='exact edit'||r.how==='edit');
   const retries=edits.filter(r=>r.retry);
+  const choices=valid.filter(r=>r.how==='repair choice');
   const models=new Map();
   for(const r of edits){
     const tag=r.model||'unattributed';
@@ -125,6 +127,7 @@ function builderStats(grades){
     edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&(r.how==='exact edit'||r.firstResult==='exact')).length,
       numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
       recovered:retries.filter(r=>['exact','numeric','strict'].includes(r.retry)).length},
+    choices:{runs:choices.length,passed:choices.filter(r=>r.pass).length},
     practice:{misses:misses(grades,'boundary'),guardMisses:misses(grades,'guardMismatch'),
       models:[...models.values()],strict:edits.filter(r=>r.firstResult==='strict').length,assisted:edits.filter(r=>r.reminded).length,
       assistedPassed:edits.filter(r=>r.reminded&&r.pass).length}};
@@ -138,7 +141,7 @@ const PROMPTS={
   build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
 };
 
-function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,model=()=>'',research,now=Date.now}={}){
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',research,now=Date.now}={}){
   let state;
   function load(){
     if(state)return state;
@@ -196,6 +199,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       return {pass:said===lesson.reference,score:said===lesson.reference?1:0,how:'verdict',note:'said '+said+', paid reviewer said '+lesson.reference};
     }
     if(lesson.job==='build'){
+      if(lesson.practice&&lesson.repairTask&&repairOf){
+        let choice;
+        try{choice=repairOf(lesson.repairTask);}catch{/* History unavailable, try the regular exercise. */}
+        if(choice)return require('./repair-candidates').predict(lesson.input,choice,ask);
+      }
       const problem=lesson.practice&&exerciseOf?.(lesson);
       if(problem){
         const tag=model();
@@ -343,6 +351,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       const list=sum.agents.filter(a=>a.status===st);
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
+        (a.choices?.runs?' · repair choices '+a.choices.passed+'/'+a.choices.runs:'')+
         (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
         (a.practice?.strict?' · equivalent strict checks '+a.practice.strict:'')+
         (a.practice?.guardMisses>=2?' · strict comparison misses on '+a.practice.guardMisses+' revisions':'')+

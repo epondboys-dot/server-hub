@@ -680,6 +680,13 @@ Dec 8 (owner): `reload` restarts Jarvis so edits to his settings file or channel
 (`update` only restarts when there is new code). Checks both files first, so a typo can't lock him out.
 ```
 
+### repair-candidates.js
+
+```text
+Bounded pre-repair analysis for Hub and Retro. Only fixed comparison forms are
+interpreted. The live reviewer gets deterministic examples even without a model.
+```
+
 ### repair-report.js
 
 ```text
