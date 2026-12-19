@@ -9,6 +9,54 @@ const task={id:'T12',profile:'owner',repo,kind:'plan',status:'done',doneBy:'code
   summary:'paid answer hidden',files:['src/score.js'],workflow:{checks:['unit']},checkResults:[{key:'unit',status:'passed'}],
   base:'a'.repeat(40),mergedHead:'b'.repeat(40),merged:'2026-12-18T03:00:00Z'};
 const lesson=t=>workplace.lessons([t]).find(l=>l.job==='build');
+const boundary={file:'a.ts',first:1,last:1,expected:'  return n <= 10;',excerpt:'1   return n < 10;'};
+test('numeric comparison checker handles reversed operands and fractional counterexamples',()=>{
+  for(const [op,reverse] of [['<','>'],['>','<'],['<=','>='],['>=','<=']]){
+    const problem={...boundary,expected:'return n '+op+' 10;'};
+    assert.equal(practice.assess(problem,'return 10'+reverse+'n;'),'numeric');
+  }
+  for(const x of ['return n < 11;','return n < 10;','return n >= 10;'])
+    assert.equal(practice.assess(boundary,x),'boundary');
+  for(const x of ['return other <= 10;','return n <= 010;','return n <= 10; invoke();','return n <= 10;\n// extra','return n <= 1e1;'])
+    assert.equal(practice.assess(boundary,x),'different');
+  assert.equal(practice.assess({...boundary,file:'a.cpp'},'return 10 >= n;'),'different');
+});
+test('one blind retry per audit, with first attempts, equivalents and recoveries counted separately',async()=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'retry-')),'agents.json');
+  const all=[1,2,3,4].map(n=>lesson({...task,id:'T'+n}));
+  const prompts=[],answers=['return n < 10;',boundary.expected,'oops','return 10 >= n;',boundary.expected];
+  const wp=workplace.create({file,exerciseOf:()=>boundary,ask:async q=>{prompts.push(q.user);return answers.shift();}});
+  await wp.propose(all);
+  wp.set('retro-build','shadow');
+  const {agent}=await wp.audit('retro-build',all);
+  assert.equal(prompts.length,5);
+  assert.match(prompts[1],/fractions/);
+  assert.doesNotMatch(JSON.stringify(prompts),/<=|oops/);
+  assert.deepEqual(agent.score,{runs:4,passed:2});
+  assert.deepEqual(agent.edits,{runs:4,passed:1,numeric:1,retries:1,recovered:1});
+  assert.match(wp.text(wp.summary(all,[])),/exact edits 1\/4 .*numeric equivalents 1 .*recovered 1\/1 retries/);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/return n|oops/);
+  await wp.tick(all);
+  assert.equal(prompts.length,5);
+  const rerun=await wp.audit('retro-build',all,{limit:1,fresh:false});
+  assert.deepEqual(rerun.results.map(([id])=>id),['T1']);
+  assert.equal(rerun.results[0][1].retry,'different');
+});
+test('pause during first answer prevents retry and recording, retry failure preserves original result',async()=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'pause-')),'agents.json');
+  const all=[1,2,3,4].map(n=>lesson({...task,id:'T'+n}));
+  let calls=0;
+  const wp=workplace.create({file,exerciseOf:()=>boundary,ask:async()=>{calls++;wp.set('retro-build','paused');return 'wrong';}});
+  await wp.propose(all);
+  wp.set('retro-build','shadow');
+  await wp.tick(all);
+  assert.equal(calls,1);
+  assert.equal(wp.load().agents['retro-build'].score.runs,0);
+  const r=await practice.replay('fix',boundary,async()=>{if(calls++===1)return 'wrong';throw Error('private');},()=>true);
+  assert.equal(r.retry,'unavailable');
+  assert.equal(r.pass,false);
+  assert.doesNotMatch(JSON.stringify(r),/private/);
+});
 test('approved shadow agent replays a hidden historical correction without writing or executing it',async()=>{
   const dir=fs.mkdtempSync(path.join(os.homedir(),'practice-')),file=path.join(dir,'agents.json');
   const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']});

@@ -241,7 +241,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
-  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and exact edits from merged work. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
+  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric boundary checks and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
@@ -605,7 +605,9 @@ async function onMessage(msg) {
         const r=await w.wp.audit(id,all(),{limit:4,fresh:false}).catch(e=>({error:e.message}));
         workplaceCache=null;
         if(r.error)return send(msg.channel,r.error);
-        const sc=r.agent.score;return send(msg.channel,'Audited `'+id+'`: '+sc.passed+'/'+sc.runs+' passed.\n'+Object.entries(r.agent.graded||{}).slice(-4).map(([t,g])=>'- '+t+': '+(g.pass?'pass':'fail')+' ('+g.how+') · '+g.note).join('\n'));
+        const sc=r.agent.score;
+        const rows=r.results.map(([t,g])=>'- '+t+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note);
+        return send(msg.channel,'Audited `'+id+'` · '+sc.passed+'/'+sc.runs+' passed overall.\n'+(rows.join('\n')||'No new results this run.'));
       });
       const a=w.wp.set(id,{approve:'shadow',decline:'declined',pause:'paused',resume:'shadow'}[verb]);
       workplaceCache=null;
