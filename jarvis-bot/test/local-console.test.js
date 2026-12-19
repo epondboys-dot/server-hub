@@ -12,6 +12,9 @@ test('builder dashboard separates edits from proposals, retries and reminder use
     practice:{misses:2,assisted:1,assistedPassed:1}};
   assert.match(lines(a).join(' '),/3\/5 edits passed first try .*1\/2 retries recovered.*2 distinct revisions.*With reminder 1\/1 .*without 2\/4/);
   assert.deepEqual(lines({...a,job:'review'}),[]);
+  a.practice.strict=1;
+  a.practice.models=[{tag:'local:a',runs:5,passed:4}];
+  assert.match(lines(a).join(' '),/4\/5 edits passed first try .*1 strict equivalents.*local:a .*4\/5 first try.*without 3\/4/);
 });
 
 function views(){

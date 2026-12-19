@@ -1170,10 +1170,12 @@ function artifactParts(pages){
 function practiceLines(a){
   const e=a.edits,p=a.practice;
   if(a.job!=='build'||!e?.runs)return [];
-  const passed=e.passed+(e.numeric||0);
-  const lines=[passed+'/'+e.runs+' edits passed first try · '+e.passed+' exact · '+(e.numeric||0)+' numeric equivalents'];
+  const passed=e.passed+(e.numeric||0)+(p?.strict||0);
+  const lines=[passed+'/'+e.runs+' edits passed first try · '+e.passed+' exact · '+(e.numeric||0)+' numeric equivalents · '+(p?.strict||0)+' strict equivalents'];
+  for(const m of p?.models||[])lines.push(m.tag+' · '+m.passed+'/'+m.runs+' first try on current graded tasks');
   if(e.retries)lines.push(e.recovered+'/'+e.retries+' retries recovered. First scores unchanged.');
-  if(p?.misses>=2)lines.push('Boundary mistakes on '+p.misses+' distinct revisions. Jarvis checks equality and direction on future comparisons.');
+  if(p?.misses>=2)lines.push('Boundary mistakes on '+p.misses+' distinct revisions.');
+  if(p?.guardMisses>=2)lines.push('Strict comparison mistakes on '+p.guardMisses+' distinct revisions.');
   if(p?.assisted)lines.push('With reminder '+p.assistedPassed+'/'+p.assisted+' · without '+(passed-p.assistedPassed)+'/'+(e.runs-p.assisted)+'. Different tasks, so results may vary.');
   return lines;
 }

@@ -104,19 +104,29 @@ function builderGrades(agent,available){
   return Object.fromEntries(Object.entries(agent.graded||{}).filter(([id,g])=>
     g.v===GRADER&&active.has(id)&&g.revision===active.get(id)));
 }
-function boundaryMisses(grades,exclude){
-  return new Set(Object.values(grades).filter(g=>g.firstResult==='boundary'&&g.revision&&g.revision!==exclude)
+function misses(grades,kind,exclude,model){
+  return new Set(Object.values(grades).filter(g=>g.firstResult===kind&&g.revision&&g.revision!==exclude&&
+    (model===undefined||g.model===model))
     .map(g=>g.revision)).size;
 }
 function builderStats(grades){
   const valid=Object.values(grades).filter(r=>r.how!=='error');
   const edits=valid.filter(r=>r.how==='exact edit'||r.how==='edit');
   const retries=edits.filter(r=>r.retry);
+  const models=new Map();
+  for(const r of edits){
+    const tag=r.model||'unattributed';
+    if(!models.has(tag))models.set(tag,{tag,runs:0,passed:0});
+    const row=models.get(tag);
+    row.runs++;
+    if(r.pass)row.passed++;
+  }
   return {score:{runs:valid.length,passed:valid.filter(r=>r.pass).length},
-    edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&r.firstResult!=='numeric').length,
+    edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&(r.how==='exact edit'||r.firstResult==='exact')).length,
       numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
-      recovered:retries.filter(r=>r.retry==='exact'||r.retry==='numeric').length},
-    practice:{misses:boundaryMisses(grades),assisted:edits.filter(r=>r.reminded).length,
+      recovered:retries.filter(r=>['exact','numeric','strict'].includes(r.retry)).length},
+    practice:{misses:misses(grades,'boundary'),guardMisses:misses(grades,'guardMismatch'),
+      models:[...models.values()],strict:edits.filter(r=>r.firstResult==='strict').length,assisted:edits.filter(r=>r.reminded).length,
       assistedPassed:edits.filter(r=>r.reminded&&r.pass).length}};
 }
 
@@ -128,7 +138,7 @@ const PROMPTS={
   build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
 };
 
-function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,research,now=Date.now}={}){
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,model=()=>'',research,now=Date.now}={}){
   let state;
   function load(){
     if(state)return state;
@@ -188,8 +198,12 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     if(lesson.job==='build'){
       const problem=lesson.practice&&exerciseOf?.(lesson);
       if(problem){
-        const reminder=boundaryMisses(agent.graded,lesson.practice.after)>=2;
-        return practice.replay(lesson.input,problem,ask,canRetry,reminder);
+        const tag=model();
+        const safe=typeof tag==='string'&&/^[\w./:-]{1,100}$/.test(tag)&&mayLearn({text:tag})?tag:'unattributed';
+        const reminder=kind=>misses(agent.graded,kind,lesson.practice.after,safe)>=2;
+        const outcome=await practice.replay(lesson.input,problem,ask,()=>model()===tag&&canRetry(),
+          reminder('boundary'),reminder('guardMismatch'));
+        return {...outcome,model:safe};
       }
       // A shadow builder rehearses a change without invoking a shell or editing files.
       const proposal=await ask({system,user:'Request: '+lesson.input+
@@ -330,6 +344,9 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
         (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
+        (a.practice?.strict?' · equivalent strict checks '+a.practice.strict:'')+
+        (a.practice?.guardMisses>=2?' · strict comparison misses on '+a.practice.guardMisses+' revisions':'')+
+        (a.practice?.models?.length?' · first try '+a.practice.models.map(m=>m.tag+' '+m.passed+'/'+m.runs).join(', '):'')+
         (a.edits?.retries?' · recovered '+a.edits.recovered+'/'+a.edits.retries+' retries':'')+
         (a.practice?.misses>=2?' · boundary misses on '+a.practice.misses+' revisions':'')+
         (a.practice?.assisted?' · with reminder '+a.practice.assistedPassed+'/'+a.practice.assisted:'')+
