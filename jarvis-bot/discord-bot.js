@@ -431,6 +431,7 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     const pilot=(()=>{try{const d=tasks.autopilot.dashboard(channelId,viewer);return {goals:Object.entries(d.goals).map(([key,g])=>({key,phase:g.phase,id:g.id,cycles:g.cycles})),used:d.used,limit:d.limit};}catch{return null;}})();
     const hs=heat.shared()?.status();
     return {...view,agents,activity:tasks.busyLabel()||null,pilot,heat:hs?{level:hs.effective,cpu:hs.reading?.cpu??null,gpu:hs.reading?.gpu??null}:null,voice,roster:brainRoster(agents,voice,live),driveStatus:drive.status(),
+      repairs:require('./repair-report').latest(),
       sweep:require('./sweep').current(),workplace:(()=>{try{return workplaceView();}catch{return null;}})()};
   }});
 // Dec 8: athletes picking a slot on one of Jarvis's PT posts (x3-pt.js). Replies are private to the athlete.

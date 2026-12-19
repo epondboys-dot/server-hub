@@ -1167,6 +1167,10 @@ function artifactParts(pages){
   for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.push(element('h3','Previews','group'),box);}
   return {parts,count:all.length};
 }
+function repairRows(report){
+  return report.models.map(m=>[m.model,m.first+'/'+m.total+' first try',
+    m.recovered+' recovered · '+(m.prior==null?'No earlier matching exam':'Previous first try '+m.prior+'/'+m.total+' on the same cases')]);
+}
 function practiceLines(a){
   const e=a.edits,p=a.practice;
   if(a.job!=='build'||!e?.runs)return [];
@@ -1264,6 +1268,9 @@ function renderPanel(){
   }else if(f.kind==='agents'){
     $('#phase').textContent='Agents · cerebellum';$('#title').textContent=data.roster?'Every agent on Jarvis':'How the agents are doing';
     $('#answer').textContent='Builds, verified results and specialist roles over the last 14 days.';
+    if(data.repairs)out.push(section('Repair exam · '+new Date(data.repairs.at).toLocaleDateString(),
+      ...repairRows(data.repairs).map(args=>row(...args)),
+      element('p','Planted Hub bugs · exact restoration · one retry per miss. Grades reflect the installed model tag at run time.','where')));
     const r=data.roster;
     if(r){
       const s=r.summary;

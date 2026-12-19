@@ -251,6 +251,10 @@ async function main(){
   if(!/^[\da-f-]{10,48}$/.test(day))throw Error('Invalid exam id');
   fs.writeFileSync(path.join(dir,'exam-'+day+'.json'),JSON.stringify(result,null,1));
   fs.writeFileSync(path.join(dir,'exam-'+day+'.md'),text+'\n');
+  if(retryRepairs&&repoCases.length){
+    try{require('./repair-report').save(result,repoCases);}
+    catch{console.log('Repair history unavailable. Exam report saved.');}
+  }
   console.log('\n'+text);
 }
 if(require.main===module)main().catch(()=>{console.error('Exam stopped. Check installed models and local exam inputs.');process.exitCode=1;});
