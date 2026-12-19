@@ -146,6 +146,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
 
+### exam fixed
+
+- `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.
+
 ### exam repairs
 
 - `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. `exam status` shows progress or the last saved repair scores.
@@ -500,6 +504,13 @@ instruction. test/model-exam.test.js holds a reference solution for every task a
 `exam <model>` in HQ (Dec 17, owner: test new models; "evolve, teach, fix Jarvis"). Runs model-exam.js from the hub
 checkout (the real-code scenario needs Jarvis's own test files) comparing the brain with the given model, one run at a
 time, in the background. The exam waits whenever Jarvis is warm. When it ends, the report is posted to HQ.
+```
+
+### exam-fixed.js
+
+```text
+Fixed v1. Each small JavaScript decision has one incorrect operator.
+Only line numbers and allowlisted operators cross the model boundary.
 ```
 
 ### exam-hard.js
