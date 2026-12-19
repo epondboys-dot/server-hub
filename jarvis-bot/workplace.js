@@ -131,7 +131,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   // Dec 16 test pass: the paid agents read the project before answering; the local agent can't open files, so the
   // Context manager hands it the project's own notes and recent commits as they were at the time (all first audits
   // were 0 of 4 without them: open requests like "another step past Firefox checks" can't be answered blind).
-  async function grade(agent,lesson,all){
+  async function grade(agent,lesson,all,canRetry){
     if(lesson.job==='build' && agent.status!=='shadow')return null;
     const examples=context(agent,all,lesson.id);
     let notes='';
@@ -165,7 +165,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     if(lesson.job==='build'){
       const problem=lesson.practice&&exerciseOf?.(lesson);
-      if(problem)return practice.replay(lesson.input,problem,ask);
+      if(problem)return practice.replay(lesson.input,problem,ask,canRetry);
       // A shadow builder rehearses a change without invoking a shell or editing files.
       const proposal=await ask({system,user:'Request: '+lesson.input+
         '\nPropose a minimal implementation, one regression test and how to verify the outcome. Do not claim to have run anything.',max:600});
@@ -197,10 +197,15 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
-    let ran=0;
+    let ran=0,retried=false;
+    function canRetry(){
+      if(retried||a.status!=='shadow')return false;
+      retried=true;
+      return true;
+    }
     for(const l of todo){
       let r=null;
-      try{r=await grade(a,l,all);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
+      try{r=await grade(a,l,all,canRetry);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
       (a.graded||={})[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after};ran++;
@@ -208,8 +213,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
     a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
     if(a.job==='build'){
-      const edits=g.filter(r=>r.how==='exact edit');
-      a.edits={runs:edits.length,passed:edits.filter(r=>r.pass).length};
+      const edits=g.filter(r=>r.how==='exact edit'||r.how==='edit');
+      const retries=edits.filter(r=>r.retry);
+      a.edits={runs:edits.length,passed:edits.filter(r=>r.pass&&r.firstResult!=='numeric').length,
+        numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
+        recovered:retries.filter(r=>r.retry==='exact'||r.retry==='numeric').length};
     }
     a.audited=now();
     save();
@@ -297,7 +305,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const groups=[['proposed','Waiting for your approval'],['shadow','In shadow mode'],['paused','Paused']];
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
-      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+(a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+(a.ready?' · **ready for promotion**':'')));
+      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+
+        (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
+        (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
+        (a.edits?.retries?' · recovered '+a.edits.recovered+'/'+a.edits.retries+' retries':'')+
+        (a.ready?' · **ready for promotion**':'')));
     }
     if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
     if(sum.agents.some(a=>a.status==='proposed'))lines.push('`approve agent <id>` starts one in shadow mode; `decline agent <id>` turns it down.');
