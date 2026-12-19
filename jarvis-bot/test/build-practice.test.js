@@ -27,7 +27,7 @@ test('reminders survive restart, require two different revisions and follow proj
   await restarted.audit('retro-build',all,{limit:1});
   assert.match(prompts.at(-1),/fractional inputs/);
   const view=restarted.summary(all,[]);
-  assert.deepEqual(view.agents[0].practice,{misses:2,assisted:1,assistedPassed:1});
+  assert.deepEqual(view.agents[0].practice,{misses:2,guardMisses:0,strict:0,models:[{tag:'unattributed',runs:4,passed:1}],assisted:1,assistedPassed:1});
   assert.match(restarted.text(view),/boundary misses on 2 revisions .*with reminder 1\/1/);
   const reduced=all.map(l=>l.id==='T2'?{...l,project:'hub'}:l);
   const filtered=restarted.summary(reduced,[]).agents[0];
@@ -36,6 +36,42 @@ test('reminders survive restart, require two different revisions and follow proj
   await restarted.audit('retro-build',reduced,{limit:1});
   assert.doesNotMatch(prompts.at(-1),/fractional inputs/);
   assert.equal(restarted.summary([],[]).agents[0].edits.runs,0);
+});
+test('strict guards preserve types, negation and literal values without running arbitrary code',()=>{
+  for(const literal of ['null','true','false',"'ok'",'"with space"',"'hello-world'","''"]){
+    for(const op of ['===','!==']){
+      const p={...boundary,expected:'return state '+op+' '+literal+';'};
+      assert.equal(practice.assess(p,'return '+literal.replaceAll("'",'"')+op+'state;'),'strict');
+      assert.equal(practice.assess(p,'return state '+(op==='==='?'!==':'===')+' '+literal+';'),'guardMismatch');
+    }
+  }
+  const p={...boundary,expected:'return enabled === false;'};
+  assert.equal(practice.assess(p,'return enabled === "false";'),'guardMismatch');
+  for(const candidate of ['return enabled == false;','return other === false;','return enabled === false; run();',
+    'return enabled === `false`;','return enabled === get();','return obj.enabled === false;','return enabled === "fa\\lse";'])
+    assert.equal(practice.assess(p,candidate),'different');
+});
+test('repeat guard errors teach only the same model, with attributed first attempts and retries',async()=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'guards-')),'agents.json');
+  const all=['b','c','d','e'].map((c,i)=>lesson({...task,id:'T'+i,mergedHead:c.repeat(40)}));
+  const problem={...boundary,expected:'return ready === true;',excerpt:'1 return ready !== true;'};
+  let tag='local:a';
+  const wp=workplace.create({file,model:()=>tag,exerciseOf:()=>problem,ask:async q=>
+    q.system.includes('Verify strict')||q.user.includes('inequality')?'return true === ready;':'return ready !== true;'});
+  await wp.propose(all);
+  wp.set('retro-build','shadow');
+  await wp.tick(all);
+  tag='local:b';
+  await wp.audit('retro-build',all,{limit:1});
+  tag='local:a';
+  await wp.tick(all);
+  const a=wp.summary(all,[]).agents[0];
+  assert.deepEqual(a.practice.models,[{tag:'local:a',runs:3,passed:1},{tag:'local:b',runs:1,passed:0}]);
+  assert.equal(a.practice.strict,1);
+  assert.equal(a.practice.assisted,1);
+  assert.equal(a.edits.recovered,2);
+  assert.equal(a.edits.passed,0);
+  assert.equal(a.score.passed,1);
 });
 test('numeric comparison checker handles reversed operands and fractional counterexamples',()=>{
   for(const [op,reverse] of [['<','>'],['>','<'],['<=','>='],['>=','<=']]){
