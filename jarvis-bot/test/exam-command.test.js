@@ -11,6 +11,16 @@ function setup({tags=['qwen4:35b-a3b','qwen3.8:27b']}={}){
   return {home,co,r,spawned,advance:m=>{t+=m*60000;}};
 }
 const cfg={OLLAMA_MODEL:'qwen4:35b-a3b'};
+test('repair exam runs alone or paired on the same suite and status accepts module line numbers',async()=>{
+  for(const extras of [[],['qwen3.8:27b']]){
+    const s=setup();
+    assert.match(await s.r.start(['repairs',...extras],cfg,{post:async()=>{}}),/Repair exam started/);
+    assert.deepEqual(s.spawned[0].args.slice(1),['--models='+[cfg.OLLAMA_MODEL,...extras].join(','),'--suites=repo','--retry-repairs']);
+    fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'private\nlocal repo foo-bar:34 ok\n');
+    assert.match(s.r.status(),/1 results so far .*foo-bar:34 ok/);
+    assert.doesNotMatch(s.r.status(),/private/);
+  }
+});
 test('judgment can test the active agent alone and never picks up an earlier report',async()=>{
   const s=setup(),posts=[],options={post:async text=>posts.push(text)};
   const settings={...cfg,OLLAMA_AGENT_MODEL:'qwen3.8:27b'};

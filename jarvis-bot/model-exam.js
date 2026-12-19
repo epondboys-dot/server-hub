@@ -98,6 +98,16 @@ function report(result){
     '','**Missed**',...misses].join('\n');
 }
 
+async function repairRound(c,ask){
+  const question=repo.prompt(c,'lines');
+  const first=await ask(question);
+  const ok=repo.grade(__dirname,c,first.text,'lines').ok;
+  if(ok)return {ok,final:true,secs:first.secs,total:first.secs};
+  const hint='\nFirst attempt missed. Review the failing assertion and edge cases. Restore just the planted line and preserve every other line and all indentation in the requested range.';
+  const next=await ask(question+hint);
+  return {ok,final:repo.grade(__dirname,c,next.text,'lines').ok,secs:first.secs,total:first.secs+next.secs};
+}
+
 async function main(){
   const {loadEnv}=require('./bot-settings'),heat=require('./heat-guard'),chat=require('./local-chat');
   const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
@@ -144,9 +154,13 @@ async function main(){
   };
   // Real-code cases are built once from this checkout (it needs the test folder), so every model gets the same bugs.
   let repoCases=[];
+  const retryRepairs=suites.includes('repo')&&process.argv.includes('--retry-repairs');
+  if(retryRepairs)result.suites.push('after-retry');
   if(suites.includes('repo')||suites.includes('repodiff')){
+    result.warnings.push('Repo and repodiff score exact restoration of tested source. Alternative fixes can miss. Model edits are never run.');
     repoCases=repo.buildCases(__dirname,{count:Math.max(5,Math.min(30,Number(arg('repo-cases'))||15)),log:l=>console.log('repo',l)});
     console.log('repo cases',repoCases.length);
+    if(!repoCases.length)result.warnings.push('No verified repository cases available. No repair score.');
   }
   for(const m of models){
     if(suites.includes('judgment')){
@@ -183,9 +197,20 @@ async function main(){
       console.log(m,'blindfix',f.id,g.passed+'/'+g.total,g.error?'error':'');
     }
     for(const mode of ['repo','repodiff'])if(suites.includes(mode))for(const c of repoCases){
+      if(mode==='repo'&&retryRepairs){
+        const g=await repairRound(c,content=>ask(m,[{role:'user',content}],2500));
+        record('repo',m,c.id,g.ok,g.secs);
+        record('after-retry',m,c.id,g.final,g.total);
+        console.log(m,mode,c.id,g.final?'ok':'miss');
+        continue;
+      }
       const r=await ask(m,[{role:'user',content:repo.prompt(c,mode==='repodiff'?'diff':'lines')}],2500);
       const g=repo.grade(__dirname,c,r.text,mode==='repodiff'?'diff':'lines');record(mode,m,c.id,g.ok,r.secs);
       console.log(m,mode,c.id,g.ok?'ok':'miss');
+    }
+    if(retryRepairs&&repoCases.length){
+      const first=result.scores.repo[m],last=result.scores['after-retry'][m];
+      result.warnings.push(m+' · '+first.passed+'/'+first.total+' first try · '+(last.passed-first.passed)+' recovered from '+(first.total-first.passed)+' misses. After-retry seconds include both attempts.');
     }
     if(suites.includes('python'))for(const t of py.tasks){
       const r=await ask(m,[{role:'user',content:'Write this Python 3.9 function: '+t.spec+
@@ -229,4 +254,4 @@ async function main(){
   console.log('\n'+text);
 }
 if(require.main===module)main().catch(()=>{console.error('Exam stopped. Check installed models and local exam inputs.');process.exitCode=1;});
-module.exports={extract,answerText,grade,checkFact,wilson,signTest,compare,report};
+module.exports={extract,answerText,grade,checkFact,wilson,signTest,compare,report,repairRound};

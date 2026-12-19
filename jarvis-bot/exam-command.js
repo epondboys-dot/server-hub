@@ -14,7 +14,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     if(run)return 'An exam is already running ('+Math.round((now()-run.at)/60000)+' min). `exam status` or `exam stop`.';
     if(busy())return 'Busy with '+busy()+'. Start the exam when Jarvis is idle.';
     if(!fs.existsSync(path.join(checkout,'model-exam.js'))||!fs.existsSync(path.join(checkout,'test')))return 'The hub checkout has no exam yet. Send `update` first.';
-    const quick=models[0]==='judgment';
+    const repairs=models[0]==='repairs',quick=models[0]==='judgment'||repairs;
     const brain=cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'qwen4:35b-a3b';
     const list=[...new Set([brain,...(quick?models.slice(1):models)])];
     if(!quick&&list.length<2)return 'Name a model to compare with the brain ('+brain+'), for example `exam qwen3.8:27b`.';
@@ -29,7 +29,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     fs.mkdirSync(path.dirname(log),{recursive:true});
     const out=fs.openSync(log,'w',0o600);
     let child;
-    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(quick?['--suites=judgment']:[])],
+    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
       {cwd:checkout,stdio:['ignore',out,out],env:{...process.env,JARVIS_EXAM_ID:id,EXAM_NODE_MODULES:path.join(__dirname,'node_modules')}});
     }finally{fs.closeSync(out);}
     run={at:now(),models:list,child};
@@ -44,6 +44,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     };
     child.once('exit',finish);
     child.once('error',()=>finish(null));
+    if(repairs)return 'Repair exam started for '+list.join(' vs ')+'. Up to 15 planted bugs each, one retry per miss. Model edits stay in memory. Follow with `exam status`.';
     if(quick)return 'Judgment exam started for '+list.join(' vs ')+'. 24 synthetic questions per model. No actions or setting changes.';
     return '🧪 Exam started: '+list.join(' vs ')+'. Project routing, judgment, verified corrections, code, hard code, bug fixes, notes questions, bug-catching review, real Jarvis code, patches and Python. '+
       'About 45-90 minutes; it pauses when Jarvis is warm, and chat may be a few seconds slower while models swap. `exam status` to check, `exam stop` to cancel.';
@@ -51,7 +52,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
   function status(){
     if(!run)return 'No exam running. `exam <model>` compares a model with the brain.';
     let lines=[];
-    try{lines=fs.readFileSync(log,'utf8').split('\n').filter(l=>/^[\w./:-]+ (routing|judgment|corrections|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+ (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
+    try{lines=fs.readFileSync(log,'utf8').split('\n').filter(l=>/^[\w./:-]+ (routing|judgment|corrections|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
     const last=lines.at(-1),answered=lines.length;
     return 'Exam running '+Math.round((now()-run.at)/60000)+' min · '+run.models.join(' vs ')+' · '+answered+' results so far'+(last?' · last: '+last.slice(0,120):'');
   }

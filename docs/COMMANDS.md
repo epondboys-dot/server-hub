@@ -146,6 +146,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
 
+### exam repairs
+
+- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. Reports first tries and recoveries separately.
+
 ### exam <model>
 
 - `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`
@@ -528,8 +532,8 @@ Written for Python 3.9 (the Mac's python3). References live in test/exam-python.
 Real-code scenarios of the model exam (Dec 17, owner: test new scenarios before removing a model).
 A one-line bug is planted in a Jarvis module that has its own test file; only bugs the test catches are kept. The
 model sees the code around the bug and the failing test output, then either returns the corrected lines ("repo") or
-a unified diff ("repodiff", the way coding agents apply changes). Jarvis's own test file grades the result.
-Everything runs in a throwaway copy with HOME set to a throwaway folder (the Dec 16 lesson).
+a unified diff ("repodiff"). Only trusted originals and fixed mutations run in a disposable home.
+Model repairs stay in memory and must restore the test-proven original exactly.
 ```
 
 ### exam-sandbox.js
