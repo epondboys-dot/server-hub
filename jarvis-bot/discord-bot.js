@@ -605,7 +605,9 @@ async function onMessage(msg) {
         const r=await w.wp.audit(id,all(),{limit:4,fresh:false}).catch(e=>({error:e.message}));
         workplaceCache=null;
         if(r.error)return send(msg.channel,r.error);
-        const sc=r.agent.score;return send(msg.channel,'Audited `'+id+'`: '+sc.passed+'/'+sc.runs+' passed.\n'+Object.entries(r.agent.graded||{}).slice(-4).map(([t,g])=>'- '+t+': '+(g.pass?'pass':'fail')+' ('+g.how+') · '+g.note).join('\n'));
+        const sc=r.agent.score;
+        const rows=r.results.map(([t,g])=>'- '+t+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note);
+        return send(msg.channel,'Audited `'+id+'` · '+sc.passed+'/'+sc.runs+' passed overall.\n'+(rows.join('\n')||'No new results this run.'));
       });
       const a=w.wp.set(id,{approve:'shadow',decline:'declined',pause:'paused',resume:'shadow'}[verb]);
       workplaceCache=null;

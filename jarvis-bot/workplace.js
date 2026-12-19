@@ -197,7 +197,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
-    let ran=0,retried=false;
+    const results=[];
+    let retried=false;
     function canRetry(){
       if(retried||a.status!=='shadow')return false;
       retried=true;
@@ -208,7 +209,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       try{r=await grade(a,l,all,canRetry);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
-      (a.graded||={})[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after};ran++;
+      (a.graded||={})[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after};
+      results.push([l.id,a.graded[l.id]]);
     }
     const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
     a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
@@ -221,7 +223,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     }
     a.audited=now();
     save();
-    return {agent:a,ran};
+    return {agent:a,ran:results.length,results};
   }
 
   // Builder manager: propose an agent for each job and project with enough lessons and no agent yet.

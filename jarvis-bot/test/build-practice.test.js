@@ -38,6 +38,9 @@ test('one blind retry per audit, with first attempts, equivalents and recoveries
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/return n|oops/);
   await wp.tick(all);
   assert.equal(prompts.length,5);
+  const rerun=await wp.audit('retro-build',all,{limit:1,fresh:false});
+  assert.deepEqual(rerun.results.map(([id])=>id),['T1']);
+  assert.equal(rerun.results[0][1].retry,'different');
 });
 test('pause during first answer prevents retry and recording, retry failure preserves original result',async()=>{
   const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'pause-')),'agents.json');
