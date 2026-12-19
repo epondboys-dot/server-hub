@@ -680,6 +680,13 @@ Dec 8 (owner): `reload` restarts Jarvis so edits to his settings file or channel
 (`update` only restarts when there is new code). Checks both files first, so a typo can't lock him out.
 ```
 
+### repair-report.js
+
+```text
+Owner brain repair history. Retain aggregate counts and exercise fingerprints only.
+Compare identical prompts and references under the same grading rules.
+```
+
 ### research.js
 
 ```text
