@@ -542,7 +542,7 @@ For owner Hub and Retro autopilot unit failures, the repair agent can receive up
 
 The owner brain’s Agents section shows the latest completed repair exam with usable cases. It compares first attempts only when the model tag, ordered prompts, originals and grading version match. Tags can point to different weights over time. The local history keeps up to 60 model results with counts and a fingerprint, without source text or model answers.
 
-Use `exam repairs` in owner HQ to try up to 15 planted bugs with the configured agent. Add an installed model tag to compare both on the same bugs. The repo score counts first attempts. The after-retry score includes one extra attempt per miss with a generic hint. Its time includes both attempts. No agent is promoted.
+Use `exam repairs` in owner HQ to try up to 15 planted bugs with the configured agent. Add an installed model tag to compare both on the same bugs. After a miss Jarvis checks the reply against the broken excerpt. It distinguishes wrong length, unchanged code, multiple edits and a missed single replacement. The model gets one retry with numbered source and returns one line in JSON. The hidden reference is used only for scoring. The after-retry time includes both attempts. Scores from the earlier retry format are kept separate. No agent is promoted.
 
 The repository exam runs the original module tests and confirms they catch a planted edit in a disposable copy with a temporary home and limited environment. It grades model replies in memory against that tested original. A diff must target the named file with one matching hunk. Alternative fixes can miss, so compare these scores only with exams using the same grading method. This applies to the repo and repodiff suites only.
 

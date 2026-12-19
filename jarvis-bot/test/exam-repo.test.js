@@ -9,12 +9,31 @@ test('paired repair round keeps the reference hidden and charges time for one re
   const c={file:'mod.js',test:'mod.test.js',from:1,to:1,original:'verified',mutated:'broken',excerpt:'broken',failure:'test failed'};
   for(const [answers,ok,final] of [[['verified'],true,true],[['miss','verified'],false,true],[['miss','wrong'],false,false]]){
     const calls=[];
-    const result=await repairRound(c,async q=>{calls.push(q);return {text:answers.shift(),secs:2};});
-    assert.deepEqual(result,{ok,final,secs:2,total:ok?2:4});
+    const result=await repairRound(c,async(q,schema)=>{
+      calls.push(q);
+      const answer=answers.shift();
+      if(schema)assert.equal(schema.properties.line.maximum,c.to);
+      return {text:schema?JSON.stringify({line:1,replacement:answer}):answer,secs:2};
+    });
+    assert.deepEqual(result,{ok,final,secs:2,total:ok?2:4,...(!ok&&{reason:'replacement'})});
     assert.equal(calls.length,ok?1:2);
     assert.doesNotMatch(calls.join(' '),/verified/);
     if(!ok)assert.match(calls[1],/First attempt missed/);
   }
+});
+test('retry diagnosis sees only the broken excerpt and enforces one exact replacement in range',()=>{
+  const c={file:'example.js',from:2,to:3,mutated:'start\n  bad\nend\n',original:'start\n  correct\nend\n',excerpt:'  bad\nend',failure:'failed'};
+  for(const [input,reason] of [['  bad\nend','unchanged'],['missing','length'],['x\ny','scope'],['x\nend','replacement']]){
+    const retry=repo.retryPrompt(c,input);
+    assert.equal(retry.reason,reason);
+    assert.equal(retry.question,repo.retryPrompt({...c,original:'unrelated',line:3},input).question);
+    assert.match(retry.question,/2 \|   bad/);
+  }
+  const good={line:2,replacement:'  correct'};
+  assert.equal(repo.gradeRetry(c,JSON.stringify(good)),true);
+  for(const extra of [{line:1},{line:4},{line:'2'},{line:2.5},{replacement:'  correct\n'},{file:'elsewhere'},{replacement:'process.exit(0)'}])
+    assert.equal(repo.gradeRetry(c,JSON.stringify({...good,...extra})),false);
+  assert.equal(repo.gradeRetry(c,'not json'),false);
 });
 function fake(){
   const src=fs.mkdtempSync(path.join(os.tmpdir(),'fake-bot-'));fs.mkdirSync(path.join(src,'test'));
