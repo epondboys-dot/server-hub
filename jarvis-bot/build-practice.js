@@ -128,4 +128,21 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
   }
   return result;
 }
-module.exports={revision,exercise,replay,assess};
+// Give the repair reviewer a concrete witness from versioned source, never model text.
+function witness(before,after){
+  const a=predicate(before),b=predicate(after);
+  if(a&&b&&a.name===b.name){
+    for(const x of [a.n,b.n,(a.n+b.n)/2,Math.min(a.n,b.n)-1,Math.max(a.n,b.n)+1]){
+      if(a.test(x)!==b.test(x))return {kind:'numeric',input:x,base:a.test(x),current:b.test(x)};
+    }
+  }
+  const l=guard(before),r=guard(after);
+  if(l&&r&&l.name===r.name){
+    for(const x of [true,false,null,0,'']){
+      const check=g=>(JSON.stringify(x)===g.value)===(g.op==='===');
+      if(check(l)!==check(r))return {kind:'strict',input:x,base:check(l),current:check(r)};
+    }
+  }
+  return null;
+}
+module.exports={revision,exercise,replay,assess,witness};

@@ -1752,6 +1752,8 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       if(advice) lines.push(advice);
     }
     if (t.localPrep) lines.push('Local file shortlist · '+(t.suggestedFiles?.join(', ') || t.localPrep));
+    if (t.repair?.comparisons) lines.push('Repair review · '+t.repair.comparisons+' changed comparisons supplied for verification.');
+    if (t.repair?.conditionLeads) lines.push('Repair review · '+t.repair.conditionLeads+' unverified condition locations.');
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.fallbackReview && t.fallbackReview.head===t.checkedHead) lines.push(['Fallback pre-review (not independent)',pilot.reviewLabel(t.fallbackReview),t.fallbackReview.result,t.fallbackReview.note].filter(Boolean).join(' · '));
@@ -1959,7 +1961,14 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
             restingUntil(t.doneBy)<=Date.now() && t.files.length>0,
           save,verify:verifyChange,
           fix:async evidence=>{
-            const request=[prompt,'The previous attempt is committed on this branch.',evidence,
+            let comparison='';
+            try{
+              const helper=require('./repair-candidates'),items=helper.candidates(t,wt);
+              comparison=helper.handoff(items);
+              if(items.length)t.repair[items[0].proof?'comparisons':'conditionLeads']=items.length;
+            }catch{/* Optional evidence must not block the approved repair. */}
+            assertCheckedTree(t.repair.beforeHead);
+            const request=[prompt,'The previous attempt is committed on this branch.',evidence,comparison,
               'Inspect the diff and independently reproduce the reported failure locally. Fix only confirmed regressions within the goal. Keep tests and assertions intact. No installs or external calls. Explain unresolved failures.'].join('\n');
             const result=await runAuto([t.doneBy],cfg,wt,request,true,15*60000,t.id,reply);
             t.summary=result.out;
