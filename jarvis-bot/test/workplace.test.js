@@ -76,10 +76,46 @@ test('the Builder manager proposes agents with a first audit; the owner approves
   assert.doesNotMatch(text, /retro-diagnosis/, 'declined agents are hidden');
 });
 
+test('stale proposals collect eligible lessons without old grades or approval prompts',async()=>{
+  const {wp}=rig({judgeSays:true});
+  const all=workplace.lessons(tasks).filter(l=>l.job==='plans');
+  await wp.propose(all);
+  const a=wp.load().agents['retro-plans'];
+  wp.load().announced[a.id]=1;
+  for(const subset of [[],[all[0]]]){
+    const report=wp.summary(subset,[]),view=report.agents[0];
+    assert.equal(view.status,'collecting');
+    assert.equal(view.ready,false);
+    assert.equal(view.score.runs,subset.length);
+    assert.equal(view.recent.length,subset.length);
+    assert.equal(wp.set(a.id,'shadow',subset).status,'collecting');
+    assert.equal(a.status,'proposed');
+    assert.match(wp.text(report),/Collecting lessons/);
+    assert.doesNotMatch(wp.text(report),/approve agent/);
+  }
+  const changed=all.map(l=>({...l,reference:{files:['different.js']}}));
+  assert.equal(wp.summary(changed,[]).agents[0].score.runs,0);
+  assert.equal(wp.set(a.id,'shadow',changed).status,'shadow');
+  await wp.tick(changed);
+  assert.equal(a.score.runs,2);
+  assert.equal(wp.load().announced[a.id],undefined);
+  wp.set(a.id,'paused');
+  await assert.rejects(wp.audit(a.id,all),/paused/);
+});
+test('explicitly approved plans without a suite teach planning only',()=>{
+  const t=done('T42',{workflow:null,checkResults:[],agent:'codex',approved:true,approvedBy:'owner'});
+  const rows=workplace.lessons([t]);
+  assert.deepEqual(rows.map(l=>l.job),['plans']);
+  assert.deepEqual(rows[0].reference.files,[]);
+  for(const extra of [{approvedBy:'Autopilot'},{approved:false},{status:'discarded'},{training:'off'},
+    {checkResults:[{status:'failed'}]},{workflow:{checks:['unit']}},{reviewRequired:true},{empty:true}])
+    assert.deepEqual(workplace.lessons([{...t,...extra}]),[]);
+});
 test('plans are graded by the files they name; a wrong pick fails', async () => {
   const { wp } = rig({ answers: { 'fix T1': 'README.md\nsrc/save.js', 'fix T4': 'src/save.js' } });
   const all = workplace.lessons(tasks).filter(l => l.job === 'plans' && ['T1', 'T4'].includes(l.id));
-  await wp.propose([...all, ...all, ...all], { max: 1 });
+  assert.deepEqual(await wp.propose([...all, ...all, ...all], { max: 1 }),[]);
+  await wp.propose([...all,...workplace.lessons(tasks).filter(l=>l.job==='plans'&&['T2','T3'].includes(l.id))],{max:1});
   const a = wp.load().agents['retro-plans'];
   assert.equal(a.graded.T1.pass, false);
   assert.match(a.graded.T1.note, /0 of 2 changed files named \(2 picked\)/);

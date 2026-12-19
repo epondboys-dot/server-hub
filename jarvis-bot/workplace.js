@@ -47,6 +47,13 @@ function lessons(tasks){
       out.push({job:'plans',project,id:t.id,at,input:clip(t.request,1500),reference:{files,plan:clip(t.plan,2000)},repo:t.repo,rev:t.plannedOn||t.base||null});
       out.push({job:'build',project,id:t.id,at,practice:practice.revision(t),
         repairTask:t.repair?.comparisons>=2?t:undefined,input:clip(t.request,1500),reference:{files,summary:clip(t.summary,1500)}});
+    }else if(t.kind==='plan'&&t.profile==='owner'&&t.status==='done'&&t.approved&&t.approvedBy&&
+      t.approvedBy!=='Autopilot'&&!t.autopilot&&!t.cancelRequested&&!t.empty&&PAID.has(t.agent)&&
+      t.plan&&t.request&&!t.workflow&&!t.reviewRequired&&!t.review&&!t.checkResults?.length){
+      // Explicitly accepted plan on a project without a check suite. Never treat
+      // the planned files or unverified implementation as a correct solution.
+      out.push({job:'plans',project,id:t.id,at,input:clip(t.request,1500),
+        reference:{files:[],plan:clip(t.plan,2000)},repo:t.repo,rev:t.plannedOn||t.base||null});
     }
     const failed=(t.repair?.before||[]).filter(c=>c&&c.status==='failed');
     if(failed.length&&verified(t))
@@ -100,10 +107,25 @@ function requestOf(input){
 const GRADER=2;
 
 // Derive reminders from current evidence so withdrawing a task also withdraws its vote.
-function builderGrades(agent,available){
-  const active=new Map(available.map(l=>[l.id,l.practice?.after]));
+function lessonKey(l){
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([
+    l.project,l.job,l.id,l.input,l.reference,l.rev,l.base,l.head,l.practice
+  ])).digest('hex');
+}
+function currentGrades(agent,available){
+  const active=new Map(available.map(l=>[l.id,lessonKey(l)]));
   return Object.fromEntries(Object.entries(agent.graded||{}).filter(([id,g])=>
-    g.v===GRADER&&active.has(id)&&g.revision===active.get(id)));
+    g.v===GRADER&&active.has(id)&&g.lessonKey===active.get(id)));
+}
+function scoreOf(grades){
+  const valid=Object.values(grades).filter(g=>g.how!=='error');
+  return {runs:valid.length,passed:valid.filter(g=>g.pass).length};
+}
+function qualified(a,score){
+  return a.status==='shadow'&&a.job!=='build'&&score.runs>=READY.runs&&score.passed/score.runs>=READY.rate;
+}
+function relevant(a,all){
+  return [...new Map(all.filter(l=>l.job===a.job&&l.project===a.project).map(l=>[l.id,l])).values()];
 }
 function misses(grades,kind,exclude,model){
   return new Set(Object.values(grades).filter(g=>g.firstResult===kind&&g.revision&&g.revision!==exclude&&
@@ -147,6 +169,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     if(state)return state;
     try{state=JSON.parse(fs.readFileSync(file,'utf8'));}catch{state=null;}
     if(!state||typeof state!=='object'||!state.agents)state={agents:{},announced:{}};
+    state.announced||={};
     return state;
   }
   function save(){
@@ -233,11 +256,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   async function audit(id,all,{limit=4,fresh=true}={}){
     const s=load(),a=s.agents[id];
     if(!a)throw Error('No agent '+id);
-    // Grades from an older grader don't count: they are redone (GRADER went to 2 after the Dec 16 test pass).
-    for(const [k,g] of Object.entries(a.graded||{}))if(g.v!==GRADER)delete a.graded[k];
     if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
-    const available=all.filter(l=>l.job===a.job&&l.project===a.project);
-    if(a.job==='build')a.graded=builderGrades(a,available);
+    if(['paused','declined'].includes(a.status))throw Error('Agent is '+a.status+'. No audit started.');
+    const available=relevant(a,all);
+    a.graded=currentGrades(a,available);
     const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
     const results=[];
@@ -252,11 +274,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       try{r=await grade(a,l,all,canRetry);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
-      (a.graded||={})[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after};
+      a.graded[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after,lessonKey:lessonKey(l)};
       results.push([l.id,a.graded[l.id]]);
     }
-    const g=Object.values(a.graded||{}).filter(r=>r.how!=='error');
-    a.score={runs:g.length,passed:g.filter(r=>r.pass).length};
+    a.score=scoreOf(a.graded);
+    if(!qualified(a,a.score))delete s.announced[a.id];
     if(a.job==='build')Object.assign(a,builderStats(a.graded));
     a.audited=now();
     save();
@@ -267,7 +289,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   async function propose(all,{max=3}={}){
     const s=load(),made=[];
     const counts=new Map();
-    for(const l of all){const k=l.project+'-'+l.job,c=counts.get(k)||{project:l.project,job:l.job,n:0};c.n++;counts.set(k,c);}
+    for(const l of all){const k=l.project+'-'+l.job,c=counts.get(k)||{project:l.project,job:l.job,ids:new Set()};c.ids.add(l.id);c.n=c.ids.size;counts.set(k,c);}
     for(const [key,{project,job,n}] of [...counts].sort((a,b)=>b[1].n-a[1].n)){
       if(made.length>=max)break;
       if(!JOBS[job]||n<JOBS[job].min)continue;
@@ -281,11 +303,15 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return made;
   }
 
-  function set(id,status){
+  function set(id,status,all){
     const s=load(),a=s.agents[id];
     if(!a)return null;
     const allowed={shadow:['proposed','paused'],declined:['proposed'],paused:['shadow']}[status]||[];
     if(!allowed.includes(a.status))return a;
+    if(status==='shadow'&&a.status==='proposed'&&all){
+      const count=relevant(a,all).length,min=JOBS[a.job].min;
+      if(count<min)return {id,status:'collecting',lessons:count,min};
+    }
     a.status=status;
     if(status==='shadow')a.approvedAt=a.approvedAt||now();
     if(status==='declined')a.declinedAt=now();
@@ -296,10 +322,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   // Background: grade shadow agents on new lessons; report an agent once it has earned promotion.
   async function tick(all){
     const s=load(),news=[];
-    for(const a of Object.values(s.agents).filter(a=>a.status==='shadow')){
+    for(const a of Object.values(s.agents)){
+      if(a.status!=='shadow')continue;
       await audit(a.id,all,{limit:2});
       const sc=a.score||{runs:0,passed:0};
-      if(a.job!=='build'&&sc.runs>=READY.runs&&sc.passed/sc.runs>=READY.rate&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
+      if(qualified(a,sc)&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
     }
     return news;
   }
@@ -322,12 +349,12 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   function summary(all,usage){
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>{
-      const available=all.filter(l=>l.job===a.job&&l.project===a.project);
-      const grades=a.job==='build'?builderGrades(a,available):a.graded||{};
+      const available=relevant(a,all),min=JOBS[a.job]?.min||1;
+      const grades=currentGrades(a,available),score=scoreOf(grades);
       return {id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
-      status:a.status,lessons:available.length,score:a.score||{runs:0,passed:0},
+      status:a.status==='proposed'&&available.length<min?'collecting':a.status,min,lessons:available.length,score,
       ...(a.job==='build'?builderStats(grades):{}),
-      ready:a.job!=='build'&&Boolean(s.announced[a.id]),audited:a.audited||null,
+      ready:qualified(a,score),audited:a.audited||null,
       recent:Object.entries(grades).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))};
     });
     const byJob={};
@@ -336,7 +363,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return {agents,lessons:byJob,cost:cost.slice(0,8),jobs:Object.fromEntries(Object.entries(JOBS).map(([k,v])=>[k,v.label])),
       managers:[
         {name:'Builder manager',line:agents.filter(a=>a.status==='proposed').length+' waiting for your approval · '+Object.values(byJob).reduce((n,x)=>n+x,0)+' lessons from Claude and Codex'},
-        {name:'Context manager',line:'Gives each agent its two latest worked examples from its project'},
+        {name:'Context manager',line:'Uses up to two other examples from the same project and job. Builder edits stay blind.'},
         {name:'Auditor',line:agents.reduce((n,a)=>n+a.score.runs,0)+' graded runs · '+agents.filter(a=>a.ready).length+' ready for promotion'},
         {name:'Cost manager',line:cost.reduce((n,r)=>n+r.runs,0)+' paid builder runs in 14 days'+(cost[0]?' · most on '+cost[0].project+' '+JOBS[cost[0].job].label.toLowerCase():'')},
       ]};
@@ -346,10 +373,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const rate=a=>a.score.runs?a.score.passed+'/'+a.score.runs:'not graded yet';
     const lines=['🛠️ **Agent workplace**'];
     for(const m of sum.managers)lines.push('- **'+m.name+':** '+m.line);
-    const groups=[['proposed','Waiting for your approval'],['shadow','In shadow mode'],['paused','Paused']];
+    const groups=[['proposed','Waiting for your approval'],['shadow','In shadow mode'],['collecting','Collecting lessons · no action needed'],['paused','Paused']];
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
-      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+' lessons · audit '+rate(a)+
+      if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
         (a.choices?.runs?' · repair choices '+a.choices.passed+'/'+a.choices.runs:'')+
         (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
