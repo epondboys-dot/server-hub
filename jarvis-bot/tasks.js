@@ -1754,6 +1754,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if (t.localPrep) lines.push('Local file shortlist · '+(t.suggestedFiles?.join(', ') || t.localPrep));
     if (t.repair?.comparisons) lines.push('Repair review · '+t.repair.comparisons+' changed comparisons supplied for verification.');
     if (t.repair?.conditionLeads) lines.push('Repair review · '+t.repair.conditionLeads+' unverified condition locations.');
+    if (t.repair?.priorFiles) lines.push('Earlier reviewed repairs touched '+t.repair.priorFiles+' of the suggested files.');
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
     if (t.fallbackReview && t.fallbackReview.head===t.checkedHead) lines.push(['Fallback pre-review (not independent)',pilot.reviewLabel(t.fallbackReview),t.fallbackReview.result,t.fallbackReview.note].filter(Boolean).join(' · '));
@@ -1963,9 +1964,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           fix:async evidence=>{
             let comparison='';
             try{
-              const helper=require('./repair-candidates'),items=helper.candidates(t,wt);
+              const helper=require('./repair-candidates'),items=helper.candidates(t,wt,Object.values(state.tasks));
               comparison=helper.handoff(items);
               if(items.length)t.repair[items[0].proof?'comparisons':'conditionLeads']=items.length;
+              const priorFiles=new Set(items.filter(i=>i.priorRepairs).map(i=>i.file));
+              if(priorFiles.size)t.repair.priorFiles=priorFiles.size;
             }catch{/* Optional evidence must not block the approved repair. */}
             assertCheckedTree(t.repair.beforeHead);
             const request=[prompt,'The previous attempt is committed on this branch.',evidence,comparison,

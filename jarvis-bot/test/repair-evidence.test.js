@@ -18,6 +18,10 @@ test('only two newest matching same-goal Git ranges are exposed',()=>{
   const result=evidence.references(current,rows);
   assert.match(result,new RegExp('T3 '+beforeHead+'\\.\\.'+head+'\\nT2'));
   assert.doesNotMatch(result,/T1|private/);
+  for(const training of [false,'never','off']){
+    assert.equal(evidence.references({...current,training},rows),'');
+    assert.equal(evidence.references(current,[{...prior,training}]),'');
+  }
   for(const patch of [{repo:'other'},{channel:'other'},{autopilot:'different'},{profile:'staff'},
     {approvedBy:'owner'},{kind:'look'},{dismissed:true},{merged:false},{id:'T1 private'},
     {workflow:{checks:['hub']}},{checkedTree:beforeTree},{checkedHead:beforeHead},{mergedHead:beforeHead},
