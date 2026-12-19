@@ -4,6 +4,16 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {reader,start}=require('../local-console');
 
+test('builder dashboard separates edits from proposals, retries and reminder use',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
+  const lines=new Function(html.slice(html.indexOf('function practiceLines('),html.indexOf('function openAgent('))+';return practiceLines')();
+  assert.deepEqual(lines({job:'build'}),[]);
+  const a={job:'build',score:{runs:9,passed:7},edits:{runs:5,passed:2,numeric:1,recovered:1,retries:2},
+    practice:{misses:2,assisted:1,assistedPassed:1}};
+  assert.match(lines(a).join(' '),/3\/5 edits passed first try .*1\/2 retries recovered.*2 distinct revisions.*With reminder 1\/1 .*without 2\/4/);
+  assert.deepEqual(lines({...a,job:'review'}),[]);
+});
+
 function views(){
   const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
   const code=html.slice(html.indexOf('function questionView('),html.indexOf('const regions='));

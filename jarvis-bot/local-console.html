@@ -1167,6 +1167,16 @@ function artifactParts(pages){
   for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.push(element('h3','Previews','group'),box);}
   return {parts,count:all.length};
 }
+function practiceLines(a){
+  const e=a.edits,p=a.practice;
+  if(a.job!=='build'||!e?.runs)return [];
+  const passed=e.passed+(e.numeric||0);
+  const lines=[passed+'/'+e.runs+' edits passed first try · '+e.passed+' exact · '+(e.numeric||0)+' numeric equivalents'];
+  if(e.retries)lines.push(e.recovered+'/'+e.retries+' retries recovered. First scores unchanged.');
+  if(p?.misses>=2)lines.push('Boundary mistakes on '+p.misses+' distinct revisions. Jarvis checks equality and direction on future comparisons.');
+  if(p?.assisted)lines.push('With reminder '+p.assistedPassed+'/'+p.assisted+' · without '+(passed-p.assistedPassed)+'/'+(e.runs-p.assisted)+'. Different tasks, so results may vary.');
+  return lines;
+}
 function openAgent(a){
   const nd=nodes.find(n=>n.agentInfo?.id===a.id);
   if(nd)return openNode(nd);
@@ -1268,10 +1278,11 @@ function renderPanel(){
           line:a.label+' · '+a.status+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),
           detail:[a.status==='proposed'?'Proposed by the Builder manager. Approve in HQ: “approve agent '+a.id+'” (starts in shadow mode, graded and not used).':
             a.status==='shadow'?'In shadow mode: graded on each new task Claude and Codex finish on '+a.project+'. Nothing it says is used yet.':'Paused.',
-            ...a.recent.map(g=>g.task+': '+(g.pass?'pass':'fail')+' ('+g.how+') · '+g.note)]};};
+            ...practiceLines(a),
+            ...a.recent.map(g=>g.task+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note)]};};
         out.push(section('Workplace',...wp.managers.map(mg=>row(mg.name,'',mg.line)),
           ...wp.agents.map(a=>{const [label,color]=a.ready?['Ready to promote','#7dffa1']:tint[a.status]||[a.status,'#aebdfa'];
-            return goRow(a.id,label,a.label+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),color,()=>openAgent(wpAgent(a)),false);}),
+            return goRow(a.id,label,practiceLines(a)[0]||a.label+' · '+a.lessons+' lessons · audit '+(a.score.runs?a.score.passed+'/'+a.score.runs:'not yet'),color,()=>openAgent(wpAgent(a)),false);}),
           ...wp.cost.slice(0,4).map(c=>row('Paid · '+c.project+' '+(wp.jobs[c.job]||c.job).toLowerCase(),c.runs+' runs',c.minutes+' min in 14 days'+(c.cost?' · about $'+c.cost.toFixed(2)+' of subscription use':''))),
           element('p',wp.agents.some(a=>a.status==='proposed')?'Approve in HQ: “approve agent <id>”. Approved agents start in shadow mode.':'Ask in HQ: “workplace propose” to look for agents to build.','where')));
       }
