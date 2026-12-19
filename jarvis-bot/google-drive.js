@@ -138,7 +138,7 @@ async function brainWriter(access,expected,{root,allowedId=null,request=fetch}={
   }
   return {
     inside,folderFor,
-    async upload({project='general',name,data,mimeType='application/octet-stream'}) {
+    async upload({project='general',name,data,verify=false,mimeType='application/octet-stream'}) {
       const parent=await folderFor(project);
       if (!(await inside(parent))) throw Error('Outside the Jarvis Brain folder');
       const boundary='jarvis'+require('node:crypto').randomUUID().replace(/-/g,'');
@@ -146,8 +146,9 @@ async function brainWriter(access,expected,{root,allowedId=null,request=fetch}={
         JSON.stringify({name:String(name).slice(0,200),parents:[parent]})+'\r\n--'+boundary+'\r\nContent-Type: '+mimeType+'\r\n\r\n'),
         Buffer.from(data),Buffer.from('\r\n--'+boundary+'--')]);
       const up=await call('https://www.googleapis.com/upload/drive/v3/files?'+new URLSearchParams({uploadType:'multipart',
-        fields:'id,name,parents,webViewLink'}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+        fields:'id,name,parents,webViewLink,sha256Checksum'}),{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
       if (!validId(up?.id) || !up.parents?.includes(parent)) throw Error('Drive did not confirm the upload');
+      if(verify&&up.sha256Checksum!==require('node:crypto').createHash('sha256').update(data).digest('hex'))throw Error('Checksum unverified');
       return {id:up.id,link:typeof up.webViewLink==='string'&&up.webViewLink.startsWith('https://')?up.webViewLink:null};
     }
   };

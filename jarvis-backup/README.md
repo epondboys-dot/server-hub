@@ -36,3 +36,12 @@ sudo -u jarvis -H git clone -q https://github.com/epondboys-dot/server-hub.git /
 ## Optional: tradingserver powers on after a power cut (2014 Mac mini on Linux)
 On tradingserver: `sudo setpci -s 0:1f.0 0xa4.b=0` sets the Intel chipset to boot when power returns. It resets at
 every boot, so it needs a small boot service; ask Claude to add it once the restart is done.
+
+## Optional encrypted disaster recovery
+
+Off by default. This requires a private, owner-controlled personal Jarvis Brain folder, a verified Drive writer and age on the Mac. No changes to the Bridges connection. The owner must approve the data scope before enabling it. Tasks and the shared knowledge index can contain private project material. Separate training segments, secrets folders, project worktrees, inbox, model weights and temporary archives are excluded.
+
+1. On a separate trusted device with age, run `age-keygen -o recovery.key` in a private folder. Keep recovery.key offline outside the house. Only the public recipient from `age-keygen -y recovery.key` belongs on Jarvis. Losing the private key loses recovery access.
+2. As the Mac owner, run `/opt/homebrew/bin/brew install age`. In the private bot settings set BRAIN_DRIVE_FOLDER_ID to the personal Jarvis Brain folder ID, OFFSITE_RECIPIENT to the public age1 recipient and OFFSITE_BACKUP=on. Reload Jarvis. The verified personal Drive writer needs write access.
+3. At 01:35 Eastern when idle, Jarvis stages tasks, permanently kept task archives, lessons, owner examples, phrases if present and a SQLite snapshot in temporary storage. Only encrypted data goes to Jarvis Brain/Hub. An upload over 5 MiB fails with an alert. No automatic pruning. Check storage regularly.
+4. Test recovery separately before relying on this. Download a dated file into a private empty directory on a trusted recovery machine. Run `age -d -i /path/to/recovery.key -o snapshot.tgz recovery-YYYY-MM-DD.tgz.age`, inspect `tar -tzf snapshot.tgz`, and extract only into a fresh empty directory. Check the task count, archive and database before deciding what to restore. Never overwrite running Jarvis. Keep Time Machine.

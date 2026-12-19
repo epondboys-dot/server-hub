@@ -10,6 +10,7 @@ function schedule(cfg){
   const x=cfg.X3_HELPERS!=='off';
   const digest=/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (.+)$/.exec(cfg.BRIDGES_DIGEST||'Mon 09:00');
   return {
+    offsite:['Encrypted Drive backup',cfg.OFFSITE_BACKUP==='on' && '01:35'],
     selfcheck:['Hub self-test',cfg.HUB_SELF_TEST!=='off' && '04:15'],
     quiz:['Knowledge check',cfg.HUB_KNOWLEDGE_CHECK!=='off' && '04:35'],
     backup:['PC checkpoint','02:00'],
@@ -32,7 +33,7 @@ const states=['started','complete','failed','skipped','queued','partial'];
 const minutes=hm=>Number(hm.slice(0,2))*60+Number(hm.slice(3));
 // The owner briefing and local checks can catch up. Never replay a claimed attempt,
 // including a partial post, and never carry a job across an Eastern date.
-const grace=k=>k==='morning'?15:['quiz','selfcheck'].includes(k)?9:0;
+const grace=k=>k==='morning'?15:['quiz','selfcheck','offsite'].includes(k)?9:0;
 function due(k,time,hm){
   const late=minutes(hm)-minutes(time);
   return late>=0 && late<=grace(k);
