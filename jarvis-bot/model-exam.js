@@ -103,9 +103,10 @@ async function repairRound(c,ask){
   const first=await ask(question);
   const ok=repo.grade(__dirname,c,first.text,'lines').ok;
   if(ok)return {ok,final:true,secs:first.secs,total:first.secs};
-  const hint='\nFirst attempt missed. Review the failing assertion and edge cases. Restore just the planted line and preserve every other line and all indentation in the requested range.';
-  const next=await ask(question+hint);
-  return {ok,final:repo.grade(__dirname,c,next.text,'lines').ok,secs:first.secs,total:first.secs+next.secs};
+  const {question:retry,reason}=repo.retryPrompt(c,first.text);
+  const next=await ask(retry,{type:'object',additionalProperties:false,required:['line','replacement'],
+    properties:{line:{type:'integer',minimum:c.from,maximum:c.to},replacement:{type:'string',maxLength:220}}});
+  return {ok,final:repo.gradeRetry(c,next.text),reason,secs:first.secs,total:first.secs+next.secs};
 }
 
 async function main(){
@@ -198,7 +199,12 @@ async function main(){
     }
     for(const mode of ['repo','repodiff'])if(suites.includes(mode))for(const c of repoCases){
       if(mode==='repo'&&retryRepairs){
-        const g=await repairRound(c,content=>ask(m,[{role:'user',content}],2500));
+        const g=await repairRound(c,(content,format)=>ask(m,[{role:'user',content}],format?450:2500,format));
+        if(g.reason){
+          const row=((result.retryReasons||={})[m]||={})[g.reason]||={misses:0,recovered:0};
+          row.misses++;
+          if(g.final)row.recovered++;
+        }
         record('repo',m,c.id,g.ok,g.secs);
         record('after-retry',m,c.id,g.final,g.total);
         console.log(m,mode,c.id,g.final?'ok':'miss');
@@ -211,6 +217,9 @@ async function main(){
     if(retryRepairs&&repoCases.length){
       const first=result.scores.repo[m],last=result.scores['after-retry'][m];
       result.warnings.push(m+' · '+first.passed+'/'+first.total+' first try · '+(last.passed-first.passed)+' recovered from '+(first.total-first.passed)+' misses. After-retry seconds include both attempts.');
+      const reasons=Object.entries(result.retryReasons?.[m]||{});
+      if(reasons.length)result.warnings.push('Single-line recoveries · '+reasons.map(([k,v])=>k+' '+v.recovered+'/'+v.misses).join(' · '));
+      if(last.total>last.passed)result.warnings.push((last.total-last.passed)+' unresolved planted cases. Keep independent review.');
     }
     if(suites.includes('python'))for(const t of py.tasks){
       const r=await ask(m,[{role:'user',content:'Write this Python 3.9 function: '+t.spec+

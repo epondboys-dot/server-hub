@@ -22,7 +22,7 @@ function history(dest){
 }
 function save(result,cases,dest=file()){
   if(!cases.length||new Set(cases.map(c=>c.id)).size!==cases.length)return false;
-  const key=createHash('sha256').update(JSON.stringify(['restore-v1',...cases.map(c=>[c.id,prompt(c,'lines'),c.original])])).digest('hex');
+  const key=createHash('sha256').update(JSON.stringify(['restore-v2-single-line',...cases.map(c=>[c.id,prompt(c,'lines'),c.original])])).digest('hex');
   const at=Date.parse(result.at),rows=[];
   for(const model of new Set(result.models)){
     const first=result.items.repo?.[model],last=result.items['after-retry']?.[model];
