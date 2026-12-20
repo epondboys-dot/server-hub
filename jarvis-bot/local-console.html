@@ -712,8 +712,10 @@ function flyTo(target,normal,dist){
   if(normal){goal.yaw=Math.atan2(normal[0],normal[2]);goal.pitch=Math.max(-1.1,Math.min(1.15,Math.asin(Math.max(-1,Math.min(1,normal[1])))));}
 }
 function updateCamera(dt){
-  const k=1-Math.exp(-dt*(motion.matches?12:3.4));
-  if(focus.kind==='all'&&performance.now()-lastInput>5000&&!motion.matches)goal.yaw+=dt*.07;
+  // Follow a drag directly, with the slower easing reserved for project flights.
+  const manipulating=performance.now()-lastManipulation<250;
+  const k=1-Math.exp(-dt*(manipulating?20:motion.matches?12:3.4));
+  if(!pointers.size&&focus.kind==='all'&&performance.now()-lastInput>5000&&!motion.matches)goal.yaw+=dt*.07;
   let dy=goal.yaw-cam.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
   cam.yaw+=dy*k;cam.pitch+=(goal.pitch-cam.pitch)*k;cam.dist+=(goal.dist-cam.dist)*k;
   for(let i=0;i<3;i++)cam.target[i]+=(goal.target[i]-cam.target[i])*k;
@@ -757,12 +759,16 @@ function measureStage(){
   if(moved&&focus?.kind==='all')goal.dist=fitDist();
 }
 function measureSoon(){if(!stageQueued){stageQueued=true;requestAnimationFrame(measureStage);}}
+// Limit the two animated surfaces on phones. DOM text stays at native resolution.
+function renderScale(){return Math.min(devicePixelRatio||1,lite?1.5:2);}
 function resize(){
   layout=pickLayout();document.body.dataset.layout=layout;labelsFor=null;
   $('#panelBtn').setAttribute('aria-pressed',String(layout==='tall'?$('#sheet').classList.contains('min'):document.body.classList.contains('bare')));
-  const dpr=Math.min(devicePixelRatio||1,lite?2:2);
+  const dpr=renderScale();
   dims=[innerWidth,innerHeight];
-  canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);
+  const width=Math.round(innerWidth*dpr),height=Math.round(innerHeight*dpr);
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
   if(glOk)gl.viewport(0,0,canvas.width,canvas.height);
   measureStage();
   if(focus.kind==='all')goal.dist=fitDist();
@@ -893,6 +899,7 @@ function go(next,{fly=true,keepMode=false}={}){
   renderPanel();renderCrumbs();
 }
 function flyFocus(next){
+  lastManipulation=-Infinity;
   if(next.kind==='all')flyHome();
   else if(next.kind==='chat')flyTo([0,.02,0],null,fitDist()*(converse?.5:.6));
   else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
@@ -989,26 +996,32 @@ function placeLabels(){
   }
 }
 // ── gestures ──
+let lastManipulation=-Infinity;
 const pointers=new Map();let dragged=false,downAt=0,downXY=[0,0],lastTap=0,tapX=0,tapY=0,pinch=0;
 canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===1){dragged=false;downAt=performance.now();downXY=[e.clientX,e.clientY];}
+  if(pointers.size>2)pinch=0;
   if(pointers.size===2){dragged=true;lastTap=0;const [a,b]=[...pointers.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}
   lastInput=performance.now();
 });
 canvas.addEventListener('pointermove',e=>{
   const last=pointers.get(e.pointerId);
   if(!last){if(e.pointerType==='mouse')hoverAt(e.clientX,e.clientY);return;}
-  const dx=e.clientX-last[0],dy=e.clientY-last[1];
+  let dx=e.clientX-last[0],dy=e.clientY-last[1];
   pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===2){
     const [a,b]=[...pointers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-    if(pinch)zoomBy(pinch/d);pinch=d;dragged=true;
-  }else{
-    dragged=dragged||Math.hypot(e.clientX-downXY[0],e.clientY-downXY[1])>8;
+    if(pinch&&d>0)zoomBy(pinch/d);pinch=d;dragged=true;
+  }else if(pointers.size===1){
+    if(!dragged){
+      const x=e.clientX-downXY[0],y=e.clientY-downXY[1];
+      if(Math.hypot(x,y)<=8)return;
+      dragged=true;lastTap=0;dx=x;dy=y;
+    }
     goal.yaw-=dx*.0065;goal.pitch=Math.max(-1.25,Math.min(1.3,goal.pitch+dy*.005));
   }
-  lastInput=performance.now();
+  lastManipulation=lastInput=performance.now();
 });
 const up=e=>{
   if(!pointers.delete(e.pointerId))return;
@@ -1024,6 +1037,7 @@ const cancelTouch=e=>{if(pointers.delete(e.pointerId)){dragged=true;pinch=lastTa
 canvas.addEventListener('pointercancel',cancelTouch);canvas.addEventListener('lostpointercapture',cancelTouch);
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*.0012));lastInput=performance.now();},{passive:false});
 function zoomBy(f){
+  lastManipulation=performance.now();
   const min=focus.kind==='all'?1.6:focus.kind==='node'?.22:.4,max=focus.kind==='all'?fitDist()*1.6:4;
   goal.dist=Math.max(min,Math.min(max,goal.dist*f));
 }
@@ -1070,7 +1084,7 @@ function orbDraw(now,dt){
   if(coreMix<.01){if(!orbC.hidden)orbC.hidden=true;return;}
   // In Converse the caption gets room under the orb.
   const capH=converse?Math.min(160,(stage.b-stage.t)*.3):0,sw=stage.r-stage.l,shh=stage.b-stage.t-capH;
-  const S=Math.max(140,Math.min(sw,shh)*(converse?.86:.58)),dpr=Math.min(devicePixelRatio||1,2),px=Math.round(S*dpr);
+  const S=Math.max(140,Math.min(sw,shh)*(converse?.86:.58)),dpr=renderScale(),px=Math.round(S*dpr);
   const ox=(stage.l+stage.r)/2,oy=stage.t+shh/2;
   if(orbC.hidden)orbC.hidden=false;
   if(orbC.width!==px){orbC.width=orbC.height=px;}
@@ -1116,6 +1130,11 @@ function orbDraw(now,dt){
 let lastFrame=performance.now(),frame=0;
 function draw(now){
   frame=0;
+  if(document.hidden)return;
+  // Pace passive animation on high refresh phones, leaving gestures at display speed.
+  if(lite&&!pointers.size&&!childDirty&&labelsFor===focus&&now-lastInput>750&&now-lastFrame<32){
+    schedule();return;
+  }
   const dt=Math.min(.1,(now-lastFrame)/1000);lastFrame=now;
   updateCamera(dt);liveState(dt);
   if(childDirty)buildChildren();
@@ -1143,7 +1162,10 @@ function draw(now){
   schedule();
 }
 function schedule(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);}
-document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();schedule();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){cancelAnimationFrame(frame);frame=0;return;}
+  lastFrame=performance.now();schedule();
+});
 // ── panel ──
 function section(title,...children){const wrap=element('div','');wrap.append(element('h2',title),...children);return wrap;}
 function goRow(a,b,c,tint,act,issue=false){
