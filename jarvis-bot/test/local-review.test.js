@@ -50,4 +50,14 @@ test('review budget comparison freezes cases and keeps clean decisions separate 
   assert.equal(result.scores['pairs-260'][model].passed,1);
   assert.equal(result.scores['pairs-4096'][model].passed,2);
   assert.match(result.warnings.join(' '),/pairs gained 1, lost 0/);
+  assert.match(result.warnings.join(' '),/Complete at both limits: 1[/]2 pairs. Longer limit gained 0, lost 0/);
+});
+
+test('review summary separates incorrect clears, mislocated findings and absent verdicts without exposing text',()=>{
+  const {verdictSummary}=require('../review-eval');
+  const bug={kind:'bug',result:'concern',at:'private.js:3'};
+  const rows=[{...bug,location:bug.at},{...bug,location:'private.js:4'},bug,
+    {...bug,result:'clear'},{...bug,result:'unavailable'},{...bug,result:'manual review required'},
+    {kind:'clean',result:'concern'},{kind:'clean',result:'unavailable'}];
+  assert.equal(verdictSummary({rows}),'Planted bugs (6): 1 located, 1 cleared, 1 other line, 1 no location, 2 no verdict. Originals flagged: 1.');
 });

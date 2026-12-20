@@ -47,6 +47,17 @@ function score(rows){
   return {reviewed:clean.length,cleanCleared:clean.filter(r=>r.result==='clear').length,
     bugsFlagged:bug.filter(r=>r.result==='concern').length,bugsAtLine:bug.filter(located).length,guarded:rows.length-seen.length};
 }
+// Report only counts. Never echo a generated location, patch or verdict in HQ.
+function verdictSummary(data){
+  const bugs=data.rows.filter(r=>r.kind==='bug');
+  const cleared=bugs.filter(r=>r.result==='clear').length;
+  const elsewhere=bugs.filter(r=>r.result==='concern'&&r.location&&!located(r)).length;
+  const unlocated=bugs.filter(r=>r.result==='concern'&&!r.location).length;
+  const missing=bugs.filter(r=>!['clear','concern'].includes(r.result)).length;
+  const flagged=data.rows.filter(r=>r.kind==='clean'&&r.result==='concern').length;
+  return 'Planted bugs ('+bugs.length+'): '+bugs.filter(located).length+' located, '+cleared+' cleared, '+
+    elsewhere+' other line, '+unlocated+' no location, '+missing+' no verdict. Originals flagged: '+flagged+'.';
+}
 function diagnostics(data){
   const counts=new Map();
   for(const r of data.rows){
@@ -98,4 +109,4 @@ async function evaluate(cfg,limit,model,onRow,repo,{cases=buildCases(limit,repo)
   return out;
 }
 if(require.main===module)main().catch(e=>{console.error('Review evaluation failed.');process.exitCode=1;});
-module.exports={buildCases,evaluate,mutate,score,examRows,diagnostics};
+module.exports={buildCases,evaluate,mutate,score,examRows,diagnostics,verdictSummary};

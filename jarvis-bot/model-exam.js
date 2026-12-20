@@ -122,6 +122,7 @@ async function compareReviewBudgets(cfg,model,result,record,review=require('./re
     if(rows.length!==cases.length || rows.some((r,i)=>r.id!==cases[i].sha.slice(0,9)))throw Error('Review case mismatch');
     const detail=review.diagnostics(data);
     result.warnings.push(label+' tokens · '+rows.filter(r=>r.incomplete).length+'/'+rows.length+' incomplete pairs · '+Math.round((Date.now()-start)/1000)+'s elapsed'+(detail?' · '+detail:''));
+    result.warnings.push(label+' tokens - '+review.verdictSummary(data));
     const scores={};
     for(const r of rows){
       scores[r.id]=r.caught&&r.clear;
@@ -129,9 +130,14 @@ async function compareReviewBudgets(cfg,model,result,record,review=require('./re
         record(kind+'-'+label,model,r.id,pass,0);
     }
     for(const k of ['bugs','clean','pairs'])result.scores[k+'-'+label][model].secs=null;
-    paired.push(scores);
+    paired.push({scores,rows});
   }
-  const delta=compare(paired[1],paired[0]);
+  const delta=compare(paired[1].scores,paired[0].scores);
+  const both=paired[0].rows.filter((r,i)=>!r.incomplete&&!paired[1].rows[i].incomplete);
+  const wins=both.filter(r=>paired[1].scores[r.id]&&!paired[0].scores[r.id]).length;
+  const losses=both.filter(r=>!paired[1].scores[r.id]&&paired[0].scores[r.id]).length;
+  result.warnings.push('Complete at both limits: '+both.length+'/'+cases.length+
+    (both.length?' pairs. Longer limit gained '+wins+', lost '+losses+' on those.':' pairs. No matched complete verdicts.'));
   result.warnings.push('Longer budget on the same patches · pairs gained '+delta.wins+', lost '+delta.losses+'. Thinking off requested for both. Keep independent review.');
 }
 async function main(){
@@ -302,6 +308,7 @@ async function main(){
         }
         const review=require('./review-eval'),data=JSON.parse(fs.readFileSync(file,'utf8'));
         const rows=review.examRows(data,m);
+        result.warnings.push(m+' - '+review.verdictSummary(data));
         const detail=review.diagnostics(data);
         if(detail)result.warnings.push(m+' · review calls · '+detail+'.');
         if(!fresh)result.warnings.push(m+' · reused cached review by request.');
