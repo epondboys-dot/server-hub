@@ -109,3 +109,8 @@ test('baseline runs fresh reviews and repairs together, tracking completed decis
   fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'review checkpoint\nprivate\n');
   assert.match(s.r.status(),/1 review decisions/);
 });
+test('native comparison uses fixed scoring without changing normal exams',async()=>{
+  const s=setup();
+  assert.match(await s.r.start(['native','qwen3.8:27b'],cfg,{post:async()=>{}}),/Model defaults/);
+  assert.deepEqual(s.spawned[0].args.slice(1),['--models=qwen4:35b-a3b,qwen3.8:27b','--suites=fixed','--native-thinking']);
+});
