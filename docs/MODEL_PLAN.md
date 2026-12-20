@@ -1,11 +1,11 @@
-# Jarvis model plan (updated Dec 9, 2026)
+# Jarvis model plan (updated Dec 20, 2026)
 
 Owner goal: use the local models correctly now, and keep moving to better models as they come out.
 Jarvis (Mac mini M5 Pro, 48 GB) gives the GPU about three quarters of its memory, roughly 36 GB. That limit
 (`iogpu.wired_limit_mb`) has not been raised and doesn't need to be. Re-check every number here with `health` and
 `bakeoff` on Jarvis.
 
-## Today's roles (owner switched to Qwen 4 on Dec 9)
+## Configured roles (check models in HQ for live settings)
 
 | Role | Setting | Model | Notes |
 |---|---|---|---|
@@ -13,8 +13,15 @@ Jarvis (Mac mini M5 Pro, 48 GB) gives the GPU about three quarters of its memory
 | Eyes (photos) | `OLLAMA_VISION_MODEL` | qwen4:35b-a3b | Qwen 4 reads images natively, so no second model. |
 | Fast helper (routing, quick chat), memory answers, X3 admin planning | `OLLAMA_MODEL` | qwen4:35b-a3b (trial) | Owner trial with 4 of 20 held-out examples. Undo: `OLLAMA_MODEL=qwen3:30b`, then `reload`. |
 | Memory search | `KB_EMBED_MODEL` | nomic-embed-text | 0.3 GB, loads when needed. |
+| Optional repair suggestions and shadow edits | OLLAMA_REPAIR_MODEL | muse-glimmer-1.5:30b trial | Off until the owner sets it. Keep independent review. |
 
-One model does every job, so Jarvis keeps a single ~26 GB model loaded instead of swapping two.
+## Dec 20 evidence
+
+Jarvis's native exam scored Muse 13/15 and Qwen 4 6/15 on repairs, at 60.9 and 9.1 seconds per answer respectively. Repository first attempts scored 12/15 and 4/15. Exact restoration can miss alternative solutions. On the ten-pair Muse review comparison, raising the generation cap from 260 to 4096 reduced incomplete pairs from nine to zero, but still located only four planted bugs. Use the specialist as an advisor. Do not treat a local clear as approval. Expect swapping on the 48 GB Mac. Watch actual loaded sizes and latency.
+
+[Artificial Analysis](https://artificialanalysis.ai/es/articles/meta-muse-glimmer-1-5) also reports stronger coding results for Muse than Qwen 4. [Meta's comparison](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) uses high reasoning budgets. Those measurements do not establish Mac speed or performance on owner tasks. For another local candidate, [Inkling 2 Mini](https://ollama.com/library/inkling-2-mini) has a roughly 19-20 GB download. [DeepSeek V4.1 Flash](https://ollama.com/library/deepseek-v4.1-flash) at 511 GB exceeds the Mac budget. Never substitute a cloud tag.
+
+## Dec 9 historical notes
 
 Kept installed for a week as a fallback, then remove (`ollama rm ...`): qwen3.6:35b (old brain), qwen3:30b (old
 helper), qwen3-vl:8b (old eyes). qwen3.5:4b has no job and can go now.

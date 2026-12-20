@@ -135,6 +135,7 @@ test('installed candidates run on identical held-out prompts, stream metrics and
   candidateAnswer='{"project":"hub","action":"none","intent":"look","request":"case","then":[]}';
   prompts.splice(offset);
   assert.match(await bench.inventory(cfg),/baseline:1 .*fast, agent/);
+  assert.match(await bench.inventory({...cfg,OLLAMA_REPAIR_MODEL:'candidate:2'}),/candidate:2 .*repair/);
   const examples=rows.map(e=>({text:e.messages[1].content,route:JSON.parse(e.messages[2].content)}));
   await bench.practiceRoutes({...cfg,BAKEOFF_BACKGROUND:'off'},examples,dir);
   assert.equal(prompts.length,offset);

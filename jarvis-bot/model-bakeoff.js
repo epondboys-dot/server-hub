@@ -55,6 +55,7 @@ const tag = name => name.includes(':') ? name : name + ':latest';
 function roles(cfg) {
   const base = cfg.OLLAMA_MODEL || 'qwen3:30b';
   return { fast: cfg.OLLAMA_FAST_MODEL || base, agent: cfg.OLLAMA_AGENT_MODEL || base,
+    repair:require('./repair-specialist').model(cfg),
     reviewer: cfg.OLLAMA_REVIEW_MODEL || cfg.OLLAMA_AGENT_MODEL || base,
     embeddings: cfg.KB_EMBED_MODEL || 'nomic-embed-text', vision: cfg.OLLAMA_VISION_MODEL || 'qwen3-vl:8b' };
 }
@@ -258,12 +259,13 @@ async function health(cfg) {
     level:bytes > (+cfg.MODEL_MEMORY_WARN_GB || 38)*1e9 ? 'warn' : 'ok'});
   const jobs = [['agent','Main brain (answers, local agent)'],['fast','Fast helper (routing, quick chat)'],['reviewer','Reviewer'],
     ['vision','Eyes (screenshots)'],['embeddings','Memory search']];
+  if(chosen.repair)jobs.push(['repair','Repair specialist']);
   const probed = new Map();
   for (const [role,label] of jobs) {
     const model = chosen[role];
     if (!model) { result.push({key:'jarvis.role.' + role,label,value:'not set up',level:'info'}); continue; }
     if (!have(model)) { result.push({key:'jarvis.role.' + role,label,value:model + ': NOT INSTALLED',level:'bad'}); continue; }
-    if (role === 'vision' || role === 'embeddings') { result.push({key:'jarvis.role.' + role,label,value:model + ' (installed, loads when needed)',level:'ok'}); continue; }
+    if (role === 'repair' || role === 'vision' || role === 'embeddings') { result.push({key:'jarvis.role.' + role,label,value:model + ' (installed, loads when needed)',level:'ok'}); continue; }
     if (!probed.has(model)) {
       let ok = false;
       try {

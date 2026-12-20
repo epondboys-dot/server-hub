@@ -14,6 +14,7 @@ function rates(rows) {
   const first=attempts.filter(t=>!t.repair && !retried(t) && verified(t)).length;
   const repairs=attempts.filter(t=>t.repair);
   const leads=[...new Map(repairs.map(evidence.overlap).filter(Boolean).map(o=>[o.after,o])).values()];
+  const picks=leads.filter(o=>typeof o.specialist==='boolean'&&typeof o.first==='boolean');
   const recovered=repairs.filter(evidence.recovered).length;
   const unproven=repairs.filter(t=>verified(t) && !evidence.recovered(t)).length;
   const merged=attempts.filter(t=>t.merged && verified(t)).length;
@@ -24,6 +25,7 @@ function rates(rows) {
     repairs.length && recovered+'/'+repairs.length+' passed after repair',
     leads.length && 'Merged repair line overlap · ranked '+leads.filter(o=>o.ranked).length+'/'+leads.length+
       ' vs original order '+leads.filter(o=>o.baseline).length+'/'+leads.length,
+    picks.length && 'Merged line overlap: specialist pick '+picks.filter(o=>o.specialist).length+'/'+picks.length+' vs first suggestion '+picks.filter(o=>o.first).length+'/'+picks.length,
     unproven && unproven+' passing retest(s) without verified repair evidence',
     suggested.length && matched+'/'+suggested.length+' local shortlists included a changed file',
     merged+' verified and merged'].filter(Boolean).join(' · ');

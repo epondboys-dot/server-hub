@@ -77,7 +77,7 @@ function candidates(t,dir,history=[],baseline){
 }
 // Compare both shortlists against the exact pre-repair line ranges. A hit
 // means overlap, not proof that a suggestion caused the fix.
-function measure(dir,before,after,ranked,baseline){
+function measure(dir,before,after,ranked,baseline,pick){
   if(!sha(before)||!sha(after)||before===after||!ranked.length||!baseline.length)return null;
   const files=[...new Set([...ranked,...baseline].map(i=>i.file))];
   if(files.length>8||files.some(f=>!/^(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(f)))return null;
@@ -94,7 +94,12 @@ function measure(dir,before,after,ranked,baseline){
     for(const item of [...ranked,...baseline])
       if(item.file===file&&item.line>=start&&item.line<end)hits.add(item);
   }
-  return {before,after,ranked:ranked.some(i=>hits.has(i)),baseline:baseline.some(i=>hits.has(i))};
+  const result={before,after,ranked:ranked.some(i=>hits.has(i)),baseline:baseline.some(i=>hits.has(i))};
+  if(Number.isInteger(pick)&&pick>0&&pick<=ranked.length){
+    result.specialist=hits.has(ranked[pick-1]);
+    result.first=hits.has(ranked[0]);
+  }
+  return result;
 }
 function handoff(items){
   if(!items.length)return '';

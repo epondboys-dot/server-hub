@@ -1763,9 +1763,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     if (t.localPrep) lines.push('Local file shortlist · '+(t.suggestedFiles?.join(', ') || t.localPrep));
     if (t.repair?.comparisons) lines.push('Repair review · '+t.repair.comparisons+' changed comparisons supplied for verification.');
+    if(t.repair?.specialist)lines.push('Repair specialist '+t.repair.specialist.model+' suggested comparison '+t.repair.specialist.index+' for independent verification.');
     if (t.repair?.conditionLeads) lines.push('Repair review · '+t.repair.conditionLeads+' unverified condition locations.');
     if (t.repair?.priorFiles) lines.push('Earlier reviewed repairs touched '+t.repair.priorFiles+' of the suggested files.');
     const overlap=evidence.overlap(t);
+    if(typeof overlap?.specialist==='boolean')lines.push('Specialist line changed in merged repair: '+(overlap.specialist?'yes':'no'));
     if(overlap)lines.push('Merged repair line overlap · ranked '+(overlap.ranked?'yes':'no')+' · original order '+(overlap.baseline?'yes':'no'));
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
     if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
@@ -1981,10 +1983,19 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
               const helper=require('./repair-candidates'),items=helper.candidates(t,wt,Object.values(state.tasks),baselineItems);
               repairItems=items;
               comparison=helper.handoff(items);
+              if(cfg.OLLAMA_REPAIR_MODEL&&state.localQuestions!==false&&items.length>1){
+                const allowed=()=>ctx.allowed()&&!cancelled(t.id)&&!queue.length&&!idleWaiters.length&&autopilot.available();
+                const lead=await require('./repair-specialist').advise(cfg,t,items,{allowed});
+                if(lead){
+                  t.repair.specialist=lead;
+                  comparison+=' Unverified local suggestion: inspect comparison '+lead.index+' (counting from 1). Verify independently.';
+                }
+              }
               if(items.length)t.repair[items[0].proof?'comparisons':'conditionLeads']=items.length;
               const priorFiles=new Set(items.filter(i=>i.priorRepairs).map(i=>i.file));
               if(priorFiles.size)t.repair.priorFiles=priorFiles.size;
             }catch{/* Optional evidence must not block the approved repair. */}
+            if(!ctx.allowed()||cancelled(t.id)||queue.length||idleWaiters.length||!autopilot.available())throw Error('Repair interrupted before handoff.');
             assertCheckedTree(t.repair.beforeHead);
             const request=[prompt,'The previous attempt is committed on this branch.',evidence,comparison,
               'Inspect the diff and independently reproduce the reported failure locally. Fix only confirmed regressions within the goal. Keep tests and assertions intact. No installs or external calls. Explain unresolved failures.'].join('\n');
@@ -1998,7 +2009,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           else await reviewChange();
           if(repairItems.length&&t.review?.result==='clear'&&t.review.head===t.checkedHead){
             try{
-              t.repair.overlap=require('./repair-candidates').measure(wt,t.repair.beforeHead,t.checkedHead,repairItems,baselineItems);
+              t.repair.overlap=require('./repair-candidates').measure(wt,t.repair.beforeHead,t.checkedHead,repairItems,baselineItems,t.repair.specialist?.index);
             }catch{/* Missing history cannot turn a passing repair into a failure. */}
           }
         }

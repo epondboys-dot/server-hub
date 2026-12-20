@@ -15,10 +15,11 @@ const prior={...current,id:'T1',n:1,merged:true,mergedHead:head,approvedBy:'Auto
 
 test('repair suggestion metrics require a current reviewed merge and count each revision only once',()=>{
   const row={...prior,repo:'server-hub',workflow:{checks:['hub']},checkResults:[{key:'hub',status:'passed'}],
-    repair:{...prior.repair,before:[{...fail,key:'hub'}],overlap:{before:beforeHead,after:head,ranked:true,baseline:false}}};
+    repair:{...prior.repair,before:[{...fail,key:'hub'}],overlap:{before:beforeHead,after:head,ranked:true,baseline:false,specialist:true,first:false}}};
   const scope={channel:'hq',repo:row.repo};
   const text=analyze([row,{...row,id:'T2'}],scope).lines.join(' ');
   assert.match(text,/ranked 1\/1 vs original order 0\/1/);
+  assert.ok(text.includes('specialist pick 1/1 vs first suggestion 0/1'));
   assert.doesNotMatch(text,/private/);
   for(const change of [{training:'off'},{dismissed:true},{merged:false},{mergedHead:beforeHead},{review:null},
     {repair:{...row.repair,overlap:{...row.repair.overlap,before:head}}}])
