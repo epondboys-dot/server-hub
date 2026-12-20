@@ -136,13 +136,19 @@ async function main(){
     }
     throw Error('Machine still warm');
   };
+  const native=suites.includes('fixed')&&process.argv.includes('--native-thinking');
+  const usage=Object.fromEntries(models.map(m=>[m,{calls:0,limited:0,seconds:0}]));
   const ask=async(model,messages,num_predict,format)=>{
     await cool();const t0=Date.now();
-    const res=await chat.post(cfg,{model,stream:false,think:false,keep_alive:'10m',messages,
-      ...(format?{format}:{}),options:{temperature:0,num_ctx:8192,num_predict}},240000);
+    const res=await chat.post(cfg,{model,stream:false,...(native?{}:{think:false}),keep_alive:'10m',messages,
+      ...(format?{format}:{}),options:{temperature:0,num_ctx:8192,num_predict:native?4096:num_predict}},240000);
     if(!res.ok)throw Error('Local model unavailable');
     const body=await res.json();
-    return {text:String(body?.message?.content||''),secs:(Date.now()-t0)/1000};
+    const secs=(Date.now()-t0)/1000;
+    const info=usage[model];
+    info.calls++;info.seconds+=secs;
+    if(body.done_reason==='length')info.limited++;
+    return {text:suites.includes('fixed')?(body.done_reason==='length'?'':answerText(body.message?.content)):String(body?.message?.content||''),secs};
   };
   const benchmark=require('./command-benchmark');
   const routes={};
@@ -166,11 +172,15 @@ async function main(){
     result.suites=['locate','repair','reviewed','review-pair'];
     const lab=require('./exam-fixed');
     result.benchmark='fixed-v1';
+    result.profile=native?'default-4096':'off-120';
+    result.usage=usage;
+    result.warnings.push(native?'Model defaults requested, 4096 tokens per call. Effort varies.':'Thinking off requested, 120 tokens per call.');
     result.digests=models.map(m=>tags.find(t=>t.name===m).digest);
     result.warnings.push('Fixed v1 · reviewed counts correct accepted fixes. Review-pair requires accepting a clean control and rejecting the faulty one.',
       models.length===1?'Same-model second pass. No independent reviewer.':'Cross-review by the other tag. Reviewers differ between candidates.',
       ...await lab.evaluate(models,(m,q,s)=>ask(m,[{role:'user',content:q}],120,s),record,
         (m,stage,id,ok)=>console.log(m,stage,id,ok?'ok':'miss')));
+    for(const [m,u] of Object.entries(usage))result.warnings.push(m+' · '+u.limited+'/'+u.calls+' calls hit token limit · '+Math.round(u.seconds)+'s total model time');
   }
   let repoCases=[];
   const retryRepairs=suites.includes('repo')&&process.argv.includes('--retry-repairs');

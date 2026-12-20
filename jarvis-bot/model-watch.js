@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const directory=()=>path.join(os.homedir(),'hub','bakeoff');
-const newest='https://ollama.com/search?o=newest';
+const newest='https://ollama.com/library?sort=newest';
 const proposed='https://api.github.com/repos/ollama/ollama/pulls?state=open&per_page=100';
 const family=/^[a-z0-9][a-z0-9.-]{0,44}$/;
 const tag=/^[a-z0-9][a-z0-9.-]{0,44}:[a-z0-9][\w.-]{0,70}$/i;
@@ -35,7 +35,7 @@ function tags(html,name) {
     const label=raw.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
     const hash=label.match(/\b[a-f0-9]{12}\b/)?.[0];
     const sizes=[...label.matchAll(/(\d+(?:\.\d+)?)\s*(GB|MB)\b/gi)].map(m=>Number(m[1])*(m[2].toUpperCase()==='MB'?0.001:1));
-    if(!hash || !sizes.length) continue;
+    if(!hash || !sizes.length || /\bcloud\b/i.test(label)) continue;
     const gb=Math.max(...sizes);
     const roles=/embed/i.test(name)?['embeddings']:[gb<=10?'fast':'agent',...(/image input/i.test(label)?['vision']:[])];
     rows.set(model,{model,hash,gb,roles});
@@ -53,7 +53,7 @@ let pending;
 async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
   if(cfg.MODEL_WATCH==='off') return null;
   const last=read(dir,'watch.json');
-  const configured=[...new Set((cfg.MODEL_WATCH_FAMILIES||'qwen4,gemma4,qwen3-embedding')
+  const configured=[...new Set((cfg.MODEL_WATCH_FAMILIES||'qwen4,muse-glimmer-1.5,inkling-2-mini,flint-1.1,gemma4,qwen3-embedding')
     .split(',').map(s=>s.trim()).filter(s=>family.test(s)))].slice(0,6);
   if(last.checked && now>=last.checked && now-last.checked<86400000 &&
     JSON.stringify(last.configured)===JSON.stringify(configured)) return last;

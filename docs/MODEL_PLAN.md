@@ -215,3 +215,11 @@ sudo grep -E '^OLLAMA_[A-Z_]*MODEL=' /Users/jarvis/.jarvis-bot.env
 Edit as the `jarvis` user so the file keeps its owner and private permissions, keep a backup, then send `reload`
 in Jarvis HQ. The Dec 9 backup is `/Users/jarvis/.jarvis-bot.env.before-qwen4`; restore it with
 `sudo -u jarvis cp -p /Users/jarvis/.jarvis-bot.env.before-qwen4 /Users/jarvis/.jarvis-bot.env`, then `reload`.
+
+## December 20, 2026 candidate check
+
+Keep Qwen 4 in production and independent review on real work. December 19 on Jarvis, it restored 5/15 Hub cases first try and 7/15 after retry. It located 7/30 planted bugs, cleared 23/30 originals and passed 6/30 pairs. The changing repository set cannot establish a trend.
+
+First trial is [Muse Glimmer 1.5](https://ollama.com/library/muse-glimmer-1.5/tags), 19 GB on disk for the 30b tag. [Meta's comparison](https://dev.meta.ai/models/muse-glimmer) uses xhigh reasoning. Second candidate is [Inkling 2 Mini](https://ollama.com/library/inkling-2-mini/tags), 19-20 GB. [Flint 1.1](https://ollama.com/library/flint-1.1/tags) is a separate revision from the earlier Flint trial. Size is a disk estimate. Plan for swapping and measure actual memory.
+
+After an owner download, compare `exam fixed muse-glimmer-1.5:30b` and `exam native muse-glimmer-1.5:30b` separately. Native omits the thinking parameter and permits 4096 tokens per call. It tests defaults plus a larger budget, not a controlled change in reasoning alone. Check cutoff counts, time, false approvals and both controls. Then use `exam baseline muse-glimmer-1.5:30b` for fresh repository work under existing production-style limits. No exam changes the active model.

@@ -10,7 +10,7 @@ test('public source checks are bounded, cached and never turn proposals into dow
   const fetchText=async url=>{
     calls.push(url);
     if(url.includes('github'))return JSON.stringify([{number:7,title:'toy2: support Toy 2'},{number:8,title:'support @everyone'}]);
-    if(url.includes('search'))return '<a href="/library/toy2"><a href="/library/../bad">';
+    if(url.includes('library?sort=newest'))return '<a href="/library/toy2"><a href="/library/../bad">';
     return '<a href="/library/toy2:4b">toy2:4b '+hash+' 4GB - 6GB Text, Image input</a><a href="/library/toy2:cloud">0123456789ab 2GB</a>';
   };
   const cfg={MODEL_WATCH_FAMILIES:'toy2,../../bad',OLLAMA_MODEL:'private:tag'};
@@ -34,4 +34,14 @@ test('public source checks are bounded, cached and never turn proposals into dow
   assert.ok(calls.some(url=>url.endsWith('/toy3/tags')));
   assert.equal(fresh.catalog[0].observedAt,fresh.checked);
   assert.equal(await w.refresh({MODEL_WATCH:'off'},{dir,fetchText}),null);
+});
+test('watch tracks new local coding families outside the top three and ignores remote variants',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'watch-'));
+  const d=await w.refresh({},{dir,now:1,fetchText:async url=>{
+    if(url.includes('github'))return '[]';
+    if(url.includes('sort=newest'))return '<a href="/library/recent">';
+    return '<a href="/library/muse-glimmer-1.5:30b">f43e38a7abe8 19GB Text, Image input</a><a href="/library/muse-glimmer-1.5:test">f43e38a7abe8 19GB Cloud</a>';
+  }});
+  assert.deepEqual(d.catalog.map(x=>x.model),['muse-glimmer-1.5:30b']);
+  assert.ok(d.configured.includes('inkling-2-mini'));
 });

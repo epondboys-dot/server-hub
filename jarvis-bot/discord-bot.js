@@ -270,6 +270,7 @@ const HELP = [
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
   '- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.',
+  '- `exam native` runs the fixed cases with default model reasoning and a longer token budget. Add an installed tag for cross-review.',
   '- `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.',
   '- `exam repairs` checks the current brain on planted Hub bugs. Add an installed model tag for a comparison. `exam status` shows progress or the last saved repair scores.',
   '- `exam <model>`: test project routing and verified corrections, then compare an installed model with the brain on the full model exam (about an hour, in the background; results post here). `exam status`, `exam stop`',

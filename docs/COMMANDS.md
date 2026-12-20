@@ -150,6 +150,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.
 
+### exam native
+
+- `exam native` runs the fixed cases with default model reasoning and a longer token budget. Add an installed tag for cross-review.
+
 ### exam fixed
 
 - `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.

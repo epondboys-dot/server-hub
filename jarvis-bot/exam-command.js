@@ -14,7 +14,8 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     if(run)return 'An exam is already running ('+Math.round((now()-run.at)/60000)+' min). `exam status` or `exam stop`.';
     if(busy())return 'Busy with '+busy()+'. Start the exam when Jarvis is idle.';
     if(!fs.existsSync(path.join(checkout,'model-exam.js'))||!fs.existsSync(path.join(checkout,'test')))return 'The hub checkout has no exam yet. Send `update` first.';
-    const baseline=models[0]==='baseline',fixed=models[0]==='fixed',repairs=models[0]==='repairs',quick=baseline||fixed||models[0]==='judgment'||repairs;
+    const native=models[0]==='native';
+    const baseline=models[0]==='baseline',fixed=native||models[0]==='fixed',repairs=models[0]==='repairs',quick=baseline||fixed||models[0]==='judgment'||repairs;
     const brain=cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'qwen4:35b-a3b';
     const list=[...new Set([brain,...(quick?models.slice(1):models)])];
     if(!quick&&list.length<2)return 'Name a model to compare with the brain ('+brain+'), for example `exam qwen3.8:27b`.';
@@ -36,7 +37,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     fs.mkdirSync(path.dirname(log),{recursive:true});
     const out=fs.openSync(log,'w',0o600);
     let child;
-    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(baseline?['--suites=repo,review','--retry-repairs']:fixed?['--suites=fixed']:repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
+    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(baseline?['--suites=repo,review','--retry-repairs']:fixed?['--suites=fixed',...(native?['--native-thinking']:[])]:repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
       {cwd:checkout,stdio:['ignore',out,out],env:{...process.env,JARVIS_EXAM_ID:id,EXAM_NODE_MODULES:path.join(__dirname,'node_modules')}});
     }finally{fs.closeSync(out);}
     run={at:now(),models:list,child,repairs,fixed,baseline};
@@ -52,7 +53,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     child.once('exit',finish);
     child.once('error',()=>finish(null));
     if(baseline)return "Baseline started for "+list.join(" vs ")+". Fresh Hub repairs with one retry and up to 30 clean and faulty review pairs. Keep independent review." ;
-    if(fixed)return 'Fixed v1 exam started · 15 cases per model · '+list.join(' vs ')+(list.length===2?' · cross-review':' · same-model second pass')+'. No code execution or model changes.';
+    if(fixed)return (native?'Model defaults, up to 4096 tokens per answer. ':'')+'Fixed v1 exam started · 15 cases per model · '+list.join(' vs ')+(list.length===2?' · cross-review':' · same-model second pass')+'. No code execution or model changes.';
     if(repairs)return 'Repair exam started for '+list.join(' vs ')+'. Up to 15 planted bugs each, one retry per miss. Model edits stay in memory. Follow with `exam status`.';
     if(quick)return 'Judgment exam started for '+list.join(' vs ')+'. 24 synthetic questions per model. No actions or setting changes.';
     return '🧪 Exam started: '+list.join(' vs ')+'. Project routing, judgment, verified corrections, code, hard code, bug fixes, notes questions, bug-catching review, real Jarvis code, patches and Python. '+
