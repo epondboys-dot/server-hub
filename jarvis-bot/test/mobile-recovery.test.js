@@ -82,3 +82,35 @@ test('a phone app switch keeps one pending answer silent, preserves the next dra
     assert.deepEqual(ctx.chat.map(row=>row.text),locked?[]:['first','answer']);
   }
 });
+
+test('touch jitter keeps the camera fixed, real drags move it, and a pinch never becomes a tap',()=>{
+  const handlers={},goal={yaw:0,pitch:0,dist:3};
+  let taps=0;
+  const ctx={canvas:{addEventListener:(k,fn)=>handlers[k]=fn,setPointerCapture(){}},goal,
+    focus:{kind:'all'},fitDist:()=>3,tapAt(){taps++;},performance:{now:()=>100},lastInput:0};
+  vm.runInNewContext(block('let lastManipulation=', 'function nearestRegion('),ctx);
+  const fire=(kind,id,x)=>handlers['pointer'+kind]({pointerId:id,clientX:x,clientY:1});
+  fire('down',1,100);fire('move',1,105);fire('up',1,105);
+  assert.equal(goal.yaw,0);
+  assert.equal(taps,1);
+  fire('down',1,100);fire('move',1,105);fire('move',1,120);fire('up',1,120);
+  assert.equal(goal.yaw,-.13);
+  fire('down',1,100);fire('down',2,120);fire('move',2,100);
+  assert.equal(goal.dist,3);
+  fire('move',2,120);fire('move',2,130);
+  assert.equal(goal.dist,2);
+  fire('up',2,130);fire('up',1,100);
+  assert.equal(taps,1);
+});
+test('idle phone frames yield, while touch, layout changes and desktop draw immediately',()=>{
+  const focus={},ctx={frame:1,document:{hidden:false},lite:true,pointers:new Map(),childDirty:false,
+    labelsFor:focus,focus,lastInput:-1000,lastFrame:0,schedule(){},draws:0};
+  vm.runInNewContext(block('function draw(now){','  updateCamera(dt);')+' draws++;}',ctx);
+  for(const now of [16,33,50,66])ctx.draw(now);
+  assert.equal(ctx.draws,2);
+  ctx.pointers.set(1,[]);ctx.draw(70);ctx.pointers.clear();
+  ctx.childDirty=true;ctx.draw(75);ctx.childDirty=false;
+  ctx.lite=false;ctx.draw(80);
+  ctx.document.hidden=true;ctx.draw(120);
+  assert.equal(ctx.draws,5);
+});
