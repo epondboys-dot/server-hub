@@ -67,7 +67,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · Show me the project roadmap
 
-- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.
+- Owner HQ · “Show me the project roadmap” lists milestones and proposals. Ask Why is X3 stuck? for the next safe step. “Renew autopilot for all” previews eligible extensions.
 
 ### Say Test my local models in HQ to
 

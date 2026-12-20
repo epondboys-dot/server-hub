@@ -252,13 +252,49 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     return !j.task || Boolean(t?.merged && !t.dismissed && t.profile==='owner' &&
       t.channel===j.channel && t.repo===j.repo && t.autopilot===j.key);
   }
+  // A goal can outlive the 14-day task shortlist. Derive advice from the
+  // persisted task on every read, without storing or running a recovery plan.
+  function goalTask(j){
+    const t=state.tasks[j.task];
+    return t && j.key && typeof t.id==='string' && t.id===j.task && /^T\d{1,12}$/.test(t.id) &&
+      t.autopilot===j.key && t.channel===j.channel && t.repo===j.repo &&
+      t.profile==='owner' && t.kind==='plan' && !t.dismissed && !t.cancelRequested ? t:null;
+  }
+  function recovery(j,s){
+    const t=goalTask(j);
+    if(s==='owner verified completion')return 'Completion verified by owner.';
+    if(j.inFlight && active!==j)return 'Confirm the previous run stopped before retrying.';
+    if(s==='running')return 'Wait for the current run.';
+    if(s==='agent reports goal complete')return j.until<=now()?
+      'Verification window expired. Review the result before starting another goal.':
+      'Check the reported result independently before accepting it.';
+    if(j.paused==='paused by owner')return 'Paused by owner. No automatic restart.';
+    if(j.task && !t)return 'Review the missing or changed task link in HQ.';
+    if(s.startsWith('prerequisite'))return 'Recheck the prerequisite before replanning the sequence.';
+    if(s.startsWith('waiting for verified') || s.startsWith('waiting for owner'))return 'Check the prerequisite evidence first.';
+    if(s.startsWith('waiting for ') && s!=='waiting for merge')return 'Waiting for other work or a prerequisite.';
+    if(s==='ready' || s.startsWith('plan saved') || s.includes('retry when idle')){
+      if(!available())return limit?'Waiting for paid capacity.':'Automatic paid attempts are disabled.';
+      if(s==='ready' && queueFor([j]).earliest>now())return 'Waiting for the next start slot.';
+      if(j.retryAt>now() || j.reviewWait?.at>now())return 'Waiting for the scheduled retry and idle time.';
+      return 'Automatic when idle. No action needed.';
+    }
+    if(j.paused && s.startsWith('setup required'))return 'Verify the missing prerequisite before retrying the saved plan.';
+    if(j.paused)return 'Review the pause reason before replanning.';
+    if(t && !t.merged){
+      const ranked=require('./next-step').rank(t,()=>false);
+      if(ranked)return ranked[0]===5 && s==='expired'?'Confirm whether the previous run is still active.':ranked[1];
+    }
+    if(renewable(j))return 'Review progress before extending this goal.';
+    return 'Review outstanding work before restarting.';
+  }
   function describe(j) {
     const history=Object.values(state.tasks).filter(t=>t.profile==='owner' && t.channel===j.channel &&
       t.repo===j.repo && t.autopilot===j.key && t.kind==='plan').sort((a,b)=>a.n-b.n);
     const shipped=history.filter(t=>t.merged);
     const last=history.find(t=>t.id===j.task && !t.merged);
     return [j.name+' · '+status(j)+' · '+j.count+'/3 cycles · window ends <t:'+Math.ceil(j.until/1000)+':R>',
-      mask(j.goal),shipped.length+' merged across '+(1+(j.renewals || 0))+' approval window(s)',
+      mask(j.goal),recovery(j,status(j)),shipped.length+' merged across '+(1+(j.renewals || 0))+' approval window(s)',
       ...shipped.slice(-3).map(t=>t.id+' · '+(mask(t.summary || '').split('\n')[0].slice(0,120) || 'merged')),
       last && [last.id,last.status,flow.report(last),diagnostics.advice(last.checkResults)].filter(Boolean).join(' · '),
       ...(j.next || []).map(step=>'Proposed next · '+mask(step)),
@@ -290,7 +326,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const ready=candidates.filter(j=>status(j)==='ready').sort((x,y)=>
       x.count-y.count || Number(Boolean(x.retryAt))-Number(Boolean(y.retryAt)) ||
       Number(y.name==='x3')-Number(x.name==='x3') || (x.started || 0)-(y.started || 0));
-    const starts=state.autopilot.starts.filter(at=>at>now()-DAY).sort((a,b)=>a-b);
+    const starts=(state.autopilot.starts||[]).filter(at=>at>now()-DAY).sort((a,b)=>a-b);
     const earliest=Math.max(starts.length>=4?starts[starts.length-4]+DAY:0,
       starts.length?starts.at(-1)+15*60000:0);
     const reviews=candidates.filter(j=>j.reviewWait?.at<=now() && retryable(j,state.tasks[j.task]));
@@ -313,15 +349,15 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       'Order can change as agents become idle, goals expire or other work arrives.'
     ].filter(Boolean).join('\n');
   }
-  function decisions(channel) {
+  function decisions(channel,user) {
     const lines=[];
-    for(const j of jobs().filter(j=>j.channel===channel && projects[j.name]===j.repo)) {
-      const t=state.tasks[j.task],s=status(j);
+    for(const j of jobs().filter(j=>j.channel===channel && (!user || j.user===user) && projects[j.name]===j.repo)) {
+      const t=goalTask(j),s=status(j);
       const auto=['ready','running','plan saved, waiting for idle time'].includes(s)||s.includes('retry when idle');
-      const hint=renewable(j)?'renew autopilot for '+j.name:auto?'automatic':s==='plan needs review'?'review plan':s==='waiting for merge'?'check branch':
+      const hint=renewable(j)?'renew autopilot for '+j.name:auto?'':s==='plan needs review'?'review plan':s==='waiting for merge'?'check branch':
         s.startsWith('waiting for ')?'waiting':s==='agent reports goal complete'?'reported complete':
         s==='owner verified completion'?'verified':'check status';
-      lines.push([j.name,hint,s,t?.id,diagnostics.advice(t?.checkResults)].filter(Boolean).join(' · '));
+      lines.push([j.name,hint,s,t?.id,recovery(j,s)].filter(Boolean).join(' · '));
     }
     return lines.length?['Standing goals',...lines,budget()].join('\n'):'';
   }
@@ -345,6 +381,16 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       return 'Owner verified '+j.name+' completion '+t.id+'. Dependent goals still follow their existing limits.';
     }
     const ask=text.replace(/^(?:hey )?jarvis[, ]+/i,'').replace(/[?!.]+$/,'');
+    const stuck=/^(?:why (?:is|did) ([\w-]+) (?:stuck|stop|paused|blocked)|what(?:'s| is) (?:blocking|holding up) ([\w-]+))$/i.exec(ask.replace(/’/g,"'"));
+    if(stuck){
+      const alias=(stuck[1]||stuck[2]).toLowerCase();
+      const j=jobs().find(g=>g.channel===channel && g.user===user && g.repo===projects[g.name] && g.repo===projects[alias]);
+      if(j){
+        const s=status(j);
+        return [j.name,s,goalTask(j)?.id,recovery(j,s),renewable(j) && 'renew autopilot for '+j.name,budget()].filter(Boolean).join(' · ');
+      }
+      if(names.includes(alias))return 'No personal standing goal for '+alias+' here.';
+    }
     const target=/ (?:on|for|with) (?!next$)([\w-]+)$/i.exec(ask);
     if(require('./next-step').question(target?ask.slice(0,target.index):ask)){
       const alias=target?.[1].toLowerCase();
@@ -373,7 +419,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         'Say “confirm autopilot” within five minutes.'].join('\n');
     }
     if(/^(?:what needs my attention|what(?:'s| is) blocked|what can you handle yourself)[?!.]*$/i.test(text.replace(/’/g,"'")))
-      return decisions(channel) || projectReport(channel);
+      return decisions(channel,user) || (jobs().some(j=>j.channel===channel)?'No standing goals for you here.':projectReport(channel));
     if(/^(?:how are (?:all )?(?:my |the |our )?projects doing|how is autopilot doing|is jarvis improving|project health|which projects need attention)[?!.]*$/i.test(text))
       return projectReport(channel);
     const progress=/^(?:how(?:'s| is) ([\w-]+) (?:doing|going)(?: on autopilot)?|what are you doing (?:on|for) ([\w-]+) automatically|autopilot status (?:for )?([\w-]+))[?!.]*$/i.exec(text.replace(/’/g,"'"));
@@ -641,11 +687,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         s.startsWith('waiting for owner') || s.startsWith('waiting for verified')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
         s.startsWith('waiting for')?'Waiting on other work':s.startsWith('plan saved')?'Plan saved':
         s==='cycle limit reached'?'Cycle limit reached':'Needs attention';
-      const task=state.tasks[j.task];
-      const id=task?.autopilot===j.key && task?.channel===channel && task.repo===j.repo &&
-        task.profile==='owner' && task.kind==='plan' && !task.dismissed && !task.cancelRequested &&
-        typeof task.id==='string' && /^T\d{1,12}$/.test(task.id)?task.id:null;
-      goals[j.name]={phase,id,cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
+      const id=goalTask(j)?.id || null;
+      goals[j.name]={phase,id,advice:phase==='Activity unconfirmed'?null:recovery(j,s),cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
     }
     return {goals,used:attempts().length,limit};
   }

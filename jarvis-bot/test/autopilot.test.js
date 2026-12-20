@@ -97,6 +97,36 @@ test('expired interrupted, unmerged and dependent goals cannot be extended',asyn
   f.state.tasks.T1.merged=true;
   assert.match(f.say('renew autopilot x3'),/No eligible/);
 });
+test('stalled goal lookup survives restart and keeps overdue checks visible without renewing',async()=>{
+  const f=fixture();f.enable('x3');await f.tick();
+  f.state.tasks.T1.checkResults=[{key:'x3',status:'failed',reason:'database busy',detail:'private'}];
+  const state=structuredClone(f.state);
+  const before=JSON.stringify(state);
+  const p=pilot.create({state,projects:tasks._test.PROJECTS,now:()=>30*86400000,save:()=>assert.fail('read only')});
+  for(const query of ['Why is X3 stuck?','Jarvis, what is blocking x3?','Why did X3 stop?', 'what needs my attention']){
+    assert.match(p.command(query,owner),/expired.*T1.*SQLite writers/);
+    assert.doesNotMatch(p.command(query,owner),/renew autopilot|private/);
+  }
+  for(const patch of [{channel:'other'},{user:'other'}])
+    assert.doesNotMatch(p.command('Why is X3 stuck?',{...owner,...patch}),/T1|SQLite/);
+  assert.equal(p.command('Why is X3 stuck?',{...owner,owner:false}),null);
+  assert.match(p.dashboard('hq','1').goals.x3.advice,/SQLite writers/);
+  assert.equal(JSON.stringify(state),before);
+  state.tasks.T1.channel='other';
+  assert.doesNotMatch(p.command('why is x3 stuck',owner),/SQLite|T1/);
+  assert.equal(p.dashboard('hq','1').goals.x3.id,null);
+});
+test('a goal explains a start delay, disabled budget or pause without taking action',async()=>{
+  const f=fixture();f.enable('hub and x3');
+  await f.tick();
+  assert.match(f.say('Why is Hub stuck?'),/start slot/);
+  f.p.configureBudget(0);
+  assert.match(f.say('what is holding up hub'),/disabled/);
+  f.say('pause autopilot hub');
+  assert.match(f.say('why is hub paused'),/No automatic restart/);
+  assert.equal(f.actions.length,2);
+});
+
 function fixture(setup) {
   let time=1000,n=0;
   const state={tasks:{}},actions=[],reports=[],stops=[];
