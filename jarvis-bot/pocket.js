@@ -103,9 +103,9 @@ function snapshot(tasks,channel,user,now=Date.now(),history=false){
       'Activity unconfirmed':'Saved activity only. Check Discord for current progress.',
       'Retry pending':'Waiting to retry when idle.'
     }[phase];
-    const brief=lead?.advice || goalAdvice || information || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
+    const brief=lead?.advice || goal?.advice || goalAdvice || information || (merged?'No recent open plans. Last recorded merge is '+merged.id+'.':'No recent open plans in HQ.');
     const cycles=goal?.cycles;
-    items.push(['Autopilot',phase,cycles==null?'No cycle count available.':cycles+' of 3 cycles used.']);
+    items.push(['Autopilot',phase,cycles==null?'No cycle count available.':cycles+' of 3 cycles used.'+(goal?.advice?' '+goal.advice:'')]);
     const recent=scoped.filter(t=>Date.parse(t.finished)>now-7*86400000 && Date.parse(t.finished)<=now &&
       ['done','failed','interrupted'].includes(t.status) && t.workflow?.checks?.some(k=>k!=='patch'));
     if(recent.length){

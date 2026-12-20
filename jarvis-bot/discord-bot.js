@@ -248,7 +248,7 @@ const HELP = [
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
-  '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
+  '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. Ask Why is X3 stuck? for the next safe step. “Renew autopilot for all” previews eligible extensions.',
   '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',
   '- HQ: `bakeoff coding`, `bakeoff vision` or `bakeoff embeddings` compares the active model with optional installed tags on synthetic data. No paid judge.',
   '- “Should we switch models?” compares installed roles with the last held-out tests. Model changes require owner action.',

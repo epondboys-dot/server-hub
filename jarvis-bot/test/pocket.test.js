@@ -291,3 +291,16 @@ test('speech files use a private temporary directory and are cleared on success 
   }
   await assert.rejects(synthesize('[[rate 999]]',assert.fail),/Invalid/);
 });
+
+test('the private dashboard keeps closed recovery guidance after a task ages out',()=>{
+  const {tasks,state}=fixture();
+  const owner={user:'owner',channel:'hq',owner:true};
+  tasks.autopilot.command('start autopilot for hub: PRIVATE',owner);
+  tasks.autopilot.command('confirm autopilot',owner);
+  const j=state.autopilot.jobs.hub;
+  Object.assign(j,{task:'T9',until:now-100});
+  Object.assign(state.tasks.T9,{autopilot:j.key,finished:new Date(now-30*86400000).toISOString()});
+  const hub=snapshot(tasks,'hq','owner',now).projects.find(p=>p.key==='hub');
+  assert.match(hub.view[2],/outstanding review/);
+  assert.doesNotMatch(JSON.stringify(hub),/PRIVATE/);
+});

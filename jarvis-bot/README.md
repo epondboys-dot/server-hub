@@ -63,6 +63,8 @@ Installation uses the usual hub updater once after the whole range succeeds. It 
 
 X3 planning reads a detached copy at `~/work/x3-planning`. An edited planning copy stops the next plan for inspection. Task branches use the fetched main revision. The scheduled project refresh fetches X3 changes and leaves service deployment to the hub updater.
 
+Ask **Why is X3 stuck?** or **What is blocking Retro?** in owner HQ for a saved goal and its next step. Jarvis rechecks the linked task, even after it ages out of the two-week shortlist. A pause or expired window still requires review. Asking never starts work or renews permission. The project dashboard and morning briefing use the same recovery advice.
+
 Jarvis allows 12 paid agent launch attempts per rolling 24 hours across standing goals by default. Set `AUTOPILOT_DAILY_CALLS` to 0–99 in the bot settings to adjust this. Zero or invalid values suspend automatic calls. The counter persists before each launch including retries, fallback agents, repairs and reviews. Manual requests, local work and unrelated practice runs are separate. Each attempt can consume a different number of tokens.
 
 The confirmation, autopilot status and usage report show the allowance. When it runs out after planning, eligible new goals retain their saved plan until capacity returns. New editable goals get one idle retry at least 30 minutes after an unavailable review. The retry uses paid capacity and checks the saved goal, branch, commit, tree and test results. It cannot edit files. An outstanding review still needs attention after this retry.
