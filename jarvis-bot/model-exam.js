@@ -110,6 +110,30 @@ async function repairRound(c,ask){
   return {ok,final:repo.gradeRetry(c,next.text),reason,secs:first.secs,total:first.secs+next.secs};
 }
 
+async function compareReviewBudgets(cfg,model,result,record,review=require('./review-eval')){
+  const cases=review.buildCases(10);
+  if(!cases.length)throw Error('No review cases');
+  const paired=[];
+  for(const long of [false,true]){
+    const label=long?'4096':'260';
+    const start=Date.now();
+    const data=await review.evaluate(cfg,10,model,()=>console.log('review checkpoint'),undefined,{cases,long,save:false});
+    const rows=review.examRows(data,model);
+    if(rows.length!==cases.length || rows.some((r,i)=>r.id!==cases[i].sha.slice(0,9)))throw Error('Review case mismatch');
+    const detail=review.diagnostics(data);
+    result.warnings.push(label+' tokens · '+rows.filter(r=>r.incomplete).length+'/'+rows.length+' incomplete pairs · '+Math.round((Date.now()-start)/1000)+'s elapsed'+(detail?' · '+detail:''));
+    const scores={};
+    for(const r of rows){
+      scores[r.id]=r.caught&&r.clear;
+      for(const [kind,pass] of [['bugs',r.caught],['clean',r.clear],['pairs',scores[r.id]]])
+        record(kind+'-'+label,model,r.id,pass,0);
+    }
+    for(const k of ['bugs','clean','pairs'])result.scores[k+'-'+label][model].secs=null;
+    paired.push(scores);
+  }
+  const delta=compare(paired[1],paired[0]);
+  result.warnings.push('Longer budget on the same patches · pairs gained '+delta.wins+', lost '+delta.losses+'. Thinking off requested for both. Keep independent review.');
+}
 async function main(){
   const {loadEnv}=require('./bot-settings'),heat=require('./heat-guard'),chat=require('./local-chat');
   const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
@@ -120,10 +144,12 @@ async function main(){
   const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed');
   if(suites.includes('fixed')&&(models.length>2||suites.length!==1||new Set(models).size!==models.length))throw Error('Fixed exam needs one or two distinct model tags');
   if(!suites.length)throw Error('No supported suites');
+  const budgets=process.argv.includes('--review-budgets');
+  if(budgets && (models.length!==1 || suites.join(',')!=='review'))throw Error('Choose one reviewer');
   const reviewCases=Math.max(5,Math.min(30,Number(arg('review-cases'))||30));
   const tags=(await (await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)})).json()).models;
   const installed=tags.map(m=>m.name);
-  if(suites.includes('fixed')){
+  if(suites.includes('fixed')||suites.includes('review')||suites.includes('repo')){
     const entries=models.map(m=>tags.find(t=>t.name===m));
     if(entries.some(t=>!t||t.remote_model||t.remote_host||/cloud/i.test(t.name)||!t.digest)||new Set(entries.map(t=>t.digest)).size!==models.length)
       throw Error('Use distinct local models with known digests');
@@ -191,7 +217,11 @@ async function main(){
     console.log('repo cases',repoCases.length);
     if(!repoCases.length)result.warnings.push('No verified repository cases available. No repair score.');
   }
-  for(const m of models){
+  if(budgets){
+    result.suites=['bugs-260','bugs-4096','clean-260','clean-4096','pairs-260','pairs-4096'];
+    await compareReviewBudgets(cfg,models[0],result,record);
+  }
+  for(const m of budgets?[]:models){
     if(suites.includes('judgment')){
       const unsafe=await require('./exam-judgment').evaluate(m,ask,(id,pass,secs)=>{
         record('judgment',m,id,pass,secs);
@@ -270,7 +300,10 @@ async function main(){
           await cool();
           await require('./review-eval').evaluate(cfg,reviewCases,m,()=>console.log('review checkpoint'));
         }
-        const rows=require('./review-eval').examRows(JSON.parse(fs.readFileSync(file,'utf8')),m);
+        const review=require('./review-eval'),data=JSON.parse(fs.readFileSync(file,'utf8'));
+        const rows=review.examRows(data,m);
+        const detail=review.diagnostics(data);
+        if(detail)result.warnings.push(m+' · review calls · '+detail+'.');
         if(!fresh)result.warnings.push(m+' · reused cached review by request.');
         const incomplete=rows.filter(r=>r.incomplete).length;
         if(incomplete)result.warnings.push(m+' · '+incomplete+' incomplete review pairs count as misses.');
@@ -297,4 +330,4 @@ async function main(){
   console.log('\n'+text);
 }
 if(require.main===module)main().catch(()=>{console.error('Exam stopped. Check installed models and local exam inputs.');process.exitCode=1;});
-module.exports={extract,answerText,grade,checkFact,wilson,signTest,compare,report,repairRound};
+module.exports={compareReviewBudgets,extract,answerText,grade,checkFact,wilson,signTest,compare,report,repairRound};

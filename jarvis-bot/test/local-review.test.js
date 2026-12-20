@@ -24,3 +24,30 @@ test('review eval injects one bug on an added code line and keeps line numbers',
   assert.deepEqual(score([{kind:'clean',result:'clear'},{kind:'bug',result:'concern',location:'x.js:13',at:'x.js:12'},
     {kind:'bug',result:'manual review required'}]),{reviewed:1,cleanCleared:1,bugsFlagged:1,bugsAtLine:0,guarded:1});
 });
+
+test('review diagnostics keep truncated clears, empty answers and transport failures separate',async()=>{
+  const reasons=[];
+  const ask=body=>create({cfg:{OLLAMA_MODEL:'local'},long:true,observe:x=>reasons.push(x),level:async()=>0,
+    post:async(c,b)=>{assert.equal(b.options.num_predict,4096);assert.equal(b.think,false);return {ok:!!body,json:async()=>body};}})('private');
+  assert.equal(await ask({done_reason:'length',message:{content:'CLEAR'}}),'');
+  assert.equal(await ask({message:{content:'<think>private'}}),'');
+  assert.equal(await ask(null),'');
+  assert.deepEqual(reasons,['token limit','no answer','request failed']);
+  const summary=require('../review-eval').diagnostics({rows:[...reasons,'private'].map(issue=>({result:'unavailable',issue}))});
+  assert.equal(summary,'token limit 1, no answer 1, request failed 1, unavailable 1');
+});
+test('review budget comparison freezes cases and keeps clean decisions separate from bug locations',async()=>{
+  const model='fixture',result={scores:{},warnings:[]},cases=[{sha:'123456789'},{sha:'abcdef123'}];
+  const review={...require('../review-eval'),buildCases:()=>cases,evaluate:async(c,n,m,log,path,opt)=>{
+    assert.equal(opt.cases,cases);assert.equal(opt.save,false);
+    return {model,rows:cases.flatMap(({sha},i)=>[
+      {kind:'clean',sha,result:opt.long||i?'clear':'unavailable',issue:'token limit'},
+      {kind:'bug',sha,result:'concern',at:'a.js:3',location:'a.js:3'}])};
+  }};
+  const record=(s,m,id,pass)=>{const v=(result.scores[s]||={})[m]||={passed:0};if(pass)v.passed++;};
+  await require('../model-exam').compareReviewBudgets({},model,result,record,review);
+  assert.equal(result.scores['bugs-260'][model].passed,2);
+  assert.equal(result.scores['pairs-260'][model].passed,1);
+  assert.equal(result.scores['pairs-4096'][model].passed,2);
+  assert.match(result.warnings.join(' '),/pairs gained 1, lost 0/);
+});
