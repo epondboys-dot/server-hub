@@ -39,7 +39,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · Workplace shows the agent workplace:
 
-- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
+- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
 
 ### Owner HQ · Sweep summarizes the file sweep
 
@@ -99,7 +99,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · start autopilot for X3 and
 
-- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify an unmerged completion with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.
+- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify a standalone or ordered goal after checking its evidence with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.
 
 ### learning
 

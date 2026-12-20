@@ -18,9 +18,10 @@ const dir=path.join(os.homedir(),'hub','workplace'),copy=path.join(dir,'eval-age
   const st=JSON.parse(fs.readFileSync(path.join(os.homedir(),'hub','tasks','tasks.json'),'utf8'));
   const all=w.lessons(Object.values(st.tasks||{}));
   const t0=Date.now(),log=(...a)=>console.log(new Date().toISOString().slice(11,19),...a);
-  log('lessons',all.length);
+  const targets=all.filter(l=>!l.contextOnly);
+  log('lessons',targets.length);
   const s=wp.load(),combos=new Map();
-  for(const l of all)if(l.job!=='build')combos.set(l.project+'-'+l.job,{project:l.project,job:l.job,n:(combos.get(l.project+'-'+l.job)?.n||0)+1});
+  for(const l of targets)if(l.job!=='build')combos.set(l.project+'-'+l.job,{project:l.project,job:l.job,n:(combos.get(l.project+'-'+l.job)?.n||0)+1});
   const report=[];
   for(const [id,{project,job,n}] of combos){
     // Heat safety (Dec 16): a test run is background work. Wait while Jarvis is warm or hotter, up to 20 minutes.
@@ -33,6 +34,6 @@ const dir=path.join(os.homedir(),'hub','workplace'),copy=path.join(dir,'eval-age
       graded:Object.fromEntries(Object.entries(a.graded||{}).map(([k,g])=>[k,{pass:g.pass,how:g.how,note:g.note,looked:g.looked}]))});
     log(id,a.score.passed+'/'+a.score.runs,'('+n+' lessons)');
   }
-  fs.writeFileSync(path.join(dir,withTools?'last-eval-research.json':'last-eval.json'),JSON.stringify({at:Date.now(),grader:workplace.GRADER,tools:withTools,minutes:Math.round((Date.now()-t0)/60000),lessons:all.length,report},null,1),{mode:0o600});
+  fs.writeFileSync(path.join(dir,withTools?'last-eval-research.json':'last-eval.json'),JSON.stringify({at:Date.now(),grader:workplace.GRADER,tools:withTools,minutes:Math.round((Date.now()-t0)/60000),lessons:targets.length,report},null,1),{mode:0o600});
   log('done in',Math.round((Date.now()-t0)/60000),'min');
 })().catch(e=>{console.error('eval failed:',e.message);process.exit(1);});

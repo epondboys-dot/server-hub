@@ -105,7 +105,7 @@ function collect() {
   }
   const fresh = [];
   for (const t of Object.values(state.tasks || {})) {
-    if (mayLearn(t)) {
+    if (mayLearn(t) && !(t.agent==='local' && t.kind==='look' && (t.dismissed || t.cancelRequested || t.status!=='answered'))) {
       for(const row of fromTask(t)){
         // The standard routing hint enumerates every project, even on unrelated plans.
         const user=row.kind==='plan'?withoutProjectHint(row.user):row.user;
