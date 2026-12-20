@@ -146,6 +146,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
 
+### exam review <model>
+
+- `exam review <model>` compares short and long answers on the same local review cases. Omit the tag for the current brain.
+
 ### exam baseline
 
 - `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.

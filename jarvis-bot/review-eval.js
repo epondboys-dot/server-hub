@@ -47,6 +47,17 @@ function score(rows){
   return {reviewed:clean.length,cleanCleared:clean.filter(r=>r.result==='clear').length,
     bugsFlagged:bug.filter(r=>r.result==='concern').length,bugsAtLine:bug.filter(located).length,guarded:rows.length-seen.length};
 }
+function diagnostics(data){
+  const counts=new Map();
+  for(const r of data.rows){
+    if(r.result==='clear'||located(r)||r.result==='concern'&&r.location)continue;
+    const label=r.result==='manual review required'?'guarded':
+      r.result==='concern'?'unlocated concern':
+      ['no answer','token limit','request failed'].includes(r.issue)?r.issue:'unavailable';
+    counts.set(label,(counts.get(label)||0)+1);
+  }
+  return [...counts].map(([label,n])=>label+' '+n).join(', ');
+}
 async function main(){
   const cfg=loadEnv(path.join(os.homedir(),'.jarvis-bot.env'),{required:false});
   const limit=Math.max(1,Math.min(30,Number(process.argv[2])||14));
@@ -54,7 +65,7 @@ async function main(){
   const model=(process.argv.find(a=>a.startsWith('--model='))||'').slice(8);
   await evaluate(cfg,limit,model,row=>console.log(JSON.stringify(row)),repo);
 }
-async function evaluate(cfg,limit,model,onRow,repo=path.join(os.homedir(),'projects','server-hub')){
+function buildCases(limit,repo=path.join(os.homedir(),'projects','server-hub')){
   const git=a=>execFileSync('git',['-C',repo,...a],{encoding:'utf8',maxBuffer:8e6});
   const cases=[];
   for(const sha of git(['log','--no-merges','--format=%H','-n','300','--','jarvis-bot']).trim().split('\n')){
@@ -63,22 +74,28 @@ async function evaluate(cfg,limit,model,onRow,repo=path.join(os.homedir(),'proje
     const m=patch.length>=1500&&patch.length<=14000&&mutate(patch);
     if(m)cases.push({sha,subject:git(['show','-s','--format=%s',sha]).trim(),patch,files:[...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(x=>x[1]),m});
   }
+  return cases;
+}
+async function evaluate(cfg,limit,model,onRow,repo,{cases=buildCases(limit,repo),long=false,save=true}={}){
   if(model&&!/^[\w./:-]{1,80}$/.test(model))throw Error('Bad model tag.');
   const runCfg=model?{...cfg,OLLAMA_AGENT_MODEL:model}:cfg;
-  const local=localReview.create({cfg:runCfg,level:async()=>0}),rows=[];
+  let issue;
+  const local=localReview.create({cfg:runCfg,long,level:async()=>0,observe:value=>{issue=value;}}),rows=[];
   for(const c of cases)for(const kind of ['clean','bug']){
     for(let i=0;await heat.currentLevel({cfg}).catch(()=>3)!==0;i++){
       if(i>=20)throw Error('Machine still warm');
       console.log('warm: waiting a minute');await new Promise(r=>setTimeout(r,60000));
     }
+    issue='request failed';
     const r=await pilot.review({files:c.files,doneBy:'codex',request:c.subject},{available:()=>false,run:()=>{throw Error('no paid runs');},
       fallback:true,local,diff:()=>kind==='bug'?c.m.patch:c.patch});
-    const row={sha:c.sha.slice(0,9),kind,result:r.result,location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
+    const row={sha:c.sha.slice(0,9),kind,result:r.result,...(r.result==='unavailable'&&{issue}),location:r.location||null,...(kind==='bug'?{at:c.m.at,op:c.m.op}:{})};
     rows.push(row);onRow(row);
   }
   const out={at:new Date().toISOString(),model:runCfg.OLLAMA_AGENT_MODEL||runCfg.OLLAMA_MODEL,score:score(rows),rows};
-  fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval'+(model?'-'+model.replace(/[^\w.-]/g,'_'):'')+'.json'),JSON.stringify(out,null,1));
+  if(save)fs.writeFileSync(path.join(os.homedir(),'hub','last-review-eval'+(model?'-'+model.replace(/[^\w.-]/g,'_'):'')+'.json'),JSON.stringify(out,null,1));
   console.log('SCORE',JSON.stringify(out.score));
+  return out;
 }
 if(require.main===module)main().catch(e=>{console.error('Review evaluation failed.');process.exitCode=1;});
-module.exports={evaluate,mutate,score,examRows};
+module.exports={buildCases,evaluate,mutate,score,examRows,diagnostics};

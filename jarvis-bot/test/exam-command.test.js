@@ -114,3 +114,12 @@ test('native comparison uses fixed scoring without changing normal exams',async(
   assert.match(await s.r.start(['native','qwen3.8:27b'],cfg,{post:async()=>{}}),/Model defaults/);
   assert.deepEqual(s.spawned[0].args.slice(1),['--models=qwen4:35b-a3b,qwen3.8:27b','--suites=fixed','--native-thinking']);
 });
+
+test('review runs a single installed tag with bounded progress and no other suites',async()=>{
+  const s=setup();
+  assert.match(await s.r.start(['review','qwen3.8:27b'],cfg,{post:async()=>{}}),/Review comparison started/);
+  assert.deepEqual(s.spawned[0].args.slice(1),['--models=qwen3.8:27b','--suites=review','--review-budgets']);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'review checkpoint\nprivate\n');
+  assert.match(s.r.status(),/1 of up to 40 decisions recorded/);
+  assert.doesNotMatch(s.r.status(),/private/);
+});
