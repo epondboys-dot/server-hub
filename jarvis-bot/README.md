@@ -73,6 +73,8 @@ Jarvis classifies failed checks locally before saving results. The agent receive
 
 Ask “How are my projects doing?” in owner HQ. Jarvis uses local task records in that channel. It shows the last recorded check suite and its age, plus two seven-day windows of autopilot build results by finish date. A first-pass success requires all requested checks, a change and a clear review when required. Repair results count completed retests. The merge count reflects current merge status for each window. Manual retries replace the task’s prior attempt and leave the autopilot sample.
 
+After two distinct Autopilot tasks in the same goal show the same recognized failure category on a check within 14 days, project status and the next planner can suggest a focused check. These are diagnostic hints. A repeated category alone cannot establish the cause. A clean run clears the suggestion. No new goal, permission or training record is created.
+
 The morning briefing flags a check that failed or went unverified on at least two tasks in 14 days until the same check passes again. It also flags outstanding reviews and interrupted work aged three to fourteen days. Future autonomous plans get the repeated check names and task IDs. These reports use saved outcomes and make no agent calls.
 
 “How is X3 doing?” also shows prevention suggestions when two or more tasks under one goal recover from the same check and failure category within 14 days. Local retries and verified, merged repairs count separately. A clean first pass clears that check's pattern. Up to two suggestions reach the next planner for that goal. These are informational and never start work or trigger a morning alert by themselves.

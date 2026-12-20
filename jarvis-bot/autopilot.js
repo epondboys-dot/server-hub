@@ -402,6 +402,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const report=outcomes.analyze(Object.values(state.tasks),{channel,repo:job.repo,now:now(),waiting:waitingForIdle,goal:job.key});
       return [name+' · '+status(job)+' · '+job.count+'/3 cycles',mask(job.goal),
         ...(canEdit(name,job.goal,job.isolated)?[setupNotice(name)].filter(Boolean):[]),
+        ...report.candidates.map(line=>'Suggested check · '+line),
         ...report.recoveries.map(line=>'Prevention · '+line),
         ...steps.slice(-4).map(t=>[t.id,t.merged?'merged':t.status,flow.report(t),
           t.repair && (t.repair.review?'review repair':'test repair'),t.review && 'review '+t.review.result,
