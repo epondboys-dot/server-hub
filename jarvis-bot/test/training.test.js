@@ -13,6 +13,12 @@ test('training examples record agent work with the owner verdict, mask secrets a
     const tr = require('../training');
     fs.mkdirSync(path.join(home, 'hub', 'tasks'), { recursive: true });
     const put = tasks => fs.writeFileSync(path.join(home, 'hub', 'tasks', 'tasks.json'), JSON.stringify({ tasks }));
+    const local={id:'T95',repo:'server-hub',profile:'owner',kind:'look',status:'answered',agent:'local',request:'Where?',plan:'Local response'};
+    put({T95:local});tr.collect();
+    const exported=()=>fs.readFileSync(path.join(tr.DIR,'examples.jsonl'),'utf8');
+    assert.match(exported(),/Local response/);
+    put({T95:{...local,dismissed:true}});tr.collect();
+    assert.doesNotMatch(exported(),/Local response/);
     tr.savePrompt('T60', 'plan', 'Plan the goalie fix. token=abcdefghijklmnop1234');
     tr.savePrompt('T60', 'do', 'Carry out the plan.');
     tr.saveDiff('T60', 'diff --git a/Goalie.cpp b/Goalie.cpp\n+clear();');

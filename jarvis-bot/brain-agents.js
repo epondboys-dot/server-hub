@@ -102,6 +102,9 @@ function roles(analysis){
     health:r.uses?judge({runs:r.uses,good:r.success,bad:r.uses-r.success,min:2}):'unproven',
     line:a.key+' · '+r.success+'/'+r.uses+' verified after assignment',
     detail:['Guidance given to builders on '+a.key+' when '+(r.reason||'a matching failure')+' repeats'+(r.hits?' ('+r.hits+' times in 14 days)':'')+'.',
+      r.hits>=2 && r.recent?.length && 'Recent evidence: '+r.recent.join(', '),
+      r.unmeasured && r.unmeasured+' assignments without a usable target check.',
+      r.rethink && 'The same failure repeated after two assignments. Try a different hypothesis.',
       String(r.guide||'')].filter(Boolean)})));
 }
 

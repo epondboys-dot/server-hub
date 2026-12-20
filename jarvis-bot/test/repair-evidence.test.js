@@ -57,6 +57,7 @@ test('repeated reviewed and merged repairs guide the same goal without creating 
   assert.deepEqual(report.issues,[]);
   assert.match(report.lines.join(' '),/Prevention · X3 unit tests · assertion failed · 2 tasks passed after repair/);
   assert.match(plannerContext(current,rows),/T1, T2.*boundary cases/);
+  assert.match(report.candidates[0],/neighboring valid input/);
   assert.doesNotMatch(plannerContext(current,rows),/private/);
   assert.equal(plannerContext({...current,autopilot:'new'},rows),'');
   for(const patch of [{id:'T1'},{merged:false},{mergedHead:beforeHead},{checkedTree:beforeTree},

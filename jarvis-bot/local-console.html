@@ -70,7 +70,7 @@ button,input{font:inherit;color:inherit}
     linear-gradient(var(--c),var(--c)) right bottom/16px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) right bottom/1.5px 16px no-repeat,
     repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631d9,#030a18eb);
   box-shadow:0 10px 60px #0008,inset 0 0 40px #1b6dff0d;scrollbar-width:thin;scrollbar-color:#24476f transparent;transition:transform .35s ease,opacity .35s ease}
-body.bare #sheet{transform:translateX(calc(100% + 28px));opacity:0;pointer-events:none}
+body.bare:not([data-layout=tall]) #sheet{transform:translateX(calc(100% + 28px));opacity:0;pointer-events:none}
 body[data-focus=chat] #bubble:not(.thinking),body[data-focus=chat] #heard{display:none}
 /* Working indicator */
 #work{pointer-events:auto;display:flex;align-items:center;gap:7px;max-width:42vw;min-height:30px;padding:5px 11px;border-radius:999px;border:1px solid #1f416b;background:#06122acc;color:#9fb6cf;
@@ -101,7 +101,7 @@ body.converse #labels,body.converse #tools,body.converse #ring,body.converse #bu
 #converse[aria-pressed=true]{border-color:#4fd6ff;color:#bff4ff;box-shadow:0 0 16px #36c6ff40}
 body[data-layout=tall] #converse,body[data-layout=wide] #converse{width:42px;padding:0}
 body[data-layout=tall] #converse span,body[data-layout=wide] #converse span,body[data-layout=tall] #workText{display:none}
-body[data-layout=wide] #work{display:none}
+body[data-layout=wide] #workText{display:none}
 body[data-layout=tall] #crumbs{display:none}
 /* Talk turns: short answers; the full reply under Details */
 .turn details{margin-top:8px;border-top:1px solid #173a5e;padding-top:6px}
@@ -174,6 +174,7 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 #voice[aria-pressed=true]{color:#8ff3ff;border-color:#4fb6d8;box-shadow:0 0 14px #36c6ff55}
 #voice.busy svg{animation:blink 1s infinite}
 #notice{font-size:12px;color:#ffcc8d;margin:6px 4px 0;min-height:0}
+#network{color:#ffd390;padding:4px 8px;font-size:13px}
 #notice:empty{display:none}
 #hint{position:fixed;left:calc(var(--stage-l,0px) + var(--stage-w,100vw) / 2);transform:translateX(-50%);bottom:calc(var(--stage-b,90px) + 10px);font:500 11px/1.4 ui-monospace,monospace;letter-spacing:.6px;color:#6f8fb5;pointer-events:none;text-align:center;transition:opacity .6s;white-space:nowrap}
 /* Brain tools and the HUD ring sit on the stage: the part of the screen the panel and chat leave free. */
@@ -197,11 +198,14 @@ body[data-layout=tall] #sheet{left:0;right:0;width:auto;top:auto;bottom:var(--do
   border-radius:16px 16px 0 0;border-bottom:0;padding:2px 16px 12px;transition:max-height .35s ease;background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631f2,#030a18f7)}
 body[data-layout=tall] #sheet.min{max-height:124px;overflow:hidden}
 body[data-layout=tall] #sheet.away{max-height:0;padding:0;border:0;overflow:hidden}
-body[data-layout=tall] #grip{display:block;margin:0 auto 4px;width:64px;height:22px;background:none;border:0;cursor:pointer;position:relative}
-body[data-layout=tall] #grip:before{content:'';position:absolute;left:14px;right:14px;top:9px;height:3px;border-radius:3px;background:#3b6a9a}
+body[data-layout=tall] #grip{display:block;margin:0 auto 4px;width:84px;height:32px;background:none;border:0;cursor:pointer;position:relative}
+body[data-layout=tall] #grip:before{content:'';position:absolute;left:18px;right:18px;top:13px;height:4px;border-radius:3px;background:#3b6a9a}
 body[data-layout=tall] #sheet h1{font-size:18px;margin:2px 0 4px}
 body[data-layout=tall] #dock{left:0;right:0;width:auto;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);background:linear-gradient(180deg,#020812f0,#020812);border-top:1px solid #15304f}
 body[data-layout=tall] #bubble{max-height:24dvh}
+body[data-layout=tall] #dock{bottom:var(--keyboard,0px)}
+body[data-layout=wide] #dock:focus-within{bottom:calc(var(--keyboard,0px) + 6px)}
+@media (max-width:370px){header{gap:4px}.right,#ask{gap:4px}body[data-layout=tall] .brand b{display:none}#work{max-width:30vw}}
 body[data-layout=tall] #crumbs button{font-size:10.5px;letter-spacing:.5px}
 body[data-layout=tall] .brand{gap:8px}
 body[data-layout=tall] #fresh,body[data-layout=tall] #countdown,body[data-layout=tall] #hint{display:none}
@@ -268,6 +272,7 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
   <small id="budget"></small>
 </aside>
 <div id="dock" hidden>
+  <div id="network" role="status" hidden>Reconnecting to Jarvis. Showing the last update.</div>
   <div id="rec" hidden role="status"><i></i><b id="recText">Listening</b><canvas id="level" width="192" height="48"></canvas><span id="clock"></span><button id="recPause" type="button" aria-label="Pause recording">❚❚</button></div>
   <div id="micline" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micName"></span><select id="micPick" aria-label="Microphone" hidden></select></div>
   <div id="heard"></div>
@@ -303,7 +308,7 @@ const store={
 };
 let token='',data=null,selected='all',mode='status',generation=0,loading=false,deadline=0;
 let device=remote?store.get('jarvis.device'):'',pairTimer,pairUntil=0,paired=false;
-let recorder=null,micTimer,voiceRequest,voiceVersion=0;
+let openingMic=false,recorder=null,micTimer,voiceRequest,voiceVersion=0;
 const element=(tag,text,cls='')=>{
   const node=document.createElement(tag);
   node.className=cls;node.textContent=text;return node;
@@ -315,9 +320,9 @@ function row(a,b,c,issue=false){
   el.append(line,element('p',c));return el;
 }
 function headers(extra={}){return {Authorization:'Bearer '+token,...extra};}
-function release(){
+function release(revoke=true){
   clearTimeout(pairTimer);
-  if(remote&&token)fetch('/lock',{method:'POST',headers:headers(),keepalive:true}).catch(()=>{});
+  if(revoke&&remote&&token)fetch('/lock',{method:'POST',headers:headers(),keepalive:true}).catch(()=>{});
   pairUntil=0;$('#pairCode').textContent=$('#pairStatus').textContent='';
   $('#connect').disabled=false;$('#connect').textContent='Get pairing code';
 }
@@ -345,24 +350,31 @@ $('#connect').onclick=async()=>{
 // A remembered device asks for a fresh 30-minute session without a code. Returns true when it got one.
 async function resume(){
   if(!remote||!device)return false;
+  const epoch=generation,remembered=device,previousToken=token;
   try{
     const r=await fetch('/resume',{method:'POST',headers:{'X-Brain-Pair':'1','X-Brain-Device':device},signal:AbortSignal.timeout(6000)});
+    if(epoch!==generation||device!==remembered||token!==previousToken)return false;
     if(r.status===401){store.del('jarvis.device');device='';return false;}
     if(!r.ok)return false;
-    token=(await r.json()).key;paired=false;return true;
+    const entry=await r.json();
+    if(epoch!==generation||device!==remembered||token!==previousToken||!entry.key)return false;
+    token=entry.key;paired=false;return true;
   }catch{return false;}
 }
 async function rememberDevice(){
   if(!remote||device||!$('#remember').checked)return;
+  const epoch=generation;
   try{
     const r=await fetch('/remember',{method:'POST',headers:headers({'X-Brain-Pair':'1'})});
     if(!r.ok)return;
-    device=(await r.json()).device;store.set('jarvis.device',device);
+    const entry=await r.json();
+    if(epoch!==generation||!token)return;
+    device=entry.device;store.set('jarvis.device',device);
     notice('This device is remembered for a week. Add to Home Screen to open Jarvis like an app.');
   }catch{}
 }
 function stopVoice(){
-  ++voiceVersion;
+  ++voiceVersion;openingMic=false;
   clearTimeout(micTimer);
   if(recorder?.state==='recording')recorder.stop();
   recorder?.stream.getTracks().forEach(t=>t.stop());
@@ -371,8 +383,12 @@ function stopVoice(){
   stopMeter();showRec(null);
   stopAudio();
 }
-function lock(reason=''){
-  release();clearAsset();stopVoice();
+function lock(reason='',revoke=true){
+  release(revoke);clearAsset();stopVoice();
+  if(converse)setConverse(false);
+  pendingAsk=null;chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
+  $('#work').hidden=true;$('#work').title='';$('#work').removeAttribute('aria-label');$('#workText').textContent='';$('#network').hidden=true;document.body.classList.remove('working');
+  document.body.dataset.focus='all';
   generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
   focus={kind:'all'};labelsFor=null;nodes=[];childDirty=true;flyHome();
   $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=$('#tools').hidden=$('#panelBtn').hidden=true;$('#login').hidden=false;
@@ -696,8 +712,10 @@ function flyTo(target,normal,dist){
   if(normal){goal.yaw=Math.atan2(normal[0],normal[2]);goal.pitch=Math.max(-1.1,Math.min(1.15,Math.asin(Math.max(-1,Math.min(1,normal[1])))));}
 }
 function updateCamera(dt){
-  const k=1-Math.exp(-dt*(motion.matches?12:3.4));
-  if(focus.kind==='all'&&performance.now()-lastInput>5000&&!motion.matches)goal.yaw+=dt*.07;
+  // Follow a drag directly, with the slower easing reserved for project flights.
+  const manipulating=performance.now()-lastManipulation<250;
+  const k=1-Math.exp(-dt*(manipulating?20:motion.matches?12:3.4));
+  if(!pointers.size&&focus.kind==='all'&&performance.now()-lastInput>5000&&!motion.matches)goal.yaw+=dt*.07;
   let dy=goal.yaw-cam.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
   cam.yaw+=dy*k;cam.pitch+=(goal.pitch-cam.pitch)*k;cam.dist+=(goal.dist-cam.dist)*k;
   for(let i=0;i<3;i++)cam.target[i]+=(goal.target[i]-cam.target[i])*k;
@@ -741,15 +759,29 @@ function measureStage(){
   if(moved&&focus?.kind==='all')goal.dist=fitDist();
 }
 function measureSoon(){if(!stageQueued){stageQueued=true;requestAnimationFrame(measureStage);}}
+// Limit the two animated surfaces on phones. DOM text stays at native resolution.
+function renderScale(){return Math.min(devicePixelRatio||1,lite?1.5:2);}
 function resize(){
   layout=pickLayout();document.body.dataset.layout=layout;labelsFor=null;
-  const dpr=Math.min(devicePixelRatio||1,lite?2:2);
+  $('#panelBtn').setAttribute('aria-pressed',String(layout==='tall'?$('#sheet').classList.contains('min'):document.body.classList.contains('bare')));
+  const dpr=renderScale();
   dims=[innerWidth,innerHeight];
-  canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);
+  const width=Math.round(innerWidth*dpr),height=Math.round(innerHeight*dpr);
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
   if(glOk)gl.viewport(0,0,canvas.width,canvas.height);
   measureStage();
   if(focus.kind==='all')goal.dist=fitDist();
 }
+function syncKeyboard(){
+  const v=window.visualViewport;
+  const inset=v && v.scale===1 && document.activeElement===$('#question')?Math.max(0,innerHeight-v.height-v.offsetTop):0;
+  document.documentElement.style.setProperty('--keyboard',Math.round(inset)+'px');measureSoon();
+}
+window.visualViewport?.addEventListener('resize',syncKeyboard);
+window.visualViewport?.addEventListener('scroll',syncKeyboard);
+$('#question').addEventListener('focus',syncKeyboard);
+$('#question').addEventListener('blur',syncKeyboard);
 addEventListener('resize',resize);
 // ── live state: colours and firing per region ──
 const regionColor=new Float32Array(NREG*3),activity=new Float32Array(NREG),burst=new Float32Array(NREG);
@@ -861,11 +893,13 @@ function go(next,{fly=true,keepMode=false}={}){
   if(fly)flyFocus(next);
   $('#back').hidden=next.kind==='all';
   document.body.dataset.focus=next.kind;
-  if(layout==='tall'){$('#sheet').classList.toggle('min',next.kind==='all');$('#sheet').classList.remove('away');}
+  if(layout==='tall')foldSheet(next.kind==='all');
+  $('#sheet').scrollTop=0;
   measureSoon();
   renderPanel();renderCrumbs();
 }
 function flyFocus(next){
+  lastManipulation=-Infinity;
   if(next.kind==='all')flyHome();
   else if(next.kind==='chat')flyTo([0,.02,0],null,fitDist()*(converse?.5:.6));
   else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
@@ -962,39 +996,48 @@ function placeLabels(){
   }
 }
 // ── gestures ──
-const pointers=new Map();let dragged=false,downAt=0,downXY=[0,0],lastTap=0,pinch=0;
+let lastManipulation=-Infinity;
+const pointers=new Map();let dragged=false,downAt=0,downXY=[0,0],lastTap=0,tapX=0,tapY=0,pinch=0;
 canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===1){dragged=false;downAt=performance.now();downXY=[e.clientX,e.clientY];}
-  if(pointers.size===2){const [a,b]=[...pointers.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}
+  if(pointers.size>2)pinch=0;
+  if(pointers.size===2){dragged=true;lastTap=0;const [a,b]=[...pointers.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}
   lastInput=performance.now();
 });
 canvas.addEventListener('pointermove',e=>{
   const last=pointers.get(e.pointerId);
   if(!last){if(e.pointerType==='mouse')hoverAt(e.clientX,e.clientY);return;}
-  const dx=e.clientX-last[0],dy=e.clientY-last[1];
+  let dx=e.clientX-last[0],dy=e.clientY-last[1];
   pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===2){
     const [a,b]=[...pointers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-    if(pinch)zoomBy(pinch/d);pinch=d;dragged=true;
-  }else{
-    dragged=dragged||Math.hypot(e.clientX-downXY[0],e.clientY-downXY[1])>8;
+    if(pinch&&d>0)zoomBy(pinch/d);pinch=d;dragged=true;
+  }else if(pointers.size===1){
+    if(!dragged){
+      const x=e.clientX-downXY[0],y=e.clientY-downXY[1];
+      if(Math.hypot(x,y)<=8)return;
+      dragged=true;lastTap=0;dx=x;dy=y;
+    }
     goal.yaw-=dx*.0065;goal.pitch=Math.max(-1.25,Math.min(1.3,goal.pitch+dy*.005));
   }
-  lastInput=performance.now();
+  lastManipulation=lastInput=performance.now();
 });
 const up=e=>{
-  pointers.delete(e.pointerId);
+  if(!pointers.delete(e.pointerId))return;
   if(pointers.size<2)pinch=0;
   if(!dragged&&pointers.size===0&&performance.now()-downAt<400){
     const now=performance.now();
-    if(now-lastTap<320){lastTap=0;back();return;}
-    lastTap=now;tapAt(e.clientX,e.clientY);
+    if(lastTap && now-lastTap<320 && Math.hypot(e.clientX-tapX,e.clientY-tapY)<36){lastTap=0;back();return;}
+    lastTap=now;tapX=e.clientX;tapY=e.clientY;tapAt(e.clientX,e.clientY);
   }
 };
-canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);pinch=0;});
+canvas.addEventListener('pointerup',up);
+const cancelTouch=e=>{if(pointers.delete(e.pointerId)){dragged=true;pinch=lastTap=0;}};
+canvas.addEventListener('pointercancel',cancelTouch);canvas.addEventListener('lostpointercapture',cancelTouch);
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*.0012));lastInput=performance.now();},{passive:false});
 function zoomBy(f){
+  lastManipulation=performance.now();
   const min=focus.kind==='all'?1.6:focus.kind==='node'?.22:.4,max=focus.kind==='all'?fitDist()*1.6:4;
   goal.dist=Math.max(min,Math.min(max,goal.dist*f));
 }
@@ -1041,7 +1084,7 @@ function orbDraw(now,dt){
   if(coreMix<.01){if(!orbC.hidden)orbC.hidden=true;return;}
   // In Converse the caption gets room under the orb.
   const capH=converse?Math.min(160,(stage.b-stage.t)*.3):0,sw=stage.r-stage.l,shh=stage.b-stage.t-capH;
-  const S=Math.max(140,Math.min(sw,shh)*(converse?.86:.58)),dpr=Math.min(devicePixelRatio||1,2),px=Math.round(S*dpr);
+  const S=Math.max(140,Math.min(sw,shh)*(converse?.86:.58)),dpr=renderScale(),px=Math.round(S*dpr);
   const ox=(stage.l+stage.r)/2,oy=stage.t+shh/2;
   if(orbC.hidden)orbC.hidden=false;
   if(orbC.width!==px){orbC.width=orbC.height=px;}
@@ -1087,6 +1130,11 @@ function orbDraw(now,dt){
 let lastFrame=performance.now(),frame=0;
 function draw(now){
   frame=0;
+  if(document.hidden)return;
+  // Pace passive animation on high refresh phones, leaving gestures at display speed.
+  if(lite&&!pointers.size&&!childDirty&&labelsFor===focus&&now-lastInput>750&&now-lastFrame<32){
+    schedule();return;
+  }
   const dt=Math.min(.1,(now-lastFrame)/1000);lastFrame=now;
   updateCamera(dt);liveState(dt);
   if(childDirty)buildChildren();
@@ -1114,7 +1162,10 @@ function draw(now){
   schedule();
 }
 function schedule(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);}
-document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();schedule();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){cancelAnimationFrame(frame);frame=0;return;}
+  lastFrame=performance.now();schedule();
+});
 // ── panel ──
 function section(title,...children){const wrap=element('div','');wrap.append(element('h2',title),...children);return wrap;}
 function goRow(a,b,c,tint,act,issue=false){
@@ -1198,7 +1249,7 @@ function agentView(list){
   const sum=(field,period='current')=>list.reduce((n,a)=>n+a[period][field],0);
   const m=element('div','','metrics');
   for(const [label,key] of [['Builds','total'],['Verified','passed'],['First try','first']]){const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));m.append(el);}
-  const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
+  const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.rethink?'Change approach':r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.unmeasured?' · '+r.unmeasured+' unmeasured':'')+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
   return [m,element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
     ...roles.length?roles:[element('p',list.length?'No recurring specialist assignments.':'No Autopilot builds here yet. Only Autopilot builds on Hub, X3 and Retro are measured; the builder counts above include every build.')]];
 }
@@ -1367,7 +1418,16 @@ function renderPanel(){
   }
   $('#sections').replaceChildren(...out);
 }
-$('#grip').onclick=()=>$('#sheet').classList.toggle('min');
+function foldSheet(min){
+  const sh=$('#sheet');
+  sh.classList.remove('away');sh.classList.toggle('min',min);
+  if(min)sh.scrollTop=0;
+  $('#grip').setAttribute('aria-label',min?'Expand details':'Collapse details');
+  $('#grip').setAttribute('aria-expanded',String(!min));
+  $('#panelBtn').setAttribute('aria-pressed',String(min));
+  measureSoon();
+}
+$('#grip').onclick=()=>foldSheet(!$('#sheet').classList.contains('min'));
 // ── files ──
 let objectUrl,transfer;
 function clearAsset(){
@@ -1382,7 +1442,8 @@ async function openAsset(p,item){
   clearAsset();
   const viewer=$('#viewer'),controller=transfer=new AbortController();
   viewer.textContent='Loading from Jarvis…';
-  if(layout==='tall')$('#sheet').classList.remove('min');
+  if(layout==='tall')foldSheet(false);
+  requestAnimationFrame(()=>{if(transfer===controller)viewer.scrollIntoView({block:'start'});});
   burst[LIB]=1.4;
   try{
     const r=await fetch((item.task?'/outputs/':'/library/')+p.key+'/'+item.id,{headers:headers(),signal:controller.signal});
@@ -1408,6 +1469,7 @@ async function openAsset(p,item){
 }
 // ── chat ──
 const chat=[];
+let pendingAsk=null;
 let audioCtx,audioSource,speakOn=store.get('jarvis.voice')==='on';
 $('#voice').setAttribute('aria-pressed',String(speakOn));
 function unlockAudio(){
@@ -1489,11 +1551,15 @@ async function askJarvis(q,spoken=false){
   $('#bubble').classList.add('thinking');$('#bubble').textContent=ack;
   caption(q,ack);
   thinking=1;
-  const version=++voiceVersion;
+  // Backgrounding cancels sound, but a submitted question can still finish silently.
+  const version=voiceVersion,epoch=generation,request={};
+  pendingAsk=request;
   try{
     const r=await fetch('/ask',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({question:q,spoken}),signal:AbortSignal.timeout(80000)});
-    if(version!==voiceVersion)return;
+    if(pendingAsk!==request||epoch!==generation)return;
     const body=r.ok?await r.json():null;
+    if(pendingAsk!==request||epoch!==generation)return;
+    if(r.status===401||r.status===403)return lock("Session ended. Reopen the brain.");
     const text=body?body.text:{404:'Chat needs a Jarvis update. Send `update` in HQ.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'Jarvis couldn\'t answer right now. Try again, or send it in HQ.';
     const full=body&&typeof body.full==='string'?body.full:'';
     $('#bubble').classList.remove('thinking');md($('#bubble'),text);
@@ -1502,21 +1568,26 @@ async function askJarvis(q,spoken=false){
     const hits=mentioned(text+' '+full);
     for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}
     // Asked from the brain: fly to the one project the answer is about. Asked in Talk: stay in the conversation.
-    if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
-    else if(focus.kind==='chat')renderPanel();
-    if(r.ok)say(text);
-  }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';caption(q,$('#bubble').textContent);}}
-  finally{thinking=Math.min(thinking,.4);}
+    if(focus.kind==='chat')renderPanel();
+    if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(!pendingAsk&&chat.at(-1)?.text===text&&version===voiceVersion&&epoch===generation&&focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
+
+    if(r.ok&&version===voiceVersion&&!document.hidden)say(text);
+  }catch{if(pendingAsk===request&&epoch===generation){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';caption(q,$('#bubble').textContent);}}
+  finally{if(pendingAsk===request){pendingAsk=null;thinking=Math.min(thinking,.4);}}
 }
 $('#ask').onsubmit=e=>{
   e.preventDefault();
+  if(pendingAsk)return notice('Waiting for the last answer. Your draft has not been sent.');
+  if(openingMic||recorder||voiceRequest)return notice('Finish or cancel voice input first. Your draft has not been sent.');
   const q=$('#question').value.trim();
   if(!data)return notice('Still connecting to Jarvis…');
+  if(!$('#network').hidden){refresh();return notice('Reconnecting. Your message has not been sent.');}
   if(!q)return notice('Type a message, or tap the mic to talk.');
   $('#question').value='';notice('');
+  if(layout!=='desk')$('#question').blur();
   askJarvis(q);
 };
-$('#question').onfocus=()=>{if(layout==='tall')$('#sheet').classList.add('min');};
+$('#question').onfocus=()=>{if(layout==='tall')foldSheet(true);};
 // ── listening: a visible bar with the microphone's name, a live level meter and a clock; stops on a pause, a tap or one minute ──
 // Dec 16 (owner, video): the PC's default mic (a headset) sent silence, the meter stayed flat and the page dropped the
 // recording without saying which mic it was using. Now the mic is named and can be switched, quiet input still moves
@@ -1612,8 +1683,9 @@ async function openMic(){
   return navigator.mediaDevices.getUserMedia({audio:base});
 }
 async function listen(){
+  openingMic=true;
   const version=voiceVersion;
-  $('#question').value='';notice('');
+  notice('');
   $('#micline').classList.remove('keep');
   let stream;
   try{
@@ -1621,6 +1693,7 @@ async function listen(){
     try{if(navigator.audioSession)navigator.audioSession.type='play-and-record';}catch{}
     stream=await openMic();
     if(version!==voiceVersion){stream.getTracks().forEach(t=>t.stop());return;}
+    openingMic=false;
     const track=stream.getAudioTracks()[0],name=micName(track?.label);
     const rec=recorder=new MediaRecorder(stream),chunks=[];
     rec.ondataavailable=e=>{if(version===voiceVersion&&e.data.size)chunks.push(e.data);};
@@ -1642,7 +1715,7 @@ async function listen(){
         if(res.status===422)throw {reason:(await res.json().catch(()=>({}))).reason||'failed'};
         if(!res.ok)throw {reason:res.status===429?'busy':'failed'};
         const result=await res.json();
-        if(version===voiceVersion){showRec(null);askJarvis(result.text,true);}
+        if(version===voiceVersion){voiceRequest=null;showRec(null);askJarvis(result.text,true);}
       }catch(e){
         if(version!==voiceVersion)return;
         showRec(null);
@@ -1685,8 +1758,9 @@ $('#recPause').onclick=()=>{
 };
 $('#mic').onclick=()=>{
   unlockAudio();
+  if(pendingAsk)return notice('Wait for the last answer before recording.');
   if(recorder){if(recorder.state!=='inactive'){showRec('listen','Got it…');recorder.stop();}return;}
-  if(voiceRequest){stopVoice();notice('Cancelled.');return;}
+  if(openingMic||voiceRequest){stopVoice();notice('Cancelled.');return;}
   if(focus.kind==='project'&&['x3','bridges','bridges-test'].includes(focus.key)){
     notice('Voice stays off for X3 and Bridges (privacy). Type the question, or go back to the brain first.');return;
   }
@@ -1697,7 +1771,7 @@ $('#mic').onclick=()=>{
 function stamp(){
   if(!data)return;
   renderWork();
-  if(deadline&&Date.now()>=deadline&&!device){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
+  if(deadline&&Date.now()>=deadline&&(!device||!$('#network').hidden)){lock(remote?'Session ended. Pair again.':'Session ended. Start a new session in Terminal.');return;}
   $('#countdown').textContent=device?'Remembered':'HQ · '+Math.max(1,Math.ceil((deadline-Date.now())/60000))+' min left';
   // Freshness is measured from when this page received the data, so a clock difference between this device and
   // the Mac never reads as "Stale" (Dec 16: the PC clock ran a moment behind and every new load said Stale).
@@ -1709,17 +1783,22 @@ function stamp(){
 async function refresh(retried=false){
   if(!token||loading)return;
   loading=true;
-  const current=generation;
+  const current=generation;let received=false;
   try{
     const res=await fetch('/snapshot',{headers:headers(),cache:'no-store',signal:AbortSignal.timeout(6000)});
     if(current!==generation)return;
     if(remote&&res.status===403&&Date.now()<pairUntil){
       clearTimeout(pairTimer);pairTimer=setTimeout(refresh,2000);return;
     }
-    if((res.status===401||res.status===403)&&remote&&device&&!retried){loading=false;if(await resume())return await refresh(true);}
+    if((res.status===401||res.status===403)&&remote&&device&&!retried){
+      const ok=await resume();if(current!==generation)return;
+      if(ok){loading=false;return await refresh(true);}
+    }
+    if((res.status>=500||res.status===429)&&data&&Date.now()<deadline){$('#network').hidden=false;return;}
     if(!res.ok)return lock(remote?'Session expired or unavailable. Pair again.':res.status===401?'Check the session code.':'HQ records unavailable. Check the terminal and settings.');
-    const next=await res.json();
+    const next=await res.json();received=true;
     if(current!==generation)return;
+    $('#network').hidden=true;
     deadline=Date.now()+next.remainingMs;
     pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
     const first=!data;
@@ -1730,7 +1809,10 @@ async function refresh(retried=false){
     else{noteChanges();childDirty=true;labelsFor=null;if(focus.kind!=='chat')renderPanel();}
     if(first)noteChanges();
     stamp();
-  }catch{if(current===generation)lock(remote?'Connection lost. Check Tailscale and ask Jarvis to open the brain.':'Session unavailable. Check the Mac terminal.');}
+  }catch{
+    if(current!==generation)return;
+    if(!received && data && Date.now()<deadline){$('#network').hidden=false;return;}
+    lock(remote?'Connection lost. Check Tailscale and ask Jarvis to open the brain.':'Session unavailable. Check the Mac terminal.');}
   finally{if(current===generation)loading=false;}
 }
 $('#login').onsubmit=e=>{
@@ -1740,10 +1822,12 @@ $('#login').onsubmit=e=>{
 $('#lock').onclick=async()=>{
   const had=remote&&!!device;
   if(had){
-    await fetch('/forget',{method:'POST',headers:headers({'X-Brain-Device':device})}).catch(()=>{});
+    const request=fetch('/forget',{method:'POST',headers:headers({'X-Brain-Device':device}),signal:AbortSignal.timeout(6000)}).catch(()=>null);
     store.del('jarvis.device');device='';
-  }
-  lock(had?'Locked. This device was forgotten; pair again to reconnect.':'');
+    lock('Locked. Pair again to reconnect.',false);
+    const epoch=generation;
+    if(!(await request)?.ok && epoch===generation && !token)$('#error').textContent='Locked locally. Could not verify device removal on the Mac.';
+  }else lock();
 };
 function poll(){
   const busy=data?.projects?.some(p=>p.work?.some(w=>!['Queued','Activity unconfirmed'].includes(w[1])))||data?.activity;
@@ -1751,8 +1835,15 @@ function poll(){
 }
 poll();
 setInterval(stamp,5000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();$('#question').value='';}else if(token)refresh();});
-addEventListener('pagehide',()=>{if(device){release();token='';}else lock();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();pointers.clear();lastTap=pinch=0;
+    if(!pendingAsk&&$('#bubble').classList.contains('thinking')){
+      $('#bubble').classList.remove('thinking');thinking=0;
+      $('#bubble').textContent='Interrupted. Check HQ for the result before resending.';
+      notice($('#bubble').textContent);
+    }
+  }else if(token)refresh();});
+addEventListener('online',()=>{if(!document.hidden&&token)refresh();});
+addEventListener('pagehide',()=>lock());
 addEventListener('pageshow',e=>{if(e.persisted&&device&&!token)resume().then(ok=>ok?refresh():lock('Pair again to reconnect.'));});
 resize();flyHome();Object.assign(cam,{dist:goal.dist*1.5});schedule();
 if(!glOk){$('#labels').hidden=true;notice('3D view unavailable in this browser. Everything else works.');}
@@ -1794,7 +1885,15 @@ function renderWork(){
   w.setAttribute('aria-label',label+(text?' · '+text:''));
   document.body.classList.toggle('working',state==='busy');
 }
-$('#work').onclick=()=>{go({kind:'all'});setTimeout(()=>$('#part-autopilot')?.scrollIntoView({behavior:'smooth',block:'start'}),60);};
+$('#work').onclick=()=>{
+  if(!data)return;
+  if(converse)setConverse(false);
+  if(layout!=='tall')setBare(false);
+  go({kind:'all'});
+  if(layout==='tall')foldSheet(false);
+  const target=$('#part-autopilot');
+  requestAnimationFrame(()=>{if(target?.isConnected)target.scrollIntoView({block:'start'});});
+};
 // Brain tools (Dec 16 v3): zoom and recenter without a scroll wheel or pinch.
 $('#zin').onclick=()=>{zoomBy(.78);lastInput=performance.now();};
 $('#zout').onclick=()=>{zoomBy(1.28);lastInput=performance.now();};
@@ -1802,7 +1901,7 @@ $('#recenter').onclick=()=>{flyFocus(focus);lastInput=performance.now();};
 // Panel: put it away to give the brain the whole screen (desk and wide), or fold the sheet (tall).
 function setBare(on){document.body.classList.toggle('bare',on);$('#panelBtn').setAttribute('aria-pressed',String(on));store.set('jarvis.bare',on?'1':'');measureSoon();setTimeout(measureSoon,420);}
 $('#panelBtn').onclick=()=>{
-  if(layout==='tall'){const sh=$('#sheet');sh.classList.remove('away');sh.classList.toggle('min');measureSoon();}
+  if(layout==='tall')foldSheet(!$('#sheet').classList.contains('min'));
   else setBare(!document.body.classList.contains('bare'));
 };
 if(store.get('jarvis.bare')==='1')setBare(true);

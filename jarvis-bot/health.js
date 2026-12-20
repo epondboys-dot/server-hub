@@ -194,7 +194,7 @@ function pcReadings(j, t, P) {
     (missing?' Check Windows Update before another restart.':'');
   const minutes=Number.isSafeInteger(j.uptimeMinutes)&&j.uptimeMinutes>=0?j.uptimeMinutes:null;
   r.push({ key: P + '.reboot', label: 'Windows restart', value: j.rebootPending === true ? 'pending' :
-    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : '')+detail, level: j.rebootPending === false ? INFO : WARN, restart:j.rebootPending });
+    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : '')+detail, level: j.rebootPending === false ? INFO : WARN, restart:typeof j.rebootPending==='boolean'?j.rebootPending:null });
   if(desktop==='verified')r.at(-1).value+=' · Windows Update checked on desktop';
   if (j.uptimeHours != null) r.push({ key: P + '.uptime', label: 'Up', value: minutes!==null&&minutes<60 ? minutes+' min' : j.uptimeHours<1 ? 'under 1 h' : j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return r;
@@ -281,26 +281,56 @@ function oneLine(res) {
 // and "back to normal" is posted when it clears. Problems only: nothing is posted while everything is fine.
 const alerted = new Map(); // key -> { level, at }
 const HEAT_KEYS = new Set(['jarvis.cpuTemp', 'jarvis.gpuTemp', 'jarvis.thermal', 'jarvis.heat']);
-function alerts(res, cooldownMs = 6 * 3600 * 1000) {
+function alerts(res, cooldownMs = 6 * 3600 * 1000, history = alerted) {
   const out = [], seen = new Set();
   for (const m of res.machines) for (const r of m.readings) {
     if (r.level !== WARN && r.level !== BAD) continue;
     // The heat guard posts Jarvis's own heat (hot and emergency only, owner Dec 16), so these never alert here.
     if (HEAT_KEYS.has(r.key) && require('./heat-guard').shared()) continue;
     seen.add(r.key);
-    const prev = alerted.get(r.key);
+    const prev = history.get(r.key);
     const reboot=r.key==='pa.reboot';
     const changed=reboot&&prev&&prev.restart!==r.restart;
     const quiet=reboot&&typeof r.restart!=='boolean'?Math.max(cooldownMs,86400000):cooldownMs;
     if (!prev || changed || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > quiet) {
-      alerted.set(r.key, { restart:r.restart,level: r.level, at: Date.now(), what: `${m.name} ${r.label.replace(/:$/, '').toLowerCase()}` });
+      history.set(r.key, { restart:r.restart,level: r.level, at: Date.now(), what: `${m.name} ${r.label.replace(/:$/, '').toLowerCase()}` });
       out.push(`${ICON[r.level]} **${m.name}**: ${r.label} ${r.value}`);
     }
   }
   // A PC that is off (the FL PC and PA PC aren't on all the time) has no readings: that is not "back to normal".
   const away = new Set(res.machines.filter(m => !m.online).map(m => m.name));
-  for (const [k, v] of alerted) if (!seen.has(k) && ![...away].some(n => v.what.startsWith(n + ' '))) { alerted.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  for (const [k, v] of history) if (!seen.has(k) && (k!=='pa.reboot'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.restart===false))) && ![...away].some(n => v.what.startsWith(n + ' '))) { history.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
   return out;
+}
+// Save only the PA restart flag and delivery time, never the machine report.
+function alertPublisher(file=path.join(path.dirname(LOG),'pa-restart-alert.json')){
+  let history=new Map(),sending=false;
+  try{
+    const {at,restart}=JSON.parse(fs.readFileSync(file,'utf8'));
+    if(Number.isSafeInteger(at)&&at>0&&at<=Date.now()&&(restart===true||restart===null)){
+      history.set('pa.reboot',{at,restart,level:WARN,what:'PA PC windows restart'});
+    }
+  }catch{/* First run or unreadable marker: prefer a fresh warning. */}
+  return async function publish(res,send){
+    if(sending)return;
+    const next=new Map(history);
+    const messages=alerts(res,undefined,next);
+    if(!messages.length)return;
+    sending=true;
+    try{
+      await send(messages);
+      const row=next.get('pa.reboot');
+      if(row!==history.get('pa.reboot')){
+        try{
+          if(row){
+            fs.mkdirSync(path.dirname(file),{recursive:true});
+            fs.writeFileSync(file,JSON.stringify({at:row.at,restart:row.restart}),{mode:0o600});
+          }else fs.rmSync(file,{force:true});
+        }catch{/* Keep the in-memory cooldown if disk is unavailable. */}
+      }
+      history=next;
+    }finally{sending=false;}
+  };
 }
 const HELP = [
   '**Health checks**: Jarvis reads every machine every 10 minutes and posts only when something is off (and when it is back to normal).',
@@ -313,4 +343,4 @@ const HELP = [
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { alertPublisher, collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };

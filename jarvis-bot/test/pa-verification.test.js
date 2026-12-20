@@ -89,3 +89,31 @@ test('PA restart uncertainty is quieter but a new pending flag alerts immediatel
   assert.match(h.alerts(report(true,'verified'))[0],/pending.*checked on desktop/);
   assert.match(h.alerts(report(false,'verified'))[0],/Back to normal/);
 });
+
+test('PA alert delivery survives bot restarts, retries failed sends and requires a clear reading',async t=>{
+  const h=require('../health');
+  const file=path.join(fs.mkdtempSync(path.join(os.homedir(),'pa-alert-')),'marker.json');
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const report=flag=>({machines:[{name:'PA PC',online:true,readings:flag==='missing'?[]:
+    h._test.pcReadings({rebootPending:flag},h._test.T({}),'pa').filter(r=>r.key==='pa.reboot')}]});
+  const sent=[],send=async lines=>sent.push(...lines);
+  const first=h.alertPublisher(file);
+  await assert.rejects(first(report(null),async()=>{throw Error('offline');}));
+  assert.equal(fs.existsSync(file),false);
+  await first(report(null),send);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),{at:now,restart:null});
+  now+=7*3600000;
+  const second=h.alertPublisher(file);
+  await second(report('missing'),send);
+  await second(report(undefined),send);
+  assert.equal(sent.length,1);
+  now+=18*3600000;
+  await second(report(null),send);
+  assert.equal(sent.length,2);
+  await h.alertPublisher(file)(report(true),send);
+  assert.match(sent[2],/pending/);
+  await h.alertPublisher(file)(report(false),send);
+  assert.match(sent[3],/Back to normal/);
+  assert.equal(fs.existsSync(file),false);
+});

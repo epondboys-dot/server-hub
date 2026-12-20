@@ -33,4 +33,4 @@ function shortlist(rows,{waiting=()=>false,now=Date.now()}={}) {
     return [{task:t,priority:result[0],advice:result[1],time}];
   }).sort((a,b)=>a.priority-b.priority || b.time-a.time || Number(b.task.id.slice(1))-Number(a.task.id.slice(1)));
 }
-module.exports={question,shortlist};
+module.exports={question,shortlist,rank};

@@ -67,6 +67,9 @@ test('repeat guard errors teach only the same model, with attributed first attem
   await wp.tick(all);
   const a=wp.summary(all,[]).agents[0];
   assert.deepEqual(a.practice.models,[{tag:'local:a',runs:3,passed:1},{tag:'local:b',runs:1,passed:0}]);
+  assert.deepEqual(a.pairs,[{tag:'local:a',withOnly:1,withoutOnly:0,both:0,neither:0}]);
+  assert.match(wp.text(wp.summary(all,[])),/with reminder only 1, without only 0/);
+  assert.deepEqual(wp.summary(all.slice(0,3),[]).agents[0].pairs,[]);
   assert.equal(a.practice.strict,1);
   assert.equal(a.practice.assisted,1);
   assert.equal(a.edits.recovered,2);
@@ -177,4 +180,21 @@ test('alternate edits are scored as differences, never evaluated as code',async(
   assert.equal(result.pass,false);
   assert.doesNotMatch(JSON.stringify(result),/untrustedBuildRan/);
   assert.equal((await practice.replay('fix',problem,async()=>'\x60\x60\x60js\nfixed()\n\x60\x60\x60')).pass,true);
+});
+
+test('blind control shares the retry slot and never replaces a failed grade',async()=>{
+  for(const answer of [boundary.expected,'']){
+    const calls=[];
+    const grade=await practice.replay('Fix limit',boundary,async q=>{
+      calls.push(q);
+      return calls.length===1?'return n < 10;':answer;
+    },()=>true,true,false,true);
+    assert.equal(calls.length,2);
+    assert.equal(calls[0].user,calls[1].user);
+    assert.match(calls[0].system,/fractional/);
+    assert.doesNotMatch(calls[1].system,/fractional/);
+    assert.equal(grade.control,answer?'exact':'unavailable');
+    assert.equal(grade.pass,false);
+    assert.equal(grade.retry,undefined);
+  }
 });

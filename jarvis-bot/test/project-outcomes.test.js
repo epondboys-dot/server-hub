@@ -135,3 +135,32 @@ test('owner HQ gets a local report with fixed labels and no task text',()=>{
   assert.match(p.command('How is X3 doing?',owner),/1\/1 passed first try/);
   assert.doesNotMatch(p.projectReport('hq',{alerts:true}),/first try/);
 });
+
+test('a repeated check category proposes a scoped probe, never a diagnosis from logs',()=>{
+  const fail=(n,extra={})=>build(n,5-n,{status:'failed',summary:'sensitive',
+    checkResults:[{key:'x3',status:'failed',reason:'runtime error',detail:'sensitive'}],...extra});
+  const current=build(9,0);
+  const context=rows=>require('../project-outcomes').plannerContext(current,rows,now);
+  const rows=[fail(1),fail(2)];
+  const report=analyze(rows,scope);
+  assert.match(report.lines.join(' '),/Suggested check .*runtime error .*T1, T2.*minimal input/);
+  assert.match(context(rows),/fails before the fix and passes after/);
+  assert.doesNotMatch(context(rows),/sensitive/);
+  for(const patch of [{autopilot:'other'},{channel:'other'},{profile:'staff'},{repo:'other'},
+    {id:'T1'},{id:'T9'},{cancelRequested:true},{dismissed:true},{finished:ago(15)},
+    {checkResults:[{key:'x3',status:'unverified',reason:'runtime error'}]},
+    {checkResults:[{key:'x3',status:'failed',reason:'assertion failed'}]}])
+    assert.doesNotMatch(context([rows[0],fail(2,patch)]),/Suggested checks/);
+  assert.deepEqual(analyze([...rows,build(3,1)],scope).candidates,[]);
+  assert.deepEqual(analyze([...rows,fail(4,{checkResults:[{key:'x3',status:'failed',reason:'sensitive'}]})],scope).candidates,[]);
+  assert.equal(context([fail(1,{autopilot:'old'}),fail(2,{autopilot:'old'})]),'');
+});
+
+test('duplicate tasks cannot create a streak and contention suggests isolation only',()=>{
+  const row=build(1,2,{status:'failed',checkResults:[{key:'x3',status:'failed',reason:'port in use'}]});
+  assert.deepEqual(analyze([row,row],scope).failures,[]);
+  const second={...row,id:'T2',n:2,finished:ago(1)};
+  const report=analyze([row,second],scope);
+  assert.match(report.candidates[0],/Leave other servers running/);
+  assert.deepEqual(analyze([row,second,build(3,0,{cancelRequested:true})],scope).candidates,report.candidates);
+});

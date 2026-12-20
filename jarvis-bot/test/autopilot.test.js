@@ -97,6 +97,36 @@ test('expired interrupted, unmerged and dependent goals cannot be extended',asyn
   f.state.tasks.T1.merged=true;
   assert.match(f.say('renew autopilot x3'),/No eligible/);
 });
+test('stalled goal lookup survives restart and keeps overdue checks visible without renewing',async()=>{
+  const f=fixture();f.enable('x3');await f.tick();
+  f.state.tasks.T1.checkResults=[{key:'x3',status:'failed',reason:'database busy',detail:'private'}];
+  const state=structuredClone(f.state);
+  const before=JSON.stringify(state);
+  const p=pilot.create({state,projects:tasks._test.PROJECTS,now:()=>30*86400000,save:()=>assert.fail('read only')});
+  for(const query of ['Why is X3 stuck?','Jarvis, what is blocking x3?','Why did X3 stop?', 'what needs my attention']){
+    assert.match(p.command(query,owner),/expired.*T1.*SQLite writers/);
+    assert.doesNotMatch(p.command(query,owner),/renew autopilot|private/);
+  }
+  for(const patch of [{channel:'other'},{user:'other'}])
+    assert.doesNotMatch(p.command('Why is X3 stuck?',{...owner,...patch}),/T1|SQLite/);
+  assert.equal(p.command('Why is X3 stuck?',{...owner,owner:false}),null);
+  assert.match(p.dashboard('hq','1').goals.x3.advice,/SQLite writers/);
+  assert.equal(JSON.stringify(state),before);
+  state.tasks.T1.channel='other';
+  assert.doesNotMatch(p.command('why is x3 stuck',owner),/SQLite|T1/);
+  assert.equal(p.dashboard('hq','1').goals.x3.id,null);
+});
+test('a goal explains a start delay, disabled budget or pause without taking action',async()=>{
+  const f=fixture();f.enable('hub and x3');
+  await f.tick();
+  assert.match(f.say('Why is Hub stuck?'),/start slot/);
+  f.p.configureBudget(0);
+  assert.match(f.say('what is holding up hub'),/disabled/);
+  f.say('pause autopilot hub');
+  assert.match(f.say('why is hub paused'),/No automatic restart/);
+  assert.equal(f.actions.length,2);
+});
+
 function fixture(setup) {
   let time=1000,n=0;
   const state={tasks:{}},actions=[],reports=[],stops=[];
@@ -168,7 +198,7 @@ test('only the original owner can release an ordered dependency on a planner cla
   f.enable('hub then x3');
   await f.tick({handle:async(cmd,c)=>{
     const t=f.state.tasks.T1={id:'T1',profile:'owner',channel:'hq',repo:c.pilot.repo,kind:'plan',
-      status:'planned',request:c.pilot.goal,plan:'GOAL COMPLETE'};
+      status:'planned',request:c.pilot.goal,plan:'GOAL COMPLETE\nEVIDENCE: tests/check.js passes\nVERIFY: inspect the passing run'};
     c.register(t);
   }});
   f.advance();
@@ -186,9 +216,12 @@ test('only the original owner can release an ordered dependency on a planner cla
   assert.equal(f.p.dashboard('hq','1').goals.x3.phase,'Ready for idle time');
   f.state.tasks.T1.dismissed=true;
   assert.match(f.p.summary(),/prerequisite completion changed/);
+  delete f.state.tasks.T1.dismissed;
+  f.state.tasks.T1.plannedOn='changed';
+  assert.match(f.p.summary(),/prerequisite completion changed/);
   await f.tick();
   assert.equal(f.actions.length,0);
-  delete f.state.tasks.T1.dismissed;
+  delete f.state.tasks.T1.plannedOn;
   await f.tick();
   assert.match(f.actions[0],/^plan x3/);
 });
@@ -843,7 +876,7 @@ test('missing setup rechecks survive restart and resume the original goal within
   const actions=[];
   const run=()=>restored.tick({owners:['1'],channel:'hq',idle:()=>true,notify:()=>{},handle:async(cmd,c)=>{
     actions.push(cmd);
-    const t=state.tasks.T1={id:'T1',status:'planned',plan:'GOAL COMPLETE'};
+    const t=state.tasks.T1={id:'T1',status:'planned',profile:'owner',channel:'hq',repo:j.repo,kind:'plan',request:j.goal,plan:'GOAL COMPLETE\nEVIDENCE: tests/check.js passes\nVERIFY: inspect the passing run'};
     c.register(t);
     assert.equal(c.waitForSetup('X3 Python'),false);
   }});
@@ -1051,4 +1084,23 @@ test('a limit retries read-only planning only after capacity returns',async()=>{
   f.advance(1900000);
   await f.tick({agentsReady:()=>false});assert.equal(f.actions.length,0);
   await f.tick();assert.match(f.actions[0],/^plan x3/);
+});
+
+test('standalone goals require proof and bind verification to the unchanged report',async()=>{
+  for(const valid of [true,false]){
+    const f=fixture();
+    f.enable('hub');
+    await f.tick({handle:async(cmd,c)=>{
+      const t=f.state.tasks.T1={id:'T1',profile:'owner',channel:'hq',repo:c.pilot.repo,kind:'plan',
+        status:'planned',request:c.pilot.goal,plan:'GOAL COMPLETE'+(valid?'\nEVIDENCE: tests/check.js passes\nVERIFY: inspect the passing run':'')};
+      c.register(t);
+    }});
+    if(valid){
+      assert.match(f.reports[0],/inspect the passing run/);
+      assert.match(f.say('accept completion T1'),/Owner verified hub/);
+      f.state.tasks.T1.plan+=' again';
+      assert.match(f.p.summary(),/completion evidence changed/);
+    }else assert.match(f.reports[0],/missing evidence/);
+    assert.match(f.say('accept completion T1'),/No matching/);
+  }
 });

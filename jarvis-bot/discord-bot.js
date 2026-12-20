@@ -241,14 +241,14 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
-  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from what Claude and Codex did; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
+  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
   '- Owner HQ · “Start autopilot for Crease on the Mac: improve queue reliability” previews an isolated branch from master after setup.',
   '- Owner HQ · “Start autopilot for X3 with draft PRs: improve scheduling reliability” previews publishing permission for that goal.',
   '- Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.',
-  '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. “Renew autopilot for all” previews eligible extensions.',
+  '- Owner HQ · “Show me the project roadmap” lists milestones and proposals. Ask Why is X3 stuck? for the next safe step. “Renew autopilot for all” previews eligible extensions.',
   '- Say “Test my local models” in HQ to run all four synthetic checks together. “Stop model tests” interrupts the bake-off.',
   '- HQ: `bakeoff coding`, `bakeoff vision` or `bakeoff embeddings` compares the active model with optional installed tags on synthetic data. No paid judge.',
   '- “Should we switch models?” compares installed roles with the last held-out tests. Model changes require owner action.',
@@ -256,7 +256,7 @@ const HELP = [
   '- “How are my models doing?” shows local routing tests. `bakeoff screen [tag]` finishes the synthetic checks for the active router and selected candidates. `bakeoff screen misses [tag]` says why cases failed, with examples.',
   '- “Any new models?” checks public Ollama releases and possible upcoming support. “Model watch” shows the daily snapshot.',
   '- Owner HQ: “Keep working on X3 automatically: improve scheduling reliability” or “start autopilot for all”. Check the preview for downloads and paid review. Ask “How’s X3 doing?” or “Autopilot status” for progress. “Pause autopilot” stops it.',
-  '- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify an unmerged completion with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.',
+  '- Owner HQ · “start autopilot for X3 and Bridges” shares a goal. Use “then” for ordered starts. Verify a standalone or ordered goal after checking its evidence with “accept completion T<n>”. “How are my projects doing?” shows checks and weekly results.',
   '- `learning` shows command checks and practice results. After a correction, `verify phrase <id>` keeps the route in local tests. `phrases` lists IDs. `capabilities` checks local setup. `reload` restarts me after you edit my settings or channels file. `memory audit` reviews disk use without deleting files.',
   '- `imagine <original scene>`: local PNG. Exclude named real people, brands and existing characters.',
   '- `google status`, `drive search <title>`, `drive ask 1 <question>`. Prefix with `bridges` for the separate account. Owned Docs, Sheets and Slides only.',
@@ -269,6 +269,7 @@ const HELP = [
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
+  '- `exam review <model>` compares short and long answers on the same local review cases. Omit the tag for the current brain.',
   '- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.',
   '- `exam native` runs the fixed cases with default model reasoning and a longer token budget. Add an installed tag for cross-review.',
   '- `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.',
@@ -1192,6 +1193,7 @@ async function librarianCommand(action, channel){
   }
   return L.status();
 }
+const publishHealth=health.alertPublisher();
 let healthRun;
 function collectHealth(){
   return healthRun ||= health.collect(cfg,tasks.workerOp).finally(()=>{healthRun=null;});
@@ -1201,8 +1203,7 @@ setInterval(async () => {
   try {
     lastHealth = await collectHealth();
     await require('./operations-watch').readings(cfg,lastHealth);
-    const a = health.alerts(lastHealth);
-    if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
+    await publishHealth(lastHealth, async a=>send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`)).catch(()=>console.error("Health alert delivery failed. Will retry next check."));
   } catch (e) { console.error('health:', e.message); }
   // Dec 16: Drive files for the brain (every 10 minutes at most) and backend state, posted only when it changes.
   require('./brain-drive').shared().refresh(cfg).catch(e=>console.error('brain drive:',e.message));

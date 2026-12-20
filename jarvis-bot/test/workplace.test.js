@@ -62,7 +62,7 @@ test('the Builder manager proposes agents with a first audit; the owner approves
   // Worked examples never include the lesson being graded.
   const graded = asked.find(q => q.user.includes('Request: fix T1'));
   assert.ok(graded && !graded.system.includes('fix T1'));
-  assert.ok(graded.system.includes('Worked examples from Claude Code and Codex'));
+  assert.ok(graded.system.includes('Worked examples on this project'));
   assert.equal((await wp.propose(all)).length, 0, 'no duplicates');
   assert.equal(wp.set('retro-plans', 'shadow').status, 'shadow');
   assert.equal(wp.set('retro-plans', 'declined').status, 'shadow', 'an approved agent cannot be declined');
@@ -231,4 +231,30 @@ test('shared lesson eligibility excludes opted-out, private, revoked and unverif
   assert.deepEqual(w.lessons([{...look,acceptedLook:null}]),[]);
   assert.deepEqual(w.lessons([{...look,training:false}]),[]);
   assert.deepEqual(workplace.fromExamples([{...example,meta:{...example.meta,repo:'bridges-app'}}]),[]);
+});
+
+test('accepted local answers help other questions but never earn audit credit',async()=>{
+  const held=id=>require('../model-bakeoff').heldOut({meta:{task:id}});
+  const ids=Array.from({length:80},(_,i)=>'T'+(100+i));
+  const t={...tasks.find(x=>x.id==='T8'),id:ids.find(x=>!held(x)),profile:'owner',agent:'local',status:'answered'};
+  for(const extra of [{acceptedLook:null},{plan:'edited'},{training:'off'},{repo:'bridges-test'},{profile:'founders'},
+      {repo:'x3-discord-admin-ai'},{request:'[masked]'},{dismissed:true},{id:ids.find(held)}])
+    assert.deepEqual(workplace.lessons([{...t,...extra}]),[]);
+  const [local]=workplace.lessons([t]);
+  assert.ok(local.contextOnly);
+  const row={messages:[{},{content:t.request},{content:t.plan}],meta:{task:t.id,agent:'local',kind:'look',repo:t.repo,profile:'owner',verdict:'accepted'}};
+  assert.ok(workplace.fromExamples([row])[0].contextOnly);
+  assert.deepEqual(workplace.fromExamples([{...row,meta:{...row.meta,verdict:'answered'}}]),[]);
+  const file=path.join(dir,'teacher.json'),seen=[];
+  const wp=workplace.create({file,ask:async({system})=>{seen.push(system);return 'answer';},judge:async()=>true});
+  const pool=ids.filter(id=>!held(id)).map(id=>({...local,id}));
+  await wp.propose(pool);
+  assert.deepEqual(wp.summary(pool,[]).agents,[]);
+  const targets=['Where are settings?','HOW do saves work'].map((input,i)=>({job:'questions',project:'retro',id:'T'+(i+1),input,reference:'checked'}));
+  fs.writeFileSync(file,JSON.stringify({agents:{'retro-questions':{id:'retro-questions',job:'questions',project:'retro',status:'shadow',prompt:'p',graded:{}}},announced:{}}));
+  const runner=workplace.create({file,ask:async({system})=>{seen.push(system);return 'answer';},judge:async()=>true});
+  const result=await runner.audit('retro-questions',[local,...targets]);
+  assert.equal(result.agent.score.runs,2);
+  assert.match(seen[0],/localStorage/);
+  assert.doesNotMatch(seen[1],/localStorage/);
 });

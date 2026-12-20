@@ -33,20 +33,64 @@ function rates(rows) {
 function recurring(rows) {
   const checks=new Map();
   for(const t of rows) {
+    if(t.cancelRequested)continue;
     const seen=new Set();
     for(const r of t.checkResults || []) {
       if(!Object.hasOwn(labels,r.key) || seen.has(r.key)) continue;
       seen.add(r.key);
-      if(r.status==='passed') checks.delete(r.key);
+      if(r.status==='passed' && t.status==='done' &&
+         t.workflow?.checks?.includes(r.key) && t.checkResults.filter(c=>c.key===r.key).length===1)checks.delete(r.key);
       if(['failed','unverified'].includes(r.status)) {
         const failures=checks.get(r.key) || [];
-        failures.push(t.id);
+        if(!failures.includes(t.id))failures.push(t.id);
         checks.set(r.key,failures);
       }
     }
   }
   return [...checks].filter(([,ids])=>ids.length>=2).map(([key,ids])=>
     labels[key]+' failed or unverified on '+ids.length+' tasks, latest '+ids.at(-1));
+}
+
+// Operational hints for this goal only. No log text, project data or
+// model-generated instructions are copied into a proposed test.
+const probes=new Map([
+  ['assertion failed','Exercise the failing boundary and a neighboring valid input. Assert the intended behavior for both.'],
+  ['runtime error','Reduce the exception to a minimal input and check both that input and a normal case.'],
+  ['layout defect','Reproduce at the failing viewport and a second width. Assert visibility and no overflow.'],
+  ['runner reported failures','Compare the failing test in isolation and in the suite. Check shared state and ordering.'],
+  ['syntax or compiler error','Reproduce with the existing compiler check and verify the changed entry point is covered.'],
+  ['port in use','Use isolated test ports and verify the served revision. Leave other servers running.'],
+  ['database busy','Use temporary databases. Verify two isolated runs release their connections.'],
+  ['resource busy','Run with separate temporary fixtures and verify cleanup after failure.']
+]);
+function proposals(rows){
+  const groups=new Map();
+  for(const t of rows){
+    if(!t.autopilot || t.cancelRequested ||
+       t.approvedBy!=='Autopilot' || !Array.isArray(t.workflow?.checks))continue;
+    if(!groups.has(t.autopilot))groups.set(t.autopilot,new Map());
+    const checks=groups.get(t.autopilot);
+    for(const key of t.workflow.checks){
+      if(!Object.hasOwn(labels,key))continue;
+      const matches=(t.checkResults||[]).filter(c=>c.key===key);
+      if(matches.length!==1){checks.delete(key);continue;}
+      const [r]=matches;
+      const before=t.repair?.before?.find(c=>c.key===key && c.status==='failed');
+      let reason;
+      if(r.status==='failed')reason=r.reason;
+      else if(!t.repair && verified(t))reason=r.retry;
+      else if(before && t.merged && evidence.recovered(t))reason=before.reason;
+      if(!probes.has(reason)){checks.delete(key);continue;}
+      const prior=checks.get(key);
+      const s=prior?.reason===reason?prior:{key,reason,ids:new Set()};
+      s.ids.add(t.id);
+      s.last=Date.parse(t.finished);
+      checks.set(key,s);
+    }
+  }
+  return [...groups.values()].flatMap(m=>[...m.values()]).filter(s=>s.ids.size>=2)
+    .sort((a,b)=>b.last-a.last).slice(0,2).map(s=>
+      labels[s.key]+' · '+s.reason+' ('+[...s.ids].slice(-2).join(', ')+'). '+probes.get(s.reason));
 }
 
 // Keep recovery patterns separate from unresolved failures. Only fixed labels
@@ -132,7 +176,9 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
     .sort((a,b)=>Date.parse(a.finished)-Date.parse(b.finished) || a.n-b.n);
   const recent=finished.filter(t=>Date.parse(t.finished)>now-7*DAY);
   const previous=finished.filter(t=>Date.parse(t.finished)>now-14*DAY && Date.parse(t.finished)<=now-7*DAY);
-  const failures=recurring([...previous,...recent]);
+  const window=[...previous,...recent].filter(t=>!goal || t.autopilot===goal);
+  const failures=recurring(window);
+  const candidates=proposals(window);
   const recoveries=patterns([...previous,...recent],goal);
   const issues=[...failures];
   const stalled=scoped.filter(t=>!t.merged && !t.queued && !waiting(t) &&
@@ -174,16 +220,18 @@ function analyze(tasks,{channel,repo,now=Date.now(),waiting=()=>false,goal}) {
     lines.push(['Last checks '+latest.id,result,checks,days?days+'d ago':'within 24h'].filter(Boolean).join(' · '));
   }
   for(const pattern of recoveries)lines.push('Prevention · '+pattern);
+  for(const hint of candidates)lines.push('Suggested check · '+hint);
   if(current) lines.push('Last 7d · '+current);
   if(prior) lines.push('Previous 7d · '+prior);
-  return {issues,lines,failures,recoveries};
+  return {issues,lines,failures,recoveries,candidates};
 }
 
 function plannerContext(task,tasks,now=Date.now()) {
   if(!task.autopilot || task.profile!=='owner') return '';
-  const {failures,recoveries}=analyze(tasks,{channel:task.channel,repo:task.repo,now,goal:task.autopilot});
+  const {failures,recoveries,candidates}=analyze(tasks.filter(t=>t.id!==task.id),{channel:task.channel,repo:task.repo,now,goal:task.autopilot});
   return [
     failures.length && 'Recent repeated check failures. Verify relevance within the standing goal before planning. '+failures.join('. '),
+    candidates.length && 'Suggested checks for this goal only. A repeated category may have different causes. Reproduce first. For a confirmed defect, propose a regression test that fails before the fix and passes after it. Keep setup problems separate. '+candidates.join(' '),
     recoveries.length && 'Repeated recoveries on this goal. These are hints only. Verify independently within scope. '+recoveries.join(' ')
   ].filter(Boolean).join('\n');
 }
