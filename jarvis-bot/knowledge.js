@@ -476,6 +476,7 @@ Model watch checks public Ollama listings daily. Support proposals are unconfirm
 Teach one reusable report or project route at a time. A correction cannot overwrite explicit teaching. Teach the phrase again to replace it. Chained requests and task references are unsuitable as shortcuts.
 An empty or inconsistent Hub test report blocks installation. X3 checks need at least one real pass after skips and expected failures. Inspect discovery and the runner summary before attempting a repair.
 The Mac console answers “What passed?”, “What failed?” and “What happened to T42?” from visible HQ records. Choose Overview for all projects. A project selection limits follow-ups. Use Discord details for older records.
+In owner HQ, ask how agents are improving for recent task IDs and verified outcomes on assigned checks. Unmeasured assignments lack a usable target result. Repeated misses prompt a different hypothesis within the existing scope.
 Router practice and the held-out comparison reject extra steps, revisions or task references on single-step phrases. When scoring changes, rerun bakeoff fast before recommending a switch.
 Keep restricted project names and aliases such as gym, X three and BTB out of voice and main learning. Use the appropriate project channel and typed requests. Separate project learning settings still apply.
 Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal has one repair per cycle shared between tests and review. A corrected commit gets fresh checks and can receive a second paid review.

@@ -1198,7 +1198,7 @@ function agentView(list){
   const sum=(field,period='current')=>list.reduce((n,a)=>n+a[period][field],0);
   const m=element('div','','metrics');
   for(const [label,key] of [['Builds','total'],['Verified','passed'],['First try','first']]){const el=element('div','');el.append(element('b',String(sum(key))),element('small',label));m.append(el);}
-  const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
+  const roles=list.flatMap(a=>a.roles.map(r=>row(a.key.toUpperCase(),r.rethink?'Change approach':r.hits>=2?'Recommended':'Monitoring',r.name+' · '+r.success+'/'+r.uses+' verified'+(r.unmeasured?' · '+r.unmeasured+' unmeasured':'')+(r.hits>=2?' · '+r.check+' / '+r.reason+' × '+r.hits:''))));
   return [m,element('small','Previous 14 days · '+sum('passed','previous')+'/'+sum('total','previous')+' verified'),
     ...roles.length?roles:[element('p',list.length?'No recurring specialist assignments.':'No Autopilot builds here yet. Only Autopilot builds on Hub, X3 and Retro are measured; the builder counts above include every build.')]];
 }

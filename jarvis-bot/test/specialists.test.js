@@ -50,3 +50,48 @@ test('same role with different reasons, incomplete runs and unknown checks do no
     assert.equal(assign({...task},rows,now),'');
   }
 });
+
+test('passing a different suite, missing evidence and duplicate results never earn specialist credit',()=>{
+  const rows=[{...task,id:'T1'},{...task,id:'T2'}];
+  const t={...task,id:'T3'};
+  assign(t,rows,now);
+  const passed={key:'patch',status:'passed'};
+  const done={...t,workflow:{checks:['patch']},checkResults:[passed],doneBy:'codex',
+    reviewRequired:true,checkedHead:head,review:{head,goalLine:'a:1',result:'clear',agent:'claude'}};
+  rows.push(done,{...t,id:'T4',checkResults:[]},{...t,id:'T5',checkResults:[...t.checkResults,...t.checkResults]});
+  const data=analyze(rows,'hq',now);
+  const role=data[0].roles.find(r=>r.name==='Fixture engineer');
+  assert.deepEqual([role.uses,role.success,role.unmeasured],[0,0,3]);
+  assert.match(report(data),/3 unmeasured/);
+  assert.deepEqual(role.recent,['T1','T2']);
+});
+
+test('two matching assigned failures prompt a new hypothesis until verified recovery',()=>{
+  const rows=[1,2].map(n=>({...task,id:'T'+n}));
+  for(const id of ['T3','T4']){
+    const t={...task,id};
+    assert.doesNotMatch(assign(t,rows,now),/different hypothesis/);
+    rows.push(t);
+  }
+  const data=analyze(rows,'hq',now);
+  assert.match(report(data),/T3, T4.*different hypothesis/);
+  const agent=require('../brain-agents').roster({analysis:data}).agents.find(a=>a.name==='Fixture engineer');
+  assert.match(agent.detail.join(' '),/T3, T4.*different hypothesis/);
+  assert.match(assign({...task,id:'T5'},rows,now),/different hypothesis/);
+  assert.doesNotMatch(assign({...task},[...rows.slice(0,3),{...rows[3],dismissed:true}],now),/different hypothesis/);
+  rows.push({...task,id:'T6',checkResults:[{key:'hub',status:'passed'}],doneBy:'codex',
+    reviewRequired:true,checkedHead:head,review:{head,goalLine:'a:1',result:'clear',agent:'claude'}});
+  assert.equal(assign({...task,id:'T7'},rows,now),'');
+});
+
+test('runner investigation is bounded and scoped to recognized failures',()=>{
+  for(const reason of ['browser isolation missing','time limit']){
+    const rows=[1,2].map(n=>({...task,id:'T'+n,repo:'retro-game-platform',workflow:{checks:['firefox']},
+      checkResults:[{key:'firefox',status:'failed',reason,detail:'sensitive'}]}));
+    const next={...rows[0],id:'T3'};
+    assert.match(assign(next,rows,now),/Runner investigator.*Never reuse/);
+    const profile=provision(next,[]);
+    assert.ok(profile.name.length<=32);
+    assert.doesNotMatch(JSON.stringify(profile),/sensitive/);
+  }
+});
