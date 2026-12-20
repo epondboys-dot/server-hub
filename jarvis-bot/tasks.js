@@ -221,7 +221,7 @@ function resetTasks(now = Date.now(), keep = false) {
   for (const j of Object.values(state.autopilot?.jobs || {})) {
     j.until = Math.min(j.until || now, now);
     j.paused = j.paused || `ended by the task reset on ${archive.nice(now)}`;
-    for (const k of ['task', 'inFlight', 'retryAt', 'reviewWait', 'completionAccepted', 'checkpoint']) delete j[k];
+    for (const k of ['task', 'inFlight', 'retryAt', 'reviewWait', 'completionAccepted', 'completionKey', 'checkpoint']) delete j[k];
   }
   state.tasks = {};
   state.archivedThrough = Math.max(Number(state.archivedThrough) || 0, a.through);

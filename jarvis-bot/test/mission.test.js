@@ -5,6 +5,7 @@ const mission=require('../mission');
 test('Jarvis knows its mission: the short version reaches chat, the brain view and Hub planning',()=>{
   const brief=mission.brief();
   assert.ok(brief.length>200 && brief.length<=900,brief.length);
+  assert.match(brief,/Director/);assert.match(brief,/Teacher/);
   assert.match(brief,/autonomy/);assert.match(brief,/paper only/);assert.match(brief,/owner decides merges/);
   assert.match(fs.readFileSync(path.join(__dirname,'..','discord-bot.js'),'utf8'),/'Your mission, from the owner[^']*'\+require\('\.\/mission'\)\.brief\(\)/);
   assert.ok(require('../brain-chat').SYSTEM.includes(brief));
