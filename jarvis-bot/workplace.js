@@ -135,6 +135,21 @@ function misses(grades,kind,exclude,model){
     (model===undefined||g.model===model))
     .map(g=>g.revision)).size;
 }
+function reminderPairs(edits){
+  const rows=new Map(),seen=new Set();
+  for(const r of edits){
+    if(!r.reminded||!r.model||r.model==='unattributed'||!r.revision||!r.control||r.control==='unavailable')continue;
+    const key=r.model+'@'+r.revision;
+    if(seen.has(key))continue;
+    seen.add(key);
+    const row=rows.get(r.model)||{tag:r.model,withOnly:0,withoutOnly:0,both:0,neither:0};
+    const control=['exact','numeric','strict'].includes(r.control);
+    if(r.pass)row[control?'both':'withOnly']++;
+    else row[control?'withoutOnly':'neither']++;
+    rows.set(r.model,row);
+  }
+  return [...rows.values()];
+}
 function builderStats(grades){
   const valid=Object.values(grades).filter(r=>r.how!=='error');
   const edits=valid.filter(r=>r.how==='exact edit'||r.how==='edit');
@@ -149,6 +164,7 @@ function builderStats(grades){
     if(r.pass)row.passed++;
   }
   return {score:{runs:valid.length,passed:valid.filter(r=>r.pass).length},
+    pairs:reminderPairs(edits),
     edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&(r.how==='exact edit'||r.firstResult==='exact')).length,
       numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
       recovered:retries.filter(r=>['exact','numeric','strict'].includes(r.retry)).length},
@@ -239,7 +255,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
         const safe=typeof tag==='string'&&/^[\w./:-]{1,100}$/.test(tag)&&mayLearn({text:tag})?tag:'unattributed';
         const reminder=kind=>misses(agent.graded,kind,lesson.practice.after,safe)>=2;
         const outcome=await practice.replay(lesson.input,problem,ask,()=>model()===tag&&canRetry(),
-          reminder('boundary'),reminder('guardMismatch'));
+          reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed');
+        if(outcome.control&&model()!==tag)delete outcome.control;
         return {...outcome,model:safe};
       }
       // A shadow builder rehearses a change without invoking a shell or editing files.
@@ -392,6 +409,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
         (a.edits?.retries?' · recovered '+a.edits.recovered+'/'+a.edits.retries+' retries':'')+
         (a.practice?.misses>=2?' · boundary misses on '+a.practice.misses+' revisions':'')+
         (a.practice?.assisted?' · with reminder '+a.practice.assistedPassed+'/'+a.practice.assisted:'')+
+        (a.pairs||[]).map(p=>' | '+p.tag+' paired edits: with reminder only '+p.withOnly+', without only '+p.withoutOnly+', both '+p.both+', neither '+p.neither).join('')+
         (a.ready?' · **ready for promotion**':'')));
     }
     if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
