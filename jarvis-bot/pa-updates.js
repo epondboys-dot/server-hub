@@ -5,10 +5,14 @@ const version=/^\d+(?:\.\d+){1,5}$/;
 const guid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const syntax='Send "install pa update" with one ID (7zip.7zip, VideoLAN.VLC, Notepad++.Notepad++ or KB followed by digits).';
 const matches=text=>/^(?:confirm\s+)?install\s+pa\s+updates?\b/i.test(text.trim());
-function select(out,id){
+function scan(out){
   const line=String(out).split(/\r?\n/).find(l=>l.startsWith('@@updates '));
   let report;
   try{report=JSON.parse(line.slice(10));}catch{return null;}
+  return report;
+}
+function select(out,id){
+  const report=scan(out);
   if(report?.rebootPending!==false)return null;
   if(!Array.isArray(report.apps)||!Array.isArray(report.wu))return null;
   if(apps.includes(id)){
@@ -39,6 +43,8 @@ function controller(now=Date.now){
       pending.set(key,request);
       const out=await worker('updates',240000);
       if(pending.get(key)!==request)return;
+      const report=scan(out);
+      if(report&&typeof report.rebootPending!=='boolean')return reply('PA update blocked. Windows restart status is unknown. Check Windows Update on the desktop before retrying. Nothing installed.');
       const item=select(out,id);
       if(!item)return reply(/"rebootPending":\s*true/.test(out)?'PA PC needs a restart first. No install requested.':
         'No single eligible PA update found. Check software updates and worker version. Nothing installed.');

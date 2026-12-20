@@ -188,10 +188,14 @@ function pcReadings(j, t, P) {
   if (P === 'pa') r.push({ key: P + '.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
   const missing=require('./software-updates').restartGaps(j);
   const flagsClear=j.restartSignals?.wu===false&&j.restartSignals?.cbs===false;
-  const detail=flagsClear&&missing?' · both registry flags clear. Check Windows Update before another restart.':'';
+  const desktop=j.restartSignals?.desktop;
+  const detail=(flagsClear&&missing?' · both registry flags clear.':'')+
+    (desktop==='unavailable'?' Desktop check unavailable.':'')+
+    (missing?' Check Windows Update before another restart.':'');
   const minutes=Number.isSafeInteger(j.uptimeMinutes)&&j.uptimeMinutes>=0?j.uptimeMinutes:null;
   r.push({ key: P + '.reboot', label: 'Windows restart', value: j.rebootPending === true ? 'pending' :
-    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : '')+detail, level: j.rebootPending === false ? INFO : WARN });
+    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : '')+detail, level: j.rebootPending === false ? INFO : WARN, restart:j.rebootPending });
+  if(desktop==='verified')r.at(-1).value+=' · Windows Update checked on desktop';
   if (j.uptimeHours != null) r.push({ key: P + '.uptime', label: 'Up', value: minutes!==null&&minutes<60 ? minutes+' min' : j.uptimeHours<1 ? 'under 1 h' : j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return r;
 }
@@ -285,8 +289,11 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000) {
     if (HEAT_KEYS.has(r.key) && require('./heat-guard').shared()) continue;
     seen.add(r.key);
     const prev = alerted.get(r.key);
-    if (!prev || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > cooldownMs) {
-      alerted.set(r.key, { level: r.level, at: Date.now(), what: `${m.name} ${r.label.replace(/:$/, '').toLowerCase()}` });
+    const reboot=r.key==='pa.reboot';
+    const changed=reboot&&prev&&prev.restart!==r.restart;
+    const quiet=reboot&&typeof r.restart!=='boolean'?Math.max(cooldownMs,86400000):cooldownMs;
+    if (!prev || changed || (r.level === BAD && prev.level !== BAD) || Date.now() - prev.at > quiet) {
+      alerted.set(r.key, { restart:r.restart,level: r.level, at: Date.now(), what: `${m.name} ${r.label.replace(/:$/, '').toLowerCase()}` });
       out.push(`${ICON[r.level]} **${m.name}**: ${r.label} ${r.value}`);
     }
   }

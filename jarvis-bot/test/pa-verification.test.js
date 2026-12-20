@@ -75,3 +75,17 @@ test('recent boot and another restart requirement are separate readings',()=>{
   assert.equal(value('reboot',{rebootPending:true}),'pending');
   assert.doesNotMatch(value('reboot',{restartSignals:{wu:null,cbs:false,system:null}}),/flags clear/);
 });
+test('PA restart uncertainty is quieter but a new pending flag alerts immediately',t=>{
+  const h=require('../health');
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const report=(flag,desktop)=>{
+    const rows=h._test.pcReadings({rebootPending:flag,restartSignals:{wu:false,cbs:false,system:flag,desktop}},h._test.T({}),'pa');
+    return {machines:[{name:'PA PC',online:true,readings:rows.filter(r=>r.key==='pa.reboot')}]};
+  };
+  assert.match(h.alerts(report(null,'unavailable'))[0],/Desktop check unavailable/);
+  now+=7*3600000;
+  assert.deepEqual(h.alerts(report(null,'unavailable')),[]);
+  assert.match(h.alerts(report(true,'verified'))[0],/pending.*checked on desktop/);
+  assert.match(h.alerts(report(false,'verified'))[0],/Back to normal/);
+});
