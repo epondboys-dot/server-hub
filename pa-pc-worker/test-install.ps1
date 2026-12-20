@@ -43,10 +43,13 @@ function Test-Path($Path,$ErrorAction) {
 }
 function New-Object($ComObject,$ErrorAction) {
   if ($ComObject -ne 'Microsoft.Update.SystemInfo') { throw 'Unexpected COM request' }
+  if ($script:failOnce) { $script:failOnce=$false; throw 'transient' }
   if ($script:noCom) { throw 'offline' }
   return @{RebootRequired=$false}
 }
 if ((Get-JarvisRestartState) -ne $false) { throw 'known clear' }
+$script:failOnce=$true
+if ((Get-JarvisRestartState) -ne $false) { throw 'transient COM retry failed' }
 $script:noCom=$true
 if ($null -ne (Get-JarvisRestartState)) { throw 'missing restart source' }
 $script:noRegistry=$true
