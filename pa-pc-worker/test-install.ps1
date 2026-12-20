@@ -3,23 +3,29 @@ $ErrorActionPreference = 'Stop'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'jarvis-worker.ps1'),[ref]$null,[ref]$errors)
 if ($errors) { throw $errors[0] }
-foreach ($name in 'Get-JarvisRestartState','Test-JarvisInstalledUpdate','Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
+foreach ($name in 'Get-JarvisDesktopRestart','Get-JarvisRestartState','Test-JarvisInstalledUpdate','Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
   $fn = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
   . ([scriptblock]::Create($fn.Extent.Text))
 }
 function New-ScheduledTaskAction($Execute,$Argument) {
   $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(($Argument -split ' ')[-1]))
   $null = [scriptblock]::Create($text)
+  if ($text.Contains('Microsoft.Update.SystemInfo')) {
+    if ($text -match 'shutdown|Restart-Computer|Install|Update.Session' -or $Argument -notmatch 'WindowStyle Hidden') { throw 'unexpected restart probe' }
+    return 'probe'
+  }
   if ($text -notmatch 'CreateUpdateInstaller' -or !$text.Contains($item.uid)) { throw 'wrong payload' }
   'fixture'
 }
-function New-ScheduledTaskPrincipal { 'fixture' }
+function New-ScheduledTaskPrincipal($RunLevel) { $script:probeLevel=$RunLevel; 'fixture' }
+function New-ScheduledTaskSettingsSet { 'fixture' }
 function Register-ScheduledTask { $script:registered = $true }
-function Start-ScheduledTask { $script:started = 1 }
-function Get-ScheduledTaskInfo { @{ LastRunTime=[int]$script:started; LastTaskResult=10 } }
+function Start-ScheduledTask { if (!$script:stale) { $script:started = 1 } }
+function Get-ScheduledTaskInfo { @{ LastRunTime=[int]$script:started; LastTaskResult=$script:exitCode } }
 function Get-ScheduledTask { @{ State='Ready' } }
 function Unregister-ScheduledTask { $script:removed = $true }
 function Start-Sleep {}
+$script:exitCode=10
 $item = @{id='KB1234567';uid='11223344-abcd-abcd-1234-112233445566';rev=2}
 $scan = @{rebootPending=$false;wu=@(@{kb='1234567';uid=$item.uid;rev=1;eligible=$true})}
 if ((Install-JarvisUpdate $item $scan) -ne 'blocked' -or $registered) { throw 'stale patch' }
@@ -52,7 +58,24 @@ $script:failOnce=$true
 if ((Get-JarvisRestartState) -ne $false) { throw 'transient COM retry failed' }
 $script:noCom=$true
 if ($null -ne (Get-JarvisRestartState)) { throw 'missing restart source' }
+foreach ($code in 7311,7312,7313,0,1) {
+  $script:started=0
+  $script:removed=$false
+  $script:exitCode=$code
+  $reading=Get-JarvisRestartState
+  if (!$removed -or $probeLevel -ne 'Limited') { throw 'probe lifecycle' }
+  if ($code -eq 7311 -and $reading -ne $true) { throw 'missed reboot request' }
+  if ($code -eq 7312 -and $reading -ne $false) { throw 'missed desktop clear' }
+  if ($code -notin 7311,7312 -and $null -ne $reading) { throw 'unverified reading' }
+}
+$script:exitCode=7312
+$script:stale=$true
+$script:removed=$false
+if ($null -ne (Get-JarvisRestartState) -or !$removed) { throw 'stale desktop result' }
+$script:stale=$false
 $script:noRegistry=$true
+$script:started=0
+if ($null -ne (Get-JarvisRestartState)) { throw 'missing registry evidence' }
 $script:pending=$true
 if ((Get-JarvisRestartState) -ne $true) { throw 'pending flag lost' }
 if ((Test-JarvisInstalledUpdate @{id='KB1234567';uid='bad';rev=2}) -ne 'unknown') { throw 'invalid identity' }

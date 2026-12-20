@@ -43,3 +43,9 @@ After editing `jarvis-worker.ps1`, rerun the setup script so the admin-owned cop
 Run `software updates`, then `install pa update 7zip.7zip` (also VideoLAN.VLC or Notepad++.Notepad++) or use a specific KB number. Copy the complete one-use confirmation within five minutes. A pending Windows restart blocks installation. No blanket upgrades, drivers, previews or automatic restart. The worker checks again before installing.
 
 Windows security and critical patches require a signed-in administrator, accepted terms and no user prompts. A one-shot task in that interactive session requests only the selected update and revision. If contact is lost or an outcome is unknown, inspect Update History and Task Scheduler (JarvisPatch-*) before retrying. Completed tasks are unregistered on a normal return. The bot cannot cancel an installer already handed to Windows.
+
+### Windows restart evidence
+
+If the SSH worker cannot read Windows Update system information twice and no registry flag already requires a reboot, it tries a temporary, hidden Task Scheduler check under the same signed-in user with limited privileges. Its fixed action reads only RebootRequired and returns a distinct exit code. The worker polls for up to eight seconds and requests cleanup even on timeout. No sign-in, install, restart or permanent scheduled trigger is requested.
+
+Run `health` after updating the worker. A desktop reading is labeled. If unavailable, verify the worker account is signed in, Task Scheduler is running and Windows Update is accessible locally. Unknown still blocks update installation. Jarvis saves the PA restart flag and delivery time in ~/hub/pa-restart-alert.json after sending. An unchanged unknown reading repeats after 24 hours, including across bot updates when the marker is available. Missing reports cannot clear a warning. A change to pending alerts immediately. Use `software updates` separately for available patches.

@@ -95,6 +95,39 @@ function Checkpoint($label) {
 
 # Read-only update readings (Dec 17, software updates scout): Windows Update items with category, severity and restart,
 # winget upgrades, the GPU driver and the OS build. One JSON object; every part is best-effort and nothing is installed.
+function Get-JarvisDesktopRestart {
+  # Same worker account, limited desktop token, no trigger, files, install or restart.
+  $ErrorActionPreference = 'Stop'
+  $name = 'JarvisRestartCheck-' + [guid]::NewGuid().ToString('N')
+  $body = @"
+try {
+  `$flag = (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired
+  if (`$flag -is [bool]) { if (`$flag) { exit 7311 } else { exit 7312 } }
+} catch {}
+exit 7313
+"@
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+  $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $action = New-ScheduledTaskAction -Execute $exe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
+  $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
+  Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings | Out-Null
+  try {
+    $before = (Get-ScheduledTaskInfo -TaskName $name).LastRunTime
+    Start-ScheduledTask -TaskName $name
+    for ($i=0;$i -lt 16;$i++) {
+      Start-Sleep -Milliseconds 500
+      $info = Get-ScheduledTaskInfo -TaskName $name
+      if ($info.LastRunTime -le $before -or (Get-ScheduledTask -TaskName $name).State -ne 'Ready') { continue }
+      if ($info.LastTaskResult -eq 7311) { return $true }
+      if ($info.LastTaskResult -eq 7312) { return $false }
+      break
+    }
+  } finally {
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false | Out-Null
+  }
+}
 function Get-JarvisRestartState {
   $signals = [ordered]@{wu=$null;cbs=$null;system=$null}
   try { $signals.wu = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop } catch {}
@@ -107,8 +140,18 @@ function Get-JarvisRestartState {
     } catch {}
     if ($attempt -eq 0) { Start-Sleep -Milliseconds 500 }
   }
+  if ($null -eq $signals.system -and $signals.Values -notcontains $true) {
+    $signals['desktop'] = 'unavailable'
+    try {
+      $localFlag = Get-JarvisDesktopRestart
+      if ($localFlag -is [bool]) {
+        $signals.system = $localFlag
+        $signals.desktop = 'verified'
+      }
+    } catch {}
+  }
   $script:restartSignals = $signals
-  if ($signals.Values -contains $true) { return $true }
+  if ($signals.wu -eq $true -or $signals.cbs -eq $true -or $signals.system -eq $true) { return $true }
   if ($signals.Values -contains $null) { return $null }
   return $false
 }

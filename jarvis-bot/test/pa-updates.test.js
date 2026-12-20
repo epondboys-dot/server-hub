@@ -84,3 +84,9 @@ test('failed persistence prevents installs and blocked requests release their fo
   assert.match(await send(await preview(),{worker:async()=>'@@install blocked'}),/blocked before install/);
   assert.match(await send(await preview()),/restart needed/);
 });
+test('PA update preview explains missing restart evidence and never installs',async()=>{
+  const {send,report,calls}=setup();
+  report.rebootPending=null;
+  assert.match(await send('install pa update 7zip.7zip'),/restart status is unknown.*Nothing installed/);
+  assert.equal(calls.length,0);
+});

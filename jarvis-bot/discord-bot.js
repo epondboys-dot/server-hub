@@ -1193,6 +1193,7 @@ async function librarianCommand(action, channel){
   }
   return L.status();
 }
+const publishHealth=health.alertPublisher();
 let healthRun;
 function collectHealth(){
   return healthRun ||= health.collect(cfg,tasks.workerOp).finally(()=>{healthRun=null;});
@@ -1202,8 +1203,7 @@ setInterval(async () => {
   try {
     lastHealth = await collectHealth();
     await require('./operations-watch').readings(cfg,lastHealth);
-    const a = health.alerts(lastHealth);
-    if (a.length) send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`).catch(() => {});
+    await publishHealth(lastHealth, async a=>send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`)).catch(()=>console.error("Health alert delivery failed. Will retry next check."));
   } catch (e) { console.error('health:', e.message); }
   // Dec 16: Drive files for the brain (every 10 minutes at most) and backend state, posted only when it changes.
   require('./brain-drive').shared().refresh(cfg).catch(e=>console.error('brain drive:',e.message));
