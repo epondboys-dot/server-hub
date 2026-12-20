@@ -65,3 +65,13 @@ test('missing restart evidence cannot produce a normal health summary',()=>{
   assert.match(h.format(report),/missing Windows Update system info/);
   assert.doesNotMatch(h.format(report)+h.oneLine(report),/normal range|all normal/);
 });
+test('recent boot and another restart requirement are separate readings',()=>{
+  const h=require('../health');
+  const readings=(extra={})=>h._test.pcReadings({uptimeHours:0,rebootPending:null,restartSignals:{wu:false,cbs:false,system:null},...extra},h._test.T({}),'pa');
+  const value=(key,extra)=>readings(extra).find(r=>r.key==='pa.'+key).value;
+  assert.equal(value('uptime'),'under 1 h');
+  assert.equal(value('uptime',{uptimeMinutes:2}),'2 min');
+  assert.match(value('reboot'),/unknown.*both registry flags clear/);
+  assert.equal(value('reboot',{rebootPending:true}),'pending');
+  assert.doesNotMatch(value('reboot',{restartSignals:{wu:null,cbs:false,system:null}}),/flags clear/);
+});

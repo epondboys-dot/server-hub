@@ -99,7 +99,14 @@ function Get-JarvisRestartState {
   $signals = [ordered]@{wu=$null;cbs=$null;system=$null}
   try { $signals.wu = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' -ErrorAction Stop } catch {}
   try { $signals.cbs = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' -ErrorAction Stop } catch {}
-  try { $signals.system = (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired } catch {}
+  # Retry one transient COM failure. A missing value never counts as a clear reading.
+  for ($attempt = 0; $attempt -lt 2; $attempt++) {
+    try {
+      $value = (New-Object -ComObject Microsoft.Update.SystemInfo -ErrorAction Stop).RebootRequired
+      if ($value -is [bool]) { $signals.system = $value; break }
+    } catch {}
+    if ($attempt -eq 0) { Start-Sleep -Milliseconds 500 }
+  }
   $script:restartSignals = $signals
   if ($signals.Values -contains $true) { return $true }
   if ($signals.Values -contains $null) { return $null }
@@ -413,6 +420,7 @@ switch ($action) {
           @{ name = $_.FriendlyName; health = "$($_.HealthStatus)"; temp = $r.Temperature; wear = $r.Wear } }) } catch {}
     try { $h.volumes = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.Size -gt 0 } | ForEach-Object { @{ drive = "$($_.DriveLetter):"; freeGB = [math]::Round($_.SizeRemaining / 1GB); sizeGB = [math]::Round($_.Size / 1GB) } }) } catch {}
     try { $os = Get-CimInstance Win32_OperatingSystem; $h.memFreeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1); $h.memTotalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+          $h.uptimeMinutes = [math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalMinutes)
           $h.uptimeHours = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
           $h.bootTimeMs = ([DateTimeOffset]$os.LastBootUpTime).ToUnixTimeMilliseconds() } catch {}
     try { $h.cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average } catch {}

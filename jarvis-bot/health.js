@@ -187,9 +187,12 @@ function pcReadings(j, t, P) {
   if (P === 'pa') r.push({ key: P + '.autologon', label: 'Automatic sign-in', value: j.autoLogonEnabled === true ? 'enabled (next boot not tested)' : j.autoLogonEnabled === false ? 'disabled' : 'not reported by this worker', level: j.autoLogonEnabled === false ? WARN : INFO });
   if (P === 'pa') r.push({ key: P + '.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
   const missing=require('./software-updates').restartGaps(j);
+  const flagsClear=j.restartSignals?.wu===false&&j.restartSignals?.cbs===false;
+  const detail=flagsClear&&missing?' · both registry flags clear. Check Windows Update before another restart.':'';
+  const minutes=Number.isSafeInteger(j.uptimeMinutes)&&j.uptimeMinutes>=0?j.uptimeMinutes:null;
   r.push({ key: P + '.reboot', label: 'Windows restart', value: j.rebootPending === true ? 'pending' :
-    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : ''), level: j.rebootPending === false ? INFO : WARN });
-  if (j.uptimeHours != null) r.push({ key: P + '.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
+    j.rebootPending === false ? 'no restart flag (updates checked separately)' : 'unknown' + (missing ? ' (missing ' + missing + ')' : '')+detail, level: j.rebootPending === false ? INFO : WARN });
+  if (j.uptimeHours != null) r.push({ key: P + '.uptime', label: 'Up', value: minutes!==null&&minutes<60 ? minutes+' min' : j.uptimeHours<1 ? 'under 1 h' : j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   return r;
 }
 
