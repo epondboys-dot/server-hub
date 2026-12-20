@@ -45,3 +45,21 @@ test('watch tracks new local coding families outside the top three and ignores r
   assert.deepEqual(d.catalog.map(x=>x.model),['muse-glimmer-1.5:30b']);
   assert.ok(d.configured.includes('inkling-2-mini'));
 });
+
+test('large releases stay visible without crowding out practical local candidates',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.homedir(),'radar-'));
+  const d=await w.refresh({},{dir,now:1,fetchText:async url=>{
+    if(url.includes('github'))return '[]';
+    if(url.includes('sort=newest'))return '<a href="/library/recent">';
+    const name=url.split('/').at(-2);
+    const gb=name==='deepseek-v4.1-flash'?'511GB':name==='deepseek-coder-v2'?'8.9GB':'19GB - 20GB';
+    return '<a href="/library/'+name+':latest">0123456789ab '+gb+' Text input</a>';
+  }});
+  d.changes=['deepseek-v4.1-flash:latest','deepseek-coder-v2:latest'];
+  assert.equal(d.configured.length,9);
+  assert.match(w.report(d),/deepseek-v4.1-flash 511 GB/);
+  assert.doesNotMatch(w.report(d,true),/511 GB|deepseek-v4.1-flash:latest/);
+  assert.match(w.report(d,true),/1 newly observed local/);
+  assert.deepEqual(d.catalog.find(r=>r.model==='deepseek-coder-v2:latest').roles,['repair']);
+  assert.match(w.report(d),/devstral-small-2:latest/);
+});

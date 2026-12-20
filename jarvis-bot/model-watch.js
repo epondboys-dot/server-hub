@@ -37,7 +37,7 @@ function tags(html,name) {
     const sizes=[...label.matchAll(/(\d+(?:\.\d+)?)\s*(GB|MB)\b/gi)].map(m=>Number(m[1])*(m[2].toUpperCase()==='MB'?0.001:1));
     if(!hash || !sizes.length || /\bcloud\b/i.test(label)) continue;
     const gb=Math.max(...sizes);
-    const roles=/embed/i.test(name)?['embeddings']:[gb<=10?'fast':'agent',...(/image input/i.test(label)?['vision']:[])];
+    const roles=/embed/i.test(name)?['embeddings']:[...(/coder|devstral/.test(name)?['repair']: [gb<=10?'fast':'agent']),...(/image input/i.test(label)?['vision']:[])];
     rows.set(model,{model,hash,gb,roles});
   }
   return [...rows.values()].slice(0,100);
@@ -53,8 +53,8 @@ let pending;
 async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
   if(cfg.MODEL_WATCH==='off') return null;
   const last=read(dir,'watch.json');
-  const configured=[...new Set((cfg.MODEL_WATCH_FAMILIES||'qwen4,muse-glimmer-1.5,inkling-2-mini,flint-1.1,gemma4,qwen3-embedding')
-    .split(',').map(s=>s.trim()).filter(s=>family.test(s)))].slice(0,6);
+  const configured=[...new Set((cfg.MODEL_WATCH_FAMILIES||'qwen4,muse-glimmer-1.5,inkling-2-mini,flint-1.1,gemma4,qwen3-embedding,deepseek-v4.1-flash,deepseek-coder-v2,devstral-small-2')
+    .split(',').map(s=>s.trim()).filter(s=>family.test(s)))].slice(0,9);
   if(last.checked && now>=last.checked && now-last.checked<86400000 &&
     JSON.stringify(last.configured)===JSON.stringify(configured)) return last;
   if(pending) return pending;
@@ -86,11 +86,20 @@ async function refresh(cfg,{dir=directory(),now=Date.now(),fetchText=get}={}) {
 }
 function report(data,brief=false) {
   if(!data)return 'Public model watch is off.';
-  const list=data.catalog.filter(r=>r.gb<=38 && !r.model.endsWith(':latest')).sort((a,b)=>a.gb-b.gb);
+  const minimum=new Map();
+  for(const row of data.catalog){
+    const name=row.model.split(':')[0];
+    minimum.set(name,Math.min(minimum.get(name)??Infinity,row.gb));
+  }
+  const oversized=[...minimum].filter(([,gb])=>gb>38);
+  const fit=data.catalog.filter(r=>r.gb<=38);
+  const changes=data.changes.filter(tag=>fit.some(r=>r.model===tag));
+  const list=fit.slice().sort((a,b)=>a.gb-b.gb||Number(a.model.endsWith(':latest'))-Number(b.model.endsWith(':latest')));
   const picks=[...new Set(list.map(r=>r.model.split(':')[0]))].map(name=>list.find(r=>r.model.startsWith(name+':')));
-  return ['Model watch · '+new Date(data.checked).toISOString().slice(0,10)+' · '+data.changes.length+' newly observed tags or revisions',
+  return ['Model watch · '+new Date(data.checked).toISOString().slice(0,10)+' · '+changes.length+' newly observed local tags or revisions up to 38 GB',
     data.errors.length && 'Incomplete scan, cached results possible · '+data.errors.join(', '),
-    data.changes.length && data.changes.slice(0,6).join(', '),
+    changes.length && changes.slice(0,6).join(', '),
+    !brief && oversized.length && 'Over 38 GB (smallest observed download): '+oversized.map(([name,gb])=>name+' '+gb+' GB').join(', '),
     'Recent library listings · '+data.listed.slice(0,5).join(', '),
     ...(!brief?picks.map(r=>r.model+' · '+r.gb+' GB · possible '+r.roles.join('/')+' · '+r.hash+
       (r.observedAt===data.checked?'':' · cached')):[]),
