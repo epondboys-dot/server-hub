@@ -480,7 +480,7 @@ Router practice and the held-out comparison reject extra steps, revisions or tas
 Keep restricted project names and aliases such as gym, X three and BTB out of voice and main learning. Use the appropriate project channel and typed requests. Separate project learning settings still apply.
 Ask “How’s X3 doing?” in owner HQ for standing goal progress. A new goal has one repair per cycle shared between tests and review. A corrected commit gets fresh checks and can receive a second paid review.
 Proposed next steps need fresh planning. A saved plan waiting for idle time resumes automatically when eligible. Interrupted agent runs require review.
-In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. These are historical observations. Use the recorded suite and age when explaining them.
+In owner HQ, “How are my projects doing?” summarizes recorded checks, recurring failures, waiting reviews, and weekly autopilot build results. Suggested checks come from repeated categories within one goal. Reproduce before inferring a common cause. These are historical observations. Use the recorded suite and age when explaining them.
 For newly confirmed local projects with local help on, Ollama can recommend tracked filenames for paid planning, including planning-only Bridges and Trading. Remote PA PC and Base44 plans skip this step. Details show suggestions. File overlap measures relevance only. The project report includes all projects even without check history.
 Autopilot status shows the rolling paid attempt allowance. Manual requests are separate. Each retry, fallback and review consumes an attempt. Subscription usage can differ.
 
