@@ -55,3 +55,30 @@ test('work expands the phone sheet before scrolling and folding resets the scrol
   assert.equal(nodes['#sheet'].scrollTop,0);
   assert.ok(html.includes('body.bare:not([data-layout=tall]) #sheet'));
 });
+
+test('a phone app switch keeps one pending answer silent, preserves the next draft and respects lock',async()=>{
+  for(const locked of [false,true]){
+    const nodes={},noop=()=>{};
+    let complete,calls=0,spoken=0;
+    const ctx={pendingAsk:null,voiceVersion:0,generation:1,chat:[],thinking:0,selected:'all',focus:{kind:'chat'},
+      recorder:null,voiceRequest:null,openingMic:false,data:{projects:[]},layout:'tall',
+      $:id=>nodes[id]||=( {hidden:true,value:'',blur:noop,classList:{add:noop,remove:noop}} ),
+      document:{hidden:false},questionView:()=>null,headers:noop,go:noop,notice:noop,caption:noop,
+      ackFor:()=> 'Working',md:(el,text)=>{el.textContent=text;},mentioned:()=>[],renderPanel:noop,
+      unlockAudio:noop,AbortSignal,say:()=>spoken++,fetch:()=>{calls++;return new Promise(r=>{complete=r;});}};
+    vm.runInNewContext(block('async function askJarvis(', "$('#question').onfocus"),ctx);
+    const input=ctx.$('#question');
+    const pending=ctx.askJarvis('first');
+    input.value='next';
+    ctx.$('#ask').onsubmit({preventDefault:noop});
+    assert.equal(calls,1);
+    assert.equal(input.value,'next');
+    ctx.voiceVersion++; // stopVoice runs when the page is hidden, then the owner returns
+    if(locked){ctx.generation++;ctx.chat.length=0;ctx.pendingAsk=null;}
+    complete({ok:true,json:async()=>({text:'answer'})});
+    await pending;
+    assert.equal(spoken,0);
+    assert.equal(ctx.pendingAsk,null);
+    assert.deepEqual(ctx.chat.map(row=>row.text),locked?[]:['first','answer']);
+  }
+});

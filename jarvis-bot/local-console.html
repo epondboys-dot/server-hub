@@ -308,7 +308,7 @@ const store={
 };
 let token='',data=null,selected='all',mode='status',generation=0,loading=false,deadline=0;
 let device=remote?store.get('jarvis.device'):'',pairTimer,pairUntil=0,paired=false;
-let recorder=null,micTimer,voiceRequest,voiceVersion=0;
+let openingMic=false,recorder=null,micTimer,voiceRequest,voiceVersion=0;
 const element=(tag,text,cls='')=>{
   const node=document.createElement(tag);
   node.className=cls;node.textContent=text;return node;
@@ -374,7 +374,7 @@ async function rememberDevice(){
   }catch{}
 }
 function stopVoice(){
-  ++voiceVersion;
+  ++voiceVersion;openingMic=false;
   clearTimeout(micTimer);
   if(recorder?.state==='recording')recorder.stop();
   recorder?.stream.getTracks().forEach(t=>t.stop());
@@ -386,7 +386,7 @@ function stopVoice(){
 function lock(reason='',revoke=true){
   release(revoke);clearAsset();stopVoice();
   if(converse)setConverse(false);
-  chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
+  pendingAsk=null;chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
   $('#work').hidden=true;$('#work').title='';$('#work').removeAttribute('aria-label');$('#workText').textContent='';$('#network').hidden=true;document.body.classList.remove('working');
   document.body.dataset.focus='all';
   generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
@@ -1447,6 +1447,7 @@ async function openAsset(p,item){
 }
 // ── chat ──
 const chat=[];
+let pendingAsk=null;
 let audioCtx,audioSource,speakOn=store.get('jarvis.voice')==='on';
 $('#voice').setAttribute('aria-pressed',String(speakOn));
 function unlockAudio(){
@@ -1528,12 +1529,15 @@ async function askJarvis(q,spoken=false){
   $('#bubble').classList.add('thinking');$('#bubble').textContent=ack;
   caption(q,ack);
   thinking=1;
-  const version=++voiceVersion,epoch=generation;
+  // Backgrounding cancels sound, but a submitted question can still finish silently.
+  const version=voiceVersion,epoch=generation,request={};
+  pendingAsk=request;
   try{
     const r=await fetch('/ask',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({question:q,spoken}),signal:AbortSignal.timeout(80000)});
-    if(version!==voiceVersion)return;
+    if(pendingAsk!==request||epoch!==generation)return;
     const body=r.ok?await r.json():null;
-    if(version!==voiceVersion||epoch!==generation)return;
+    if(pendingAsk!==request||epoch!==generation)return;
+    if(r.status===401||r.status===403)return lock("Session ended. Reopen the brain.");
     const text=body?body.text:{404:'Chat needs a Jarvis update. Send `update` in HQ.',429:'Still answering your last question.',401:'Session ended. Reopen the brain.'}[r.status]||'Jarvis couldn\'t answer right now. Try again, or send it in HQ.';
     const full=body&&typeof body.full==='string'?body.full:'';
     $('#bubble').classList.remove('thinking');md($('#bubble'),text);
@@ -1543,14 +1547,16 @@ async function askJarvis(q,spoken=false){
     for(const p of hits){const reg=regionOf(p.key);if(reg)burst[reg.i]=1.8;}
     // Asked from the brain: fly to the one project the answer is about. Asked in Talk: stay in the conversation.
     if(focus.kind==='chat')renderPanel();
-    if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(version===voiceVersion&&epoch===generation&&focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
+    if(hits.length===1&&r.ok&&askedFrom!=='chat')setTimeout(()=>{if(!pendingAsk&&chat.at(-1)?.text===text&&version===voiceVersion&&epoch===generation&&focus.kind==='chat')go({kind:'project',key:hits[0].key});},1400);
 
-    if(r.ok&&!document.hidden)say(text);
-  }catch{if(version===voiceVersion){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';caption(q,$('#bubble').textContent);}}
-  finally{thinking=Math.min(thinking,.4);}
+    if(r.ok&&version===voiceVersion&&!document.hidden)say(text);
+  }catch{if(pendingAsk===request&&epoch===generation){$('#bubble').classList.remove('thinking');$('#bubble').textContent='No answer in time. If it started something, the result will post in HQ.';caption(q,$('#bubble').textContent);}}
+  finally{if(pendingAsk===request){pendingAsk=null;thinking=Math.min(thinking,.4);}}
 }
 $('#ask').onsubmit=e=>{
   e.preventDefault();
+  if(pendingAsk)return notice('Waiting for the last answer. Your draft has not been sent.');
+  if(openingMic||recorder||voiceRequest)return notice('Finish or cancel voice input first. Your draft has not been sent.');
   const q=$('#question').value.trim();
   if(!data)return notice('Still connecting to Jarvis…');
   if(!$('#network').hidden){refresh();return notice('Reconnecting. Your message has not been sent.');}
@@ -1655,8 +1661,9 @@ async function openMic(){
   return navigator.mediaDevices.getUserMedia({audio:base});
 }
 async function listen(){
+  openingMic=true;
   const version=voiceVersion;
-  $('#question').value='';notice('');
+  notice('');
   $('#micline').classList.remove('keep');
   let stream;
   try{
@@ -1664,6 +1671,7 @@ async function listen(){
     try{if(navigator.audioSession)navigator.audioSession.type='play-and-record';}catch{}
     stream=await openMic();
     if(version!==voiceVersion){stream.getTracks().forEach(t=>t.stop());return;}
+    openingMic=false;
     const track=stream.getAudioTracks()[0],name=micName(track?.label);
     const rec=recorder=new MediaRecorder(stream),chunks=[];
     rec.ondataavailable=e=>{if(version===voiceVersion&&e.data.size)chunks.push(e.data);};
@@ -1685,7 +1693,7 @@ async function listen(){
         if(res.status===422)throw {reason:(await res.json().catch(()=>({}))).reason||'failed'};
         if(!res.ok)throw {reason:res.status===429?'busy':'failed'};
         const result=await res.json();
-        if(version===voiceVersion){showRec(null);askJarvis(result.text,true);}
+        if(version===voiceVersion){voiceRequest=null;showRec(null);askJarvis(result.text,true);}
       }catch(e){
         if(version!==voiceVersion)return;
         showRec(null);
@@ -1728,8 +1736,9 @@ $('#recPause').onclick=()=>{
 };
 $('#mic').onclick=()=>{
   unlockAudio();
+  if(pendingAsk)return notice('Wait for the last answer before recording.');
   if(recorder){if(recorder.state!=='inactive'){showRec('listen','Got it…');recorder.stop();}return;}
-  if(voiceRequest){stopVoice();notice('Cancelled.');return;}
+  if(openingMic||voiceRequest){stopVoice();notice('Cancelled.');return;}
   if(focus.kind==='project'&&['x3','bridges','bridges-test'].includes(focus.key)){
     notice('Voice stays off for X3 and Bridges (privacy). Type the question, or go back to the brain first.');return;
   }
@@ -1805,7 +1814,7 @@ function poll(){
 poll();
 setInterval(stamp,5000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();pointers.clear();lastTap=pinch=0;
-    if($('#bubble').classList.contains('thinking')){
+    if(!pendingAsk&&$('#bubble').classList.contains('thinking')){
       $('#bubble').classList.remove('thinking');thinking=0;
       $('#bubble').textContent='Interrupted. Check HQ for the result before resending.';
       notice($('#bubble').textContent);
