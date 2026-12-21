@@ -170,6 +170,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `exam review <model>` compares short and long answers on the same local review cases. Omit the tag for the current brain.
 
+### exam lab
+
+- `exam lab` tests repairs on 12 temporary projects with hidden checks and one retry. Compares the brain with the repair specialist when configured. Add a local tag to choose another comparison.
+
 ### exam baseline
 
 - `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.
@@ -586,6 +590,13 @@ Reference solutions and a check of every test live in test/exam-cases.test.js.
 ```text
 Synthetic only. Each pair changes one decisive fact. The model selects a next step and
 cites the evidence that distinguishes it. Nothing here has access to action handlers.
+```
+
+### exam-lab.js
+
+```text
+Disposable coding trials on synthetic integer policies. The model proposes one return line.
+Only normalized numeric bounds and allowlisted operators enter a fixed function template.
 ```
 
 ### exam-python.js
