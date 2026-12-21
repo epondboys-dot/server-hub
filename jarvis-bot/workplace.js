@@ -188,6 +188,15 @@ const PROMPTS={
 
 function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',repairModel=model,repairAsk=ask,research,teach,now=Date.now}={}){
   let state;
+  function agentModel(){
+    return require('./draft-trials').tag({OLLAMA_AGENT_MODEL:model()})||'unattributed';
+  }
+  function activeGrades(agent,available){
+    const grades=currentGrades(agent,available);
+    if(agent.job==='build')return grades;
+    const tag=agentModel();
+    return Object.fromEntries(Object.entries(grades).filter(([,g])=>g.model===tag));
+  }
   function load(){
     if(state)return state;
     try{state=JSON.parse(fs.readFileSync(file,'utf8'));}catch{state=null;}
@@ -299,7 +308,12 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
     if(['paused','declined'].includes(a.status))throw Error('Agent is '+a.status+'. No audit started.');
     const available=relevant(a,all);
-    a.graded=currentGrades(a,available);
+    a.graded=activeGrades(a,available);
+    const tag=agentModel();
+    if(a.job!=='build'&&a.auditModel!==tag){
+      delete s.announced[a.id];
+      a.auditModel=tag;
+    }
     const todo=available.filter(l=>!(fresh&&a.graded?.[l.id])&&
       (!routed||coding.route(Object.values(s.agents),l)===id))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
@@ -318,6 +332,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       try{r=await grade(a,l,all,canRetry,routed);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
+      if(a.job!=='build'){
+        if(agentModel()!==tag)break;
+        r.model=tag;
+      }
       if(budget&&r.unavailable)budget.left++;
       // Manual rechecks can show a new result, but cannot rewrite a first trial
       // or remove the teacher evidence that informed a later drill.
@@ -334,6 +352,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       results.push([l.id,a.graded[l.id]]);
     }
     a.score=scoreOf(a.graded);
+    if(a.job!=='build'&&tag!==agentModel())a.score={runs:0,passed:0};
     if(!qualified(a,a.score))delete s.announced[a.id];
     if(a.job==='build')Object.assign(a,builderStats(a.graded));
     a.audited=now();
@@ -447,14 +466,16 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return Object.values(rows).sort((a,b)=>b.runs-a.runs);
   }
 
-  function summary(all,usage){
+  function summary(all,usage,tasks=[]){
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>{
       const available=relevant(a,all),min=a.by==='discovery'?discovery.minimum:a.scope?0:JOBS[a.job]?.min||1;
       const count=a.by==='discovery'?discovery.matches(a,available).length:available.length;
-      const grades=currentGrades(a,available),score=scoreOf(grades);
+      const grades=activeGrades(a,available),score=scoreOf(grades);
       return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status==='proposed'&&count<min?'collecting':a.status,min,lessons:count,score,
+      ...(a.job!=='build'?{auditModel:agentModel()}:{}),
+      ...(a.job==='plans'?{drafts:require('./draft-trials').scores(tasks,a.project,agentModel())}:{}),
       ...(a.job==='build'?builderStats(grades):{}),
       ...(a.scope?{recoveries:require('./edit-trials').recoveries(grades,repairModel()),syntax:require('./edit-trials').syntax(grades,repairModel()),reconstructions:require('./edit-trials').files(grades,repairModel()),trials:require('./edit-trials').progress(grades,repairModel()),tutoring:!!a.tutoring,taught:Object.values(grades).filter(g=>g.teacher).length,
         reused:Object.values(grades).filter(g=>g.drills?.length).length,unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),
@@ -468,7 +489,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       managers:[
         {name:'Builder manager',line:agents.filter(a=>a.status==='proposed').length+' waiting for your approval · '+Object.values(byJob).reduce((n,x)=>n+x,0)+' audit lessons'},
         {name:'Context manager',line:'Up to two other examples per project and job. Builder edits stay blind. Owner-accepted local answers available as context only: '+all.filter(l=>l.contextOnly).length},
-        {name:'Auditor',line:agents.reduce((n,a)=>n+a.score.runs,0)+' graded runs · '+agents.filter(a=>a.ready).length+' ready for promotion'},
+        {name:'Auditor',line:agents.reduce((n,a)=>n+a.score.runs,0)+' graded runs · '+agents.filter(a=>a.ready).length+' ready for owner review'},
         {name:'Cost manager',line:cost.reduce((n,r)=>n+r.runs,0)+' paid builder runs in 14 days'+(cost[0]?' · most on '+cost[0].project+' '+JOBS[cost[0].job].label.toLowerCase():'')},
       ]};
   }
@@ -481,6 +502,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
+        (a.auditModel&&a.auditModel!=='unattributed'?' · '+a.auditModel:'')+
+        require('./draft-trials').report(a.drafts)+
         (a.syntax?.total?' - JS syntax '+a.syntax.passed+'/'+a.syntax.total+' first try, '+a.syntax.recovered+' recovered on retry':'')+
         (a.reconstructions?.total?' - verified files reproduced '+a.reconstructions.passed+'/'+a.reconstructions.total:'')+
         (a.recoveries?.total?' - comparison retries passed '+a.recoveries.passed+'/'+a.recoveries.total:'')+
@@ -498,7 +521,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
         (a.practice?.misses>=2?' · boundary misses on '+a.practice.misses+' revisions':'')+
         (a.practice?.assisted?' · with reminder '+a.practice.assistedPassed+'/'+a.practice.assisted:'')+
         (a.pairs||[]).map(p=>' | '+p.tag+' paired edits: with reminder only '+p.withOnly+', without only '+p.withoutOnly+', both '+p.both+', neither '+p.neither).join('')+
-        (a.ready?' · **ready for promotion**':'')));
+        (a.ready?' · **ready for owner review**':'')));
     }
     if(!sum.agents.length)lines.push('No agents yet. `workplace propose` asks the Builder manager to look for jobs with enough lessons.');
     if(sum.agents.some(a=>a.status==='proposed'))lines.push('`approve agent <id>` starts one in shadow mode; `decline agent <id>` turns it down.');
