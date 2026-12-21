@@ -1380,6 +1380,13 @@ setInterval(()=>{
   // Claim each check only while idle. The scheduler allows nine minutes of catch-up.
   const readyForCheck=()=>!busy&&!examRunner?.running()&&!heat.blocks('background');
   if(process.platform==='darwin'&&readyForCheck()&&!tasks.busyLabel()){
+    run('offsite',()=>tasks.exclusive('encrypted backup',async()=>{},async()=>{
+      try{return await require('./offsite').run(cfg);}
+      catch{
+        await send(await homeChannel(),'Encrypted backup failed. Check age, the recipient, input files, Drive access and the 5 MiB upload limit.');
+        throw Error('Backup unavailable');
+      }
+    }));
     for(const key of ['selfcheck','quiz'])run(key,()=>tasks.exclusive('nightly '+key,async()=>{},()=>
       require('./nightly-check').check(key,{
         repo:HUB_CLONE,version:installedVersion(),cfg,idle:readyForCheck,
