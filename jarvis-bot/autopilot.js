@@ -78,6 +78,20 @@ const eligible=(job,t)=>canEdit(job.name,job.goal,job.isolated) && t?.repo===job
   /\nREADY FOR LOCAL CHECKS\s*$/.test(t.plan) && !/NEEDS OWNER|WRONG PROJECT:|GOAL COMPLETE/i.test(t.plan) &&
   matchesSuite(job,t.workflow);
 
+// Owner-confirmed authority, separate from mutable progress. This catches
+// accidental state drift, not a hostile writer with access to the state file.
+function authority(j){
+  return JSON.stringify([j.key,j.name,j.repo,j.user,j.channel,j.goal,j.after,
+    j.isolated,j.engines,j.layoutCheck,j.drafts,j.independentReview,j.goalReview,
+    j.reviewRepair,j.localPrep,j.planAssist,j.localRetry,j.evidenceRequired]);
+}
+function recordAuthority(j){
+  j.consent={scope:require('node:crypto').createHash('sha256').update(authority(j)).digest('hex'),until:j.until};
+}
+function authorized(j){
+  return !!j?.consent && Number.isFinite(j.until) && j.until<=j.consent.until &&
+    require('node:crypto').createHash('sha256').update(authority(j)).digest('hex')===j.consent.scope;
+}
 function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=()=>[],savedOnly=false}) {
   const pending=new Map();
   let active=null;
@@ -167,7 +181,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     }
     return 'waiting for '+name+' merge or goal completion';
   }
-  const live=j=>!j.paused && j.until>now() && state.autopilot?.jobs[j.name]===j && !dependency(j);
+  const live=j=>authorized(j) && !j.paused && j.until>now() && state.autopilot?.jobs[j.name]===j && !dependency(j);
   const blocked=t=>!t.merged && !t.dismissed && (['planning','planned','working','interrupted'].includes(t.status) ||
     (t.status==='done' && !t.empty && t.kind==='plan'));
   function competingWork(j,except) {
@@ -261,7 +275,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   function summary() {
     const lines=jobs().map(j=>{
       const t=state.tasks[j.task];
-      const progress=[j.name,status(j),j.count+'/3',j.task,t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
+      const progress=[j.name,status(j),!authorized(j)?'Security hold: request a new goal':j.drafts?'Reviewed draft allowed':canEdit(j.name,j.goal,j.isolated)?'Local branch only':'Plan only',j.count+'/3',j.task,t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
       if(t?.repair?.finished && evidence.verified(t)) progress.push('retest passed');
       if(t?.merged && status(j)==='ready') progress.push('next step queued');
       return progress.filter(Boolean).join(' · ');
@@ -270,7 +284,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     return lines.join('\n');
   }
   function renewable(j) {
-    if(!j || j.paused || j.inFlight || active===j || j.checkpoint || !j.key ||
+    if(!authorized(j) || j.paused || j.inFlight || active===j || j.checkpoint || !j.key ||
       projects[j.name]!==j.repo || dependency(j) || competingWork(j) ||
       !(j.until<=now() || j.count>=3)) return false;
     const t=state.tasks[j.task];
@@ -393,6 +407,16 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const start=proposal(isolated?'start autopilot for crease: '+isolated[1]:drafts?'start autopilot for '+drafts[1]+': '+drafts[2]:text);
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
+    if(/^(security station|security status|police station)[?!.]*$/i.test(text)){
+      const lines=jobs().filter(j=>j.channel===channel && j.user===user && names.includes(j.name)).map(j=>{
+        const scope=!authorized(j)||projects[j.name]!==j.repo?'HOLD - request a fresh goal':
+          j.paused?'Paused':j.until<=now()?'Expired':!canEdit(j.name,j.goal,j.isolated)?'Plan only':
+          j.drafts?'Local checks + independently reviewed draft':'Local branch only';
+        return j.name+' - '+scope;
+      });
+      return ['**Security station | Autopilot**',...(lines.length?lines:['No standing goals for you here.']),
+        'No automatic merge or deployment. Trading stays plan only. Use `pause autopilot` to stop standing goals.',budget()].join('\n');
+    }
     const key=channel+'/'+user;
     const accept=/^(?:accept|verify) completion (T\d+)[.!]?$/i.exec(text);
     if(accept){
@@ -499,6 +523,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
           j.count=0;
           delete j.drafts;
           j.until=now()+7*DAY;
+          recordAuthority(j);
         }
         save();
         return 'Renewed for seven days · '+p.list.join(', ')+'. Milestones and daily limits retained.';
@@ -510,6 +535,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         state.autopilot.jobs[name]={name,repo,goal:p.goals[name],evidenceRequired:true,user,channel,count:0,until:now()+7*DAY,after,recovery:true,drafts:p.drafts===true,isolated:p.isolated===true,
           goalReview:true,independentReview:true,reviewRepair:true,continuity:true,localPrep:true,planAssist:true,localRetry:true,setupRecovery:true,saveForSetup:true,engines:name==='retro'?p.engines:[],
           layoutCheck:name==='retro' && p.layoutCheck,key:require('node:crypto').randomUUID()};
+        recordAuthority(state.autopilot.jobs[name]);
         if(p.ordered) after={name,repo,key:state.autopilot.jobs[name].key,requireEvidence:true,verifyMerge:true};
       }
       save();
@@ -558,8 +584,17 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true,recheck,publish,restingUntil=()=>0}) {
     if(active || !state.autopilot || !idle() || !agentsReady() || !available()) return;
     const a=state.autopilot;
-    const queue=queueFor(jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
-      projects[job.name]===job.repo));
+    const scoped=jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
+      Object.hasOwn(projects,job.name) && projects[job.name]===job.repo);
+    for(const job of scoped){
+      if(!job.paused && !authorized(job)){
+        job.paused='Security hold: missing or changed approval. Request a new goal.';
+        save();
+        await notify('Autopilot - '+job.name+' - '+job.paused);
+        return;
+      }
+    }
+    const queue=queueFor(scoped.filter(authorized));
     a.starts=queue.starts;
     // The independent reviewer is back, or it will rest 45 minutes or more: then the fallback stages pre-review once,
     // and the task waits for the independent reviewer, which alone can lead to an automatic draft (owner's approval).
@@ -617,7 +652,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     j.inFlight=true;
     try {
       save(); // Fail closed across a restart, including before the task ID is allocated.
-      const allowed=()=>live(j) && active===j;
+      const allowed=()=>live(j) && active===j && projects[j.name]===j.repo && owners.includes(j.user) && j.channel===channel;
       function waitForSetup(label,plan){
         const attempts=j.setupRetries || 0;
         const delay=[30,120][attempts]*60000;
