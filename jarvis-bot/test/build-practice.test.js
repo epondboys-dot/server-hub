@@ -140,6 +140,10 @@ test('approved shadow agent replays a hidden historical correction without writi
   fs.writeFileSync(source,'uncommitted private change');
   const all=[1,2,3,4].map(n=>lesson({...task,id:'T'+n,base,mergedHead}));
   const calls=[];
+  const scoped=practice.exercise(all[0],(r,args)=>git(...args),'src/render.js');
+  assert.equal(scoped.file,'src/render.js');
+  assert.doesNotMatch(scoped.excerpt,/return n/);
+  assert.equal(practice.exercise(all[0],(r,args)=>git(...args),'src/missing/'),null);
   const wp=workplace.create({file,exerciseOf:l=>practice.exercise(l,(r,args)=>git(...args)),
     ask:async q=>{calls.push(q);return '  return n <= 10;\n';},judge:assert.fail});
   await wp.propose(all);
