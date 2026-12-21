@@ -51,7 +51,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### Owner HQ · Workplace shows the agent workplace:
 
-- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
+- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now, including recurring files with three replayable merges.
 
 ### Owner HQ · Sweep summarizes the file sweep
 
@@ -510,6 +510,13 @@ with the existing deploy key and never pushes, merges or touches main. Founders 
 ```text
 Owner-defined local coding agents. Scope is a literal project-relative path,
 never a filesystem argument or an instruction. Approved agents practice only.
+```
+
+### coding-discovery.js
+
+```text
+Discover one recurring source file in verified build history. Proposals only.
+Require three independent merged revisions with replayable edits. No model calls.
 ```
 
 ### coding-teacher.js
