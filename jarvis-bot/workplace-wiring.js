@@ -133,7 +133,10 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
   // them on for the background grading; `node workplace-eval.js 12 --research` tries them.
   const exerciseOf=l=>require("./build-practice").exercise(l,git);
   const repairOf=t=>require('./repair-candidates').exercise(t,dir(t.repo));
-  const wp=workplace.shared({ask,judge,exerciseOf,repairOf,model,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
+  const specialist=require('./repair-specialist');
+  const repairAsk=q=>cfg.OLLAMA_REPAIR_MODEL?specialist.ask(cfg,q,{post}):ask(q);
+  const repairModel=()=>cfg.OLLAMA_REPAIR_MODEL?specialist.model(cfg):model();
+  const wp=workplace.shared({ask,repairAsk,repairModel,judge,exerciseOf,repairOf,model,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
   function usage(since=Date.now()-15*864e5){
     try{return fs.readFileSync(usageFile,'utf8').split('\n').slice(-20000).map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(u=>u&&Date.parse(u.at)>since);}
     catch{return [];}

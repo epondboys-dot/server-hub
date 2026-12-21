@@ -79,6 +79,10 @@ test('autopilot evidence comes from pinned revisions, shadow choice uses only ea
   const repaired=snapshot();
   const overlap=helper.measure(dir,current.checkedHead,repaired,ranked,baseline);
   assert.deepEqual(overlap,{before:current.checkedHead,after:repaired,ranked:true,baseline:false});
+  const pick=ranked.findIndex(item=>item.file==='src/score.js')+1;
+  assert.ok(pick>0);
+  assert.equal(helper.measure(dir,current.checkedHead,repaired,ranked,baseline,pick).specialist,true);
+  assert.equal(helper.measure(dir,current.checkedHead,repaired,ranked,baseline,99).specialist,undefined);
   assert.equal(helper.measure(dir,repaired,repaired,ranked,baseline),null);
   const orig=fs.readFileSync(path.join(dir,'src','score.js'),'utf8');
   fs.writeFileSync(path.join(dir,'src','score.js'),'// inserted\n'+orig);

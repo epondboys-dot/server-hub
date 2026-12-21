@@ -601,13 +601,14 @@ function modelsMaterial() {
     `- Main brain (answers, local agent, planning): ${m.OLLAMA_AGENT_MODEL || base}`,
     `- Fast helper (routing messages, quick chat): ${m.OLLAMA_FAST_MODEL || base}`,
     `- Reviewer (local first-pass review): ${m.OLLAMA_REVIEW_MODEL || m.OLLAMA_AGENT_MODEL || base}`,
+    '- Repair specialist (practice and advisory only): '+(require('./repair-specialist').model(m)||'off'),
     `- Eyes (photos): ${m.OLLAMA_VISION_MODEL || base}`,
     `- Knowledge-base search embeddings: ${EMBED_MODEL}`,
     'Test results and the history of model changes are in docs/MODEL_PLAN.md. `exam <model>` compares another installed model with the brain.'].join('\n');
   return [{ project: 'server-hub', source: 'Jarvis settings', text: mask(text) }];
 }
 function configure(cfg) {
-  MODELS = Object.fromEntries(['OLLAMA_MODEL','OLLAMA_AGENT_MODEL','OLLAMA_FAST_MODEL','OLLAMA_REVIEW_MODEL','OLLAMA_VISION_MODEL']
+  MODELS = Object.fromEntries(['OLLAMA_MODEL','OLLAMA_AGENT_MODEL','OLLAMA_FAST_MODEL','OLLAMA_REPAIR_MODEL','OLLAMA_REVIEW_MODEL','OLLAMA_VISION_MODEL']
     .map(k => [k, String(cfg[k] || '').trim()]));
   const url = cfg.OLLAMA_URL || OLLAMA;
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(url)) throw Error('Knowledge requires local Ollama');

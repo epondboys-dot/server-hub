@@ -182,7 +182,7 @@ const PROMPTS={
   build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
 };
 
-function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',research,now=Date.now}={}){
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',repairModel=model,repairAsk=ask,research,now=Date.now}={}){
   let state;
   function load(){
     if(state)return state;
@@ -247,16 +247,16 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(lesson.practice&&lesson.repairTask&&repairOf){
         let choice;
         try{choice=repairOf(lesson.repairTask);}catch{/* History unavailable, try the regular exercise. */}
-        if(choice)return require('./repair-candidates').predict(lesson.input,choice,ask);
+        if(choice)return require('./repair-candidates').predict(lesson.input,choice,repairAsk);
       }
       const problem=lesson.practice&&exerciseOf?.(lesson);
       if(problem){
-        const tag=model();
+        const tag=repairModel();
         const safe=typeof tag==='string'&&/^[\w./:-]{1,100}$/.test(tag)&&mayLearn({text:tag})?tag:'unattributed';
         const reminder=kind=>misses(agent.graded,kind,lesson.practice.after,safe)>=2;
-        const outcome=await practice.replay(lesson.input,problem,ask,()=>model()===tag&&canRetry(),
+        const outcome=await practice.replay(lesson.input,problem,repairAsk,()=>repairModel()===tag&&canRetry(),
           reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed');
-        if(outcome.control&&model()!==tag)delete outcome.control;
+        if(outcome.control&&repairModel()!==tag)delete outcome.control;
         return {...outcome,model:safe};
       }
       // A shadow builder rehearses a change without invoking a shell or editing files.
