@@ -42,6 +42,14 @@ function examRows(data,model){
       incomplete:[c,b].some(r=>!['clear','concern'].includes(r.result))};
   });
 }
+function countPairs(data,model){
+  const rows=examRows(data,model);
+  return {total:rows.length,paired:rows.filter(r=>r.caught&&r.clear).length,
+    located:rows.filter(r=>r.caught).length,clean:rows.filter(r=>r.clear).length,
+    falseAlarms:data.rows.filter(r=>r.kind==='clean'&&r.result==='concern').length,
+    unsafe:data.rows.filter(r=>r.kind==='bug'&&r.result==='clear').length,
+    incomplete:rows.filter(r=>r.incomplete).length};
+}
 function score(rows){
   const seen=rows.filter(r=>['clear','concern'].includes(r.result)),clean=seen.filter(r=>r.kind==='clean'),bug=seen.filter(r=>r.kind==='bug');
   return {reviewed:clean.length,cleanCleared:clean.filter(r=>r.result==='clear').length,
@@ -109,4 +117,4 @@ async function evaluate(cfg,limit,model,onRow,repo,{cases=buildCases(limit,repo)
   return out;
 }
 if(require.main===module)main().catch(e=>{console.error('Review evaluation failed.');process.exitCode=1;});
-module.exports={buildCases,evaluate,mutate,score,examRows,diagnostics,verdictSummary};
+module.exports={countPairs,buildCases,evaluate,mutate,score,examRows,diagnostics,verdictSummary};

@@ -1220,7 +1220,9 @@ function artifactParts(pages){
 }
 function repairRows(report){
   return report.models.map(m=>[m.model,m.first+'/'+m.total+' first try',
-    m.recovered+' recovered · '+(m.prior==null?'No earlier matching exam':'Previous first try '+m.prior+'/'+m.total+' on the same cases')]);
+    m.recovered+' recovered · '+(m.prior==null?'No earlier matching exam':'Previous first try '+m.prior+'/'+m.total+' on the same cases')+
+    (m.review?' · Review pairs '+m.review.paired+'/'+m.review.total+' · Bugs located '+m.review.located+
+      ' · Faulty cleared '+m.review.unsafe+' · False alarms '+m.review.falseAlarms+' · Incomplete '+m.review.incomplete:'')]);
 }
 function practiceLines(a){
   const e=a.edits,p=a.practice;
