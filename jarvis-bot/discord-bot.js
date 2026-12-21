@@ -284,6 +284,7 @@ const HELP = [
   '- `exam research <model>` compares local source selection, citation and missing evidence on synthetic records. No real tools or files.',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
   '- `exam review <model>` compares short and long answers on the same local review cases. Omit the tag for the current brain.',
+  '- `exam lab` tests repairs on 12 temporary projects with hidden checks and one retry. Compares the brain with the repair specialist when configured. Add a local tag to choose another comparison.',
   '- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.',
   '- `exam native` runs the fixed cases with default model reasoning and a longer token budget. Add an installed tag for cross-review.',
   '- `exam fixed` measures 15 stable repairs and review decisions. Add `coder` or an installed local tag for cross-review.',

@@ -147,8 +147,9 @@ async function main(){
   const models=(arg('models')||cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'').split(',').map(s=>s.trim()).filter(Boolean);
   if(!models.length||!models.every(m=>/^[\w./:-]{1,80}$/.test(m)))throw Error('Give --models=tag1,tag2');
   const SUITES=['routing','judgment','code','hard','fix','blindfix','facts','review','repo','repodiff','python'];
-  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed'||s==='research');
-  const research=suites.includes('research');
+  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed'||s==='research'||s==='lab');
+  const lab=suites.includes('lab'),research=suites.includes('research');
+  if(lab&&(models.length>2||suites.length!==1||new Set(models).size!==models.length))throw Error('Lab needs one or two distinct local models');
   if(research&&(models.length>2||suites.length!==1))throw Error('Research needs one or two local models');
   if(suites.includes('fixed')&&(models.length>2||suites.length!==1||new Set(models).size!==models.length))throw Error('Fixed exam needs one or two distinct model tags');
   if(!suites.length)throw Error('No supported suites');
@@ -157,7 +158,7 @@ async function main(){
   const reviewCases=Math.max(5,Math.min(30,Number(arg('review-cases'))||30));
   const tags=(await (await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)})).json()).models;
   const installed=tags.map(m=>m.name);
-  if(research||suites.includes('fixed')||suites.includes('review')||suites.includes('repo')){
+  if(lab||research||suites.includes('fixed')||suites.includes('review')||suites.includes('repo')){
     const entries=models.map(m=>tags.find(t=>t.name===m));
     if(entries.some(t=>!t||t.remote_model||t.remote_host||/cloud/i.test(t.name)||!t.digest)||new Set(entries.map(t=>t.digest)).size!==models.length)
       throw Error('Use distinct local models with known digests');
@@ -170,7 +171,7 @@ async function main(){
     }
     throw Error('Machine still warm');
   };
-  const native=research||suites.includes('fixed')&&process.argv.includes('--native-thinking');
+  const native=lab||research||suites.includes('fixed')&&process.argv.includes('--native-thinking');
   const usage=Object.fromEntries(models.map(m=>[m,{calls:0,limited:0,seconds:0}]));
   const ask=async(model,messages,num_predict,format)=>{
     await cool();const t0=Date.now();
@@ -183,7 +184,7 @@ async function main(){
     info.calls++;info.seconds+=secs;
     if(body.done_reason==='length')info.limited++;
     const incomplete=body.done_reason==='length'||body.done===false||body.error;
-    const text=research||suites.includes('fixed')?answerText(body.message?.content):String(body?.message?.content||'');
+    const text=lab||research||suites.includes('fixed')?answerText(body.message?.content):String(body?.message?.content||'');
     return {text:incomplete?'':text,secs};
   };
   const benchmark=require('./command-benchmark');
@@ -217,6 +218,17 @@ async function main(){
       ...await lab.evaluate(models,(m,q,s)=>ask(m,[{role:'user',content:q}],120,s),record,
         (m,stage,id,ok)=>console.log(m,stage,id,ok?'ok':'miss')));
     for(const [m,u] of Object.entries(usage))result.warnings.push(m+' · '+u.limited+'/'+u.calls+' calls hit token limit · '+Math.round(u.seconds)+'s total model time');
+  }
+  if(lab){
+    result.benchmark='integer-lab-v1';
+    result.suites=['lab-first','lab-final'];
+    result.usage=usage;
+    result.digests=models.map(m=>tags.find(t=>t.name===m).digest);
+    result.warnings.push('Synthetic integer rules only. All 321 inputs must pass. Final time includes retries. No project changes or promotions.');
+    for(const m of models){
+      const {invalid,recovered}=await require('./exam-lab').evaluate(m,ask,record);
+      result.warnings.push(m+' - '+recovered+' recovered, '+invalid+' invalid or incomplete answers in '+usage[m].calls+' calls, '+usage[m].limited+' token limits.');
+    }
   }
   let repoCases=[];
   const freshReview=suites.includes('review')&&!budgets&&!process.argv.includes('--reuse-review');

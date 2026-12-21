@@ -135,3 +135,13 @@ test('research compares installed local models and counts finished questions',as
   fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),tag+' research restore-1 ok\n');
   assert.ok(s.r.status().includes('1/24 simulated lookups'),s.r.status());
 });
+test('lab uses the configured specialist and rejects cloud tags before spawning',async()=>{
+  const s=setup({tags:[cfg.OLLAMA_MODEL,'repair:local','test:cloud']});
+  const start=models=>s.r.start(models,{...cfg,OLLAMA_REPAIR_MODEL:'repair:local'},{post:async()=>{}});
+  assert.match(await start(['lab','test:cloud']),/local lab/);
+  assert.equal(s.spawned.length,0);
+  assert.match(await start(['lab']),/Coding lab started/);
+  assert.deepEqual(s.spawned[0].args.slice(1),['--models='+cfg.OLLAMA_MODEL+',repair:local','--suites=lab']);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'repair:local lab expiry ok\n');
+  assert.match(s.r.status(),/1[/]24 coding trials/);
+});
