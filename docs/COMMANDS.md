@@ -5,6 +5,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 ## Discord and HQ
 
 
+### Owner HQ only. Preview an installed repair specialist
+
+- Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.
+
 ### Owner HQ · Type Show my X3 dashboard
 
 - Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.
@@ -708,6 +712,13 @@ Dec 8 (owner): `reload` restarts Jarvis so edits to his settings file or channel
 ```text
 Bounded pre-repair analysis for Hub and Retro. Only fixed comparison forms are
 interpreted. The live reviewer gets deterministic examples even without a model.
+```
+
+### repair-control.js
+
+```text
+Owner HQ only. "Use local repair <model:tag>" previews an installed specialist. Repeat with "confirm" to assign it.
+"Use local repair status" checks the assignment. "Use local repair off" previews disabling it. No downloads or restarts.
 ```
 
 ### repair-report.js

@@ -558,7 +558,7 @@ Locate scores the initial line choice. Repair scores the final line and operator
 
 ### Optional local repair specialist
 
-Set `OLLAMA_REPAIR_MODEL=muse-glimmer-1.5:30b` in the bot settings on the Mac after verifying the installed model. Use `reload` in HQ, then `models`. Remove the setting and reload to return practice to the main model and disable live suggestions. The role uses the existing loopback server. No download or model switch occurs on update.
+In owner HQ, send `use local repair muse-glimmer-1.5:30b`. Check the model and digest, then repeat with `confirm` in front within five minutes. Use `use local repair status` to check or `use local repair off` and confirm to disable the role. A confirmed choice in ~/hub/repair-role.json takes precedence over OLLAMA_REPAIR_MODEL, including after restart. Confirmation rechecks the digest. Replacing a tag later requires a fresh preview before the specialist can use the new revision. The role uses the existing loopback server. No download or model switch occurs on update.
 
 Approved shadow builders use the specialist for eligible blind edit and repair-choice exercises. In eligible owner Hub and Retro Autopilot repairs with two to four verified comparison differences, one request can recommend a numbered comparison for investigation. Only that number reaches the paid builder. Timing out, an unavailable model, heat, or an invalid response leaves the usual repair path intact. The specialist cannot write files, run tools, approve or replace independent review. `local off` disables live hints. Project results compare the selected line with the first suggestion on the same reviewed, merged repairs. Overlap does not prove correctness or causation.
 
