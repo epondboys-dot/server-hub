@@ -142,6 +142,18 @@ test('approved shadow agent replays a hidden historical correction without writi
   const calls=[];
   const scoped=practice.exercise(all[0],(r,args)=>git(...args),'src/render.js');
   assert.equal(scoped.file,'src/render.js');
+  assert.equal(scoped.wholeFile('new render\nmore changes'),true);
+  assert.equal(scoped.wholeFile('new render'),false);
+  assert.doesNotMatch(JSON.stringify(scoped),/wholeFile|function valid/);
+  const original=practice.exercise(all[0],(r,args)=>git(...args),'src/score.js');
+  const retry=await practice.replay('fix',original,async q=>q.user.includes('Your first answer')?original.expected:'return n < 10;',()=>true,false,false,true,true);
+  assert.equal(retry.wholeFile,false);
+  assert.equal(retry.retry,'exact');
+  const multi=practice.exercise(all[0],(r,args)=>{
+    const value=git(...args);
+    return args[0]==='cat-file'&&args[2].startsWith(mergedHead)?value+'another change\n':value;
+  },'src/score.js');
+  assert.equal(multi.wholeFile,undefined);
   assert.doesNotMatch(scoped.excerpt,/return n/);
   assert.equal(practice.exercise(all[0],(r,args)=>git(...args),'src/missing/'),null);
   const wp=workplace.create({file,exerciseOf:l=>practice.exercise(l,(r,args)=>git(...args)),

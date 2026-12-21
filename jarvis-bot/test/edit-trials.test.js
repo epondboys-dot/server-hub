@@ -42,3 +42,10 @@ test('screening excludes assisted results, other models and duplicate votes',()=
   assert.equal(progress([...grades,{...grades[0],pass:false}],'m').review,false);
   assert.equal(progress(grades,'other').total,0);
 });
+
+test('whole-file evidence counts unassisted first attempts once by model and revision',()=>{
+  const grade={model:'m',revision:'a',how:'edit',wholeFile:true};
+  const grades=[grade,grade,{...grade,revision:'b',wholeFile:false},{...grade,revision:'c',reminded:true},
+    {...grade,revision:'d',model:'other'},{...grade,revision:'e',wholeFile:undefined}];
+  assert.deepEqual(require('../edit-trials').files(grades,'m'),{total:2,passed:1});
+});

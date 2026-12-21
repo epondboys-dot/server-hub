@@ -40,4 +40,13 @@ function progress(grades,model){
   const passed=[...seen.values()].filter(Boolean).length;
   return {total:seen.size,passed,review:seen.size>=8&&passed===seen.size};
 }
-module.exports={trial,progress};
+function files(grades,model){
+  const seen=new Map();
+  for(const g of Object.values(grades)){
+    if(!model||model==='unattributed'||g.model!==model||!g.revision||g.reminded||
+       g.how!=='edit'||typeof g.wholeFile!=='boolean')continue;
+    seen.set(g.revision,g.wholeFile&&seen.get(g.revision)!==false);
+  }
+  return {total:seen.size,passed:[...seen.values()].filter(Boolean).length};
+}
+module.exports={trial,progress,files};

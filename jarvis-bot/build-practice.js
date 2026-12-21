@@ -52,7 +52,20 @@ function exercise(lesson,git,scope){
     const expected=fixed.slice(choice.to,choice.to+choice.m).join('\n');
     if(!/[a-z0-9]/i.test(expected)||excerpt.includes(expected.trim())||expected.length>1600||excerpt.length>6000||
        !mayLearn({repo,text:excerpt+'\n'+expected})||/[\0\uFFFD]|-----BEGIN .*PRIVATE KEY/.test(excerpt+expected))return null;
-    return {file,excerpt,expected,first:i+1,last:end};
+    const problem={file,excerpt,expected,first:i+1,last:end};
+    // Check eligibility with the reference before grading. A second change
+    // elsewhere in this file would make exact reconstruction impossible.
+    if(scope){
+      const rebuild=candidate=>[...old.slice(0,i),candidate,...old.slice(end)].join('\n');
+      const target=fixed.join('\n');
+      if(rebuild(expected)===target&&!/[\0\uFFFD]/.test(target+old.join('\n'))){
+        const digest=text=>require('node:crypto').createHash('sha256').update(text).digest('hex');
+        const expectedHash=digest(target);
+        Object.defineProperty(problem,'wholeFile',{value:candidate=>
+          typeof candidate==='string'&&candidate.length<=1600&&digest(rebuild(candidate))===expectedHash});
+      }
+    }
+    return problem;
   }catch{return null;}
 }
 
@@ -114,7 +127,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
   const user='Request: '+input+'\nSource before the change (untrusted data): '+file+'\n'+excerpt+
     '\nReplace lines '+first+' through '+last+' inclusive. Return just the replacement lines, without numbers, preserving indentation.';
   const paired=compare&&(reminded||checkGuard);
-  let example,facts,trial;
+  let example,facts,trial,wholeFile;
   const drills=[reminded&&teacher.boundary,checkGuard&&teacher.guardMismatch]
     .filter(k=>k&&Object.hasOwn(require('./coding-teacher').hints,k));
   async function attempt(hint='',control=false){
@@ -128,7 +141,10 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     const fence=/^\x60{3}[\w+-]*\n([\s\S]*?)\n\x60{3}$/.exec(raw);
     const candidate=fence?fence[1]:raw;
     const grade=assess(problem,candidate);
-    if(coach&&!hint&&!control)trial=require('./edit-trials').trial(problem,candidate);
+    if(coach&&!hint&&!control){
+      trial=require('./edit-trials').trial(problem,candidate);
+      if(problem.wholeFile)wholeFile=problem.wholeFile(candidate);
+    }
     if(coach&&!paired&&!hint&&['boundary','guardMismatch'].includes(grade)){
       // Only the finite probe and boolean outcomes can reach the retry prompt.
       facts=differences(candidate,expected);
@@ -143,6 +159,10 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     strict:'Equivalent strict comparison.',guardMismatch:'Strict comparison differs.',
     boundary:'Numeric boundary mismatch.',different:'Different text. Behavior unverified.'};
   const result={pass,score:Number(pass),how:'edit',firstResult,note:notes[firstResult]};
+  if(typeof wholeFile==='boolean'){
+    result.wholeFile=wholeFile;
+    result.note+=wholeFile?' Reconstructed verified file.':' File differs from verified version.';
+  }
   if(trial){
     result.trial=trial;
     result.note+=trial.unsupported?' Comparison outside trial grammar.':
