@@ -38,6 +38,7 @@ async function shortlist(cfg,goal,files,signal,helper) {
     })});
   if(!response.ok) throw Error('Local planning unavailable');
   const result=await response.json();
+  if(result.error||result.done===false||result.done_reason==='length')return null;
   const indices=JSON.parse(result.message.content).indices;
   if(!Array.isArray(indices) || indices.length>5 || !indices.every(i=>Number.isInteger(i) && i>=0 && i<choices.length)) return null;
   try { markUse(model); } catch {}

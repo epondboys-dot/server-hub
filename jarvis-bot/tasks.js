@@ -344,6 +344,7 @@ function heatStop() {
   const job=autopilot.active();
   if(job){job.paused='heat emergency';stopCycle(job);save();}
   practiceGeneration++;
+  draftController?.abort();
   try{require('./model-bakeoff').stop();}catch{}
   if(!running||running.label==='PA worker')return null;
   const id=running.id;
@@ -3141,9 +3142,9 @@ async function judgePlan(cfg, example, candidate) {
       recordUsage({id:'bakeoff',kind:'judge',agent:'claude',model,machine:'jarvis',ms:Date.now()-started,tokens:parsed.tokens,cost:parsed.cost});
       return parsed.text.trim() === 'PASS';
     }
-let practiceGeneration=0;
+let practiceGeneration=0,draftController;
 const retryPracticeAt=new Map();
-async function practiceWhenIdle(cfg) {
+async function practiceWhenIdle(cfg,agents) {
   if (cfg.BAKEOFF_BACKGROUND==='off' || !pilotIdle() || require('./heat-guard').blocks('background')) return;
   const generation=practiceGeneration;
   return exclusive("local practice", async()=>{}, async () => {
@@ -3157,12 +3158,28 @@ async function practiceWhenIdle(cfg) {
         console.error('Background '+name+' unavailable. Retrying in 15 minutes.');
       }
     }
+    if(agents&&state.localQuestions!==false&&await step('drafts',async()=>{
+      const controller=draftController=new AbortController();
+      try{
+        return await require('./draft-trials').attempt({
+          tasks:Object.values(state.tasks),agents:agents(),cfg,signal:controller.signal,save,record:recordUsage,
+          active:()=>generation===practiceGeneration&&!queue.length&&!idleWaiters.length&&
+            Date.now()>=backgroundHoldUntil&&state.localQuestions!==false&&!require('./heat-guard').blocks('background'),
+          tree:(repo,ref)=>{
+            const dir=path.join(PROJECTS_DIR,repo);
+            const sha=git(dir,['rev-parse','--verify',ref+'^{commit}']);
+            return {sha,files:git(dir,['ls-tree','-r','--name-only',sha]).split('\n')};
+          }
+        });
+      }finally{draftController=null;}
+    }))return;
     if (await step('plans',()=>bench.practice(cfg,Object.values(state.tasks),(e,a)=>judgePlan(cfg,e,a)))) return;
     await step('routes',()=>bench.practiceRoutes(cfg,loadPhrases()));
     if (state.localQuestions!==false) await step('screening',()=>bench.idleScreen(cfg));
   });
 }
 function stopBakeoff() {
+  draftController?.abort();
   practiceGeneration++;
   require('./model-bakeoff').stop();
   if (running?.id === 'bakeoff') running.child.kill('SIGTERM');

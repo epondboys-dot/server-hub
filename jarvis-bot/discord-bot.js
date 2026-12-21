@@ -399,7 +399,7 @@ function proposalText(a){
 }
 function workplaceView(){
   if(workplaceCache&&Date.now()-workplaceCache.at<60000)return workplaceCache.value;
-  const w=workshop(),value=w.wp.summary(w.lessons(tasks.allTasks()),w.usage());
+  const w=workshop(),value=w.wp.summary(w.lessons(tasks.allTasks()),w.usage(),tasks.allTasks());
   workplaceCache={at:Date.now(),value};
   return value;
 }
@@ -1254,7 +1254,7 @@ setInterval(async () => {
       const w=workshop(),all=w.lessons(tasks.allTasks());
       const made=await duringAudit(()=>w.wp.propose(all,{max:2,discover:true})),ready=await duringAudit(()=>w.wp.tick(all));
       workplaceCache=null;
-      const lines=[...made.map(proposalText),...ready.map(a=>'🛠️ **Auditor:** `'+a.id+'` passed '+a.score.passed+' of '+a.score.runs+' graded runs. It has earned promotion; using its work live is the next step.')];
+      const lines=[...made.map(proposalText),...ready.map(a=>'🛠️ **Auditor:** `'+a.id+'` passed '+a.score.passed+' of '+a.score.runs+' graded runs. Ready for owner review. Shadow work only until separately approved.')];
       if(lines.length)await send(await homeChannel(),lines.join('\n\n'));
     })().catch(e=>console.error('workplace:',e.message));
   }
@@ -1413,7 +1413,7 @@ setInterval(()=>{
     if(!sent)throw Error('Digest failed');
     if(sent!==founders.length)return 'partial';
   });
-  if(!busy)tasks.practiceWhenIdle(cfg).catch(()=>console.error('Local practice unavailable.'));
+  if(!busy&&!activeAudits&&!examRunner?.running())tasks.practiceWhenIdle(cfg,()=>workshop().wp.load().agents).catch(()=>console.error('Local practice unavailable.'));
   announceResult().catch(()=>console.error('Update announcement unavailable.'));
   run('morning',()=>morning(slot.day));
 },30000);
