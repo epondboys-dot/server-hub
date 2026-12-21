@@ -1259,6 +1259,15 @@ function timeline(events){
   return events.length?events.map(([at,name,id,label])=>row(name+' · '+id,new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label)))
     :[element('p','No recent dated milestones.')];
 }
+function deskCard(key,url){
+  if(key!=='trading'||typeof url!=='string'||!/^https:\/\/tradingserver\.[a-z0-9-]+\.ts\.net$/.test(url))return null;
+  const box=element('div','','files');
+  const a=element('a','Open remote trading desk ↗');
+  a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+  a.append(element('small','Paper desk · Tailscale required. Pair this device separately if prompted.'));
+  box.append(a);
+  return box;
+}
 function renderPanel(){
   if(!data)return;
   const out=[],f=focus;
@@ -1295,7 +1304,8 @@ function renderPanel(){
       const rows=items.filter(r=>Array.isArray(r));
       const waiting=rows.filter(([,b,c])=>/ready to merge|needs? (?:your )?review|awaiting|approve|decide|confirm|waiting on you/i.test(b+' '+c));
       const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
-      add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
+      const desk=deskCard(p.key,data.deskUrl);
+      add('now','Now',[...(desk?[desk]:[]),...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
       const art=artifactParts([p]);
       add('artifacts','Artifacts'+(art.count?' · '+art.count:''),art.parts.length?art.parts:[element('p','No artifacts yet. Google Docs, Slides and Sheets in this project\'s folder inside “Jarvis Brain” on your Drive, files a build leaves for `files T<n>`, files in this project\'s brain library folder on the Mac and merged pull requests show up here.')]);

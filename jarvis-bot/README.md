@@ -628,3 +628,5 @@ The Mac checks the installed commit at 04:15 Eastern in a temporary clone with a
 ### Shadow practice for a single test file
 
 For example, use `create coding agent lifecycle for trading in control-center/test/paper-lifecycle.test.js`. Review and approve the proposed agent separately. Only an exact `.test.js` or `.spec.js` path under test/ or tests/ qualifies. Folder agents cannot access these exercises. Practice needs a verified merged Claude or Codex lesson with a small replacement in that file. The agent sees the old excerpt and attempts the correction in memory. A match measures reconstruction only. It never executes a generated test, changes the desk or grants broker access.
+
+In the paired Jarvis dashboard, select Trading → Now → Open remote trading desk. The paper desk opens in a separate tab. Keep Tailscale on and pair each device with the desk independently. The link reuses the Discord desk address and passes no Jarvis session or broker credentials.
