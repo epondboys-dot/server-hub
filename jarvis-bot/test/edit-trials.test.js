@@ -56,3 +56,61 @@ test('coding lab separates syntax recovery from first passes and ignores other m
     {...row,model:'other'},{...row,how:'error'}],'m');
   assert.deepEqual(scores,{total:2,passed:1,recovered:1});
 });
+test('ranges cover both endpoints, fractions, flipped operands and outside intervals',()=>{
+  const range={...p,expected:'return n >= 10 && n < 11;'};
+  assert.equal(practice.assess(range,'return 11 > n && 10 <= n;'),'numeric');
+  assert.equal(practice.assess(range,'return n >= 10 || n < 11;'),'boundary');
+  assert.deepEqual(practice.differences('return n > 10 && n < 11;',range.expected),['equality']);
+  assert.deepEqual(practice.differences('return n >= 10 || n < 11;',range.expected),['join']);
+  assert.match(require('../coding-teacher').prompt(['join']),/both conditions/);
+  const inside='return n > 10 && n < 11;';
+  const empty='return n > 11 && n < 10;';
+  assert.equal(practice.witness(inside,empty).input,10.5);
+  assert.equal(practice.assess({...p,expected:inside},empty),'boundary');
+  assert.equal(practice.assess({...p,expected:'return n < 1 || n > 3;'},'return 3 < n || 1 > n;'),'numeric');
+  for(const bad of ['n < 2 && m > 1','n < 2 && n > 0 || n < 4','n < 2 && run()','n < 2 && n > 01','n < 2 && n > 1; run()'])
+    assert.equal(practice.assess(range,'return '+bad+';'),'different');
+});
+test('rechecks catch a new regression far from the original thresholds and count only verified retries',async()=>{
+  const problem={...p,excerpt:'3 return n > 10 && n < 20;',expected:'return n >= 10 && n < 20;'};
+  const retry=async answer=>{
+    const replies=['return n > 10 && n < 20;',answer];
+    const r=await practice.replay('fix',problem,async()=>replies.shift(),()=>true,false,false,false,true);
+    assert.equal(r.pass,false);
+    assert.equal(r.trial.missed,1);
+    return {...r,model:'m'};
+  };
+  const good=await retry('return 20 > n && 10 <= n;');
+  const bad=await retry('return n >= 10 && n < 21;');
+  assert.equal(good.retryTrial.regressions,0);
+  assert.ok(bad.retryTrial.regressions>0);
+  const far=trial({...p,expected:'return n <= 10;'},'return n <= 10 || n > 800;');
+  assert.ok(far.regressions>0);
+  assert.deepEqual(require('../edit-trials').recoveries([good,bad,{...good,model:'other'},
+    {...good,retryTrial:undefined},{...good,retry:'different'}],'m'),{total:3,passed:1});
+});
+test('candidate-only string literals count as regressions without recording the value',()=>{
+  const result=trial({...p,excerpt:'3 return x === "old";',expected:'return x === "new";'},'return x === "unexpected";');
+  assert.equal(result.regressions,1);
+  assert.doesNotMatch(JSON.stringify(result),/unexpected/);
+});
+test('range grades agree with an independent truth table across 5184 pairs',()=>{
+  const rules=[];
+  for(const lo of [0,1,2])for(const hi of [0,1,2])
+    for(const left of [false,true])for(const right of [false,true])for(const both of [false,true]){
+      const source='return n >'+(left?'=':'')+lo+(both?' && ':' || ')+'n <'+(right?'=':'')+hi+';';
+      const check=x=>{
+        const a=x>lo||(left&&x===lo),b=x<hi||(right&&x===hi);
+        return both?a&&b:a||b;
+      };
+      rules.push({source,check});
+    }
+  for(const a of rules)for(const b of rules){
+    const equal=[-1,0,0.5,1,1.5,2,3].every(x=>a.check(x)===b.check(x));
+    const grade=practice.assess({...p,expected:a.source},b.source);
+    assert.equal(['numeric','exact'].includes(grade),equal);
+    const diff=practice.witness(a.source,b.source);
+    if(equal)assert.equal(diff,null);
+    else assert.notEqual(a.check(diff.input),b.check(diff.input));
+  }
+});

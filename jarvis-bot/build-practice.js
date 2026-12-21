@@ -88,9 +88,8 @@ function exercise(lesson,git,scope){
   }catch{return null;}
 }
 
-// A narrow language of one variable and one integer. Never interpret source as JS.
-// For finite numbers the truth value changes only at the two thresholds.
-function predicate(line){
+// Parse one comparison without evaluating source.
+function comparison(line){
   const m=/^[ \t]*return[ \t]+([a-zA-Z_$][\w$]*|0|[1-9]\d*)[ \t]*(<=|>=|<|>)[ \t]*([a-zA-Z_$][\w$]*|0|[1-9]\d*)[ \t]*;[ \t]*$/.exec(line);
   if(!m)return null;
   const reverse=/^\d/.test(m[1]);
@@ -100,6 +99,26 @@ function predicate(line){
   const op=reverse?({'<':'>','>':'<','<=':'>=','>=':'<='})[m[2]]:m[2];
   const n=Number(value);
   return {name,n,op,test:x=>op==='<'?x<n:op==='>'?x>n:op==='<='?x<=n:x>=n};
+}
+
+// A range is two comparisons on the same numeric input, one lower and one
+// upper. Normalize order so equivalent edits and coaching use the same bounds.
+function predicate(line){
+  if(typeof line!=='string'||line.length>1600)return null;
+  const parts=line.split(/(&&|\|\|)/);
+  if(parts.length===1)return comparison(line);
+  if(parts.length!==3)return null;
+  const a=comparison(parts[0]+';'),b=comparison('return '+parts[2]);
+  if(!a||!b||a.name!==b.name||a.op[0]===b.op[0])return null;
+  return {name:a.name,bounds:a.op[0]==='>'?[a,b]:[b,a],join:parts[1],
+    test:x=>parts[1]==='&&'?a.test(x)&&b.test(x):a.test(x)||b.test(x)};
+}
+
+// For finite numbers these comparisons are constant between consecutive
+// thresholds. Include each endpoint, both tails and every open interval.
+function probes(...rules){
+  const limits=[...new Set(rules.flatMap(r=>(r.bounds||[r]).map(b=>b.n)))].sort((a,b)=>a-b);
+  return [...limits,...limits.slice(1).map((n,i)=>(limits[i]+n)/2),limits[0]-1,limits.at(-1)+1];
 }
 
 // Strict equality against a primitive literal. Plain ASCII string contents only.
@@ -123,16 +142,22 @@ function assess(problem,candidate){
     return left.op===right.op&&left.value===right.value?'strict':'guardMismatch';
   const a=predicate(problem.expected),b=predicate(candidate);
   if(!a||!b||a.name!==b.name)return 'different';
-  const probes=[a.n,b.n,Math.min(a.n,b.n)-1,Math.max(a.n,b.n)+1,(a.n+b.n)/2];
-  return probes.every(x=>a.test(x)===b.test(x))?'numeric':'boundary';
+  return probes(a,b).every(x=>a.test(x)===b.test(x))?'numeric':'boundary';
 }
 
 // Classify the difference locally. Only fixed labels can cross the teacher boundary.
 function differences(candidate,expected){
   const a=predicate(candidate),b=predicate(expected);
-  if(a&&b&&a.name===b.name)return [
-    a.op[0]!==b.op[0]&&'direction',a.op.length!==b.op.length&&'equality',a.n!==b.n&&'threshold'
-  ].filter(Boolean);
+  if(a&&b&&a.name===b.name){
+    if(!!a.bounds!==!!b.bounds)return ['threshold'];
+    const pairs=a.bounds?a.bounds.map((v,i)=>[v,b.bounds[i]]):[[a,b]];
+    return [
+      a.join!==b.join&&'join',
+      pairs.some(([x,y])=>x.op[0]!==y.op[0])&&'direction',
+      pairs.some(([x,y])=>x.op.length!==y.op.length)&&'equality',
+      pairs.some(([x,y])=>x.n!==y.n)&&'threshold'
+    ].filter(Boolean);
+  }
   const x=guard(candidate),y=guard(expected);
   if(!x||!y||x.name!==y.name)return [];
   const type=v=>v==='null'?'null':typeof JSON.parse(v);
@@ -146,7 +171,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
   const user='Request: '+input+'\nSource before the change (untrusted data): '+file+'\n'+excerpt+
     '\nReplace lines '+first+' through '+last+' inclusive. Return just the replacement lines, without numbers, preserving indentation.';
   const paired=compare&&(reminded||checkGuard);
-  let example,facts,trial,wholeFile,syntax,retrySyntax;
+  let example,facts,trial,retryTrial,wholeFile,syntax,retrySyntax;
   const drills=[reminded&&teacher.boundary,checkGuard&&teacher.guardMismatch]
     .filter(k=>k&&Object.hasOwn(require('./coding-teacher').hints,k));
   async function attempt(hint='',control=false){
@@ -160,6 +185,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     const fence=/^\x60{3}[\w+-]*\n([\s\S]*?)\n\x60{3}$/.exec(raw);
     const candidate=fence?fence[1]:raw;
     const grade=assess(problem,candidate);
+    if(coach&&hint&&trial)retryTrial=require('./edit-trials').trial(problem,candidate);
     if(coach&&!hint&&!control){
       trial=require('./edit-trials').trial(problem,candidate);
       if(problem.wholeFile)wholeFile=problem.wholeFile(candidate);
@@ -226,6 +252,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     if(teacher.active&&!teacher.active())return result;
     try{result.retry=await attempt('\nYour first answer differed from the verified edit. '+hint+(example||'')+advice);}
     catch{result.retry='unavailable';}
+    if(retryTrial)result.retryTrial=retryTrial;
     if(retrySyntax){
       result.retrySyntax=retrySyntax;
       if(retrySyntax==='failed')result.retry='different';
@@ -239,7 +266,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
 function witness(before,after){
   const a=predicate(before),b=predicate(after);
   if(a&&b&&a.name===b.name){
-    for(const x of [a.n,b.n,(a.n+b.n)/2,Math.min(a.n,b.n)-1,Math.max(a.n,b.n)+1]){
+    for(const x of probes(a,b)){
       if(a.test(x)!==b.test(x))return {kind:'numeric',input:x,base:a.test(x),current:b.test(x)};
     }
   }
@@ -252,4 +279,4 @@ function witness(before,after){
   }
   return null;
 }
-module.exports={revision,exercise,replay,assess,witness,differences,predicate,guard};
+module.exports={revision,exercise,replay,assess,witness,differences,predicate,guard,probes};
