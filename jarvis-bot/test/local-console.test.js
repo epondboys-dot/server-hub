@@ -191,3 +191,53 @@ test('a console session expires even when the page remains open',async t=>{
   await new Promise(resolve=>setTimeout(resolve,100));
   await assert.rejects(fetch(origin));
 });
+
+test('Brain desk only runs three approved reads and checks scope before releasing results',async t=>{
+  const {read}=fixture(t);
+  const calls=[];
+  let active=true;
+  const {origin,key,close}=await start({read:async()=>active?read():{projects:[]},deskRead:async view=>{
+    calls.push(view);
+    if(view==='report')active=false;
+    return '**Paper only**';
+  }});
+  t.after(close);
+  const post=(body,auth=key)=>fetch(origin+'/desk',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await post({view:'status'},'invalid')).status,401);
+  for(const view of ['restart','pause','resume','confirm','stop','status;start','orders'])assert.equal((await post({view})).status,400);
+  assert.equal((await post({view:'report',command:'start'})).status,400);
+  const response=await post({view:'research'});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).text,'Paper only');
+  assert.equal((await post({view:'report'})).status,403);
+  assert.deepEqual(calls,['research','report']);
+});
+test('research view uses status only, excludes raw output and handles older versions',async()=>{
+  const {brainRead}=require('../desk');
+  const data={running:true,desk:{reader:'webull',readerStatus:'Pending paper read',research:{enabled:true,active:true,next:'SPY',halts:false}},other:'private'};
+  const run=async(_,command)=>{assert.equal(command,'status');return {ok:true,out:JSON.stringify(data)};};
+  const result=await brainRead({},'research',run);
+  assert.match(result,/webull.*Pending paper read/);
+  assert.match(result,/next SPY/);
+  assert.doesNotMatch(result,/private/);
+  delete data.desk.research;
+  assert.match(await brainRead({},'research',run),/update/);
+  await assert.rejects(brainRead({},'restart',run));
+  await assert.rejects(brainRead({},'status',async()=>({ok:false,err:'private'})),/unavailable/);
+});
+
+test('Trading panel buttons request the intended read and suppress replies after lock',async()=>{
+  const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
+  const element=(tag,text)=>({tag,text,style:{},children:[],setAttribute(){},append(child){this.children.push(child);}});
+  const source=html.slice(html.indexOf("let deskResult="),html.indexOf("function deskCard("));
+  const calls=[];
+  const ui=new Function("element","fetch", "let generation=1,token='active';const headers=h=>h,renderPanel=()=>{};"+source+
+    ";return {controls:deskControls,lock:()=>{generation++;token='';deskResult='';},result:()=>deskResult}")(element,async (url,options)=>{
+    calls.push([url,JSON.parse(options.body).view]);return {ok:true,json:async()=>({text:'paper snapshot'})};
+  });
+  for(const b of ui.controls().children.slice(0,3))await b.onclick();
+  assert.deepEqual(calls.map(x=>x.join(' ')),['/desk status','/desk report','/desk research']);
+  assert.match(ui.result(),/paper snapshot/);
+  const pending=ui.controls().children[0].onclick();ui.lock();await pending;
+  assert.equal(ui.result(),'');
+});

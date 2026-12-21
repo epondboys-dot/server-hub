@@ -48,11 +48,12 @@ async function readJson(req,limit=4096){
   for await(const chunk of req){total+=chunk.length;if(total>limit)return null;chunks.push(chunk);}
   try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));return value&&typeof value==='object'&&!Array.isArray(value)?value:null;}catch{return null;}
 }
-async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote,ask,speak}={}){
+async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote,ask,speak,deskRead}={}){
   const page=await fs.readFile(path.join(__dirname,'local-console.html'));
   const key=randomBytes(18).toString('base64url');
   let expires=Date.now()+ttl;
   const expected=Buffer.from('Bearer '+key);
+  let deskBusy=false;
   let origin,host,busy=false,closed=false,asking=false,speaking=false;
   const lifetime=new AbortController();
   ask=remote?.ask||ask;speak=remote?.speak||speak;
@@ -117,6 +118,21 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       }
     }else if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
     const live=()=>!closed&&Date.now()<expires&&(!remote||current()?.active);
+    if(req.method==='POST'&&req.url==='/desk'){
+      if(h.origin!==origin)return send(403);
+      const body=await readJson(req);
+      if(!body||Object.keys(body).length!==1||!['status','report','research'].includes(body.view))return send(400);
+      if(deskBusy)return send(429);
+      deskBusy=true;
+      try{
+        const inScope=async()=> (await read()).projects?.some(p=>p.key==='trading')&&live();
+        if(!await inScope())return send(403);
+        const text=await (deskRead?deskRead(body.view):require('./desk').brainRead(loadEnv(path.join(home,'.jarvis-bot.env'),{required:true}),body.view));
+        if(!await inScope())return send(403);
+        return send(200,JSON.stringify({text:text.replaceAll('**','').slice(0,4000)}),'application/json');
+      }catch{return send(503);}
+      finally{deskBusy=false;}
+    }
     if(req.method==='POST'&&req.url==='/ask'){
       if(!ask||h.origin!==origin)return send(404);
       const body=await readJson(req,8192);

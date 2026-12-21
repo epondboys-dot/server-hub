@@ -111,6 +111,30 @@ async function handle(text, author, cfg, reply, channel) {
   return null;
 }
 
+// Only fixed read operations. Never relay raw command or SSH errors to the browser.
+async function brainRead(cfg,kind,runRead=remote){
+  if(!['status','report','research'].includes(kind))throw Error('Unknown desk view');
+  const r=await runRead(cfg,kind==='report'?'report':'status',30000);
+  if(!r.ok)throw Error('Desk unavailable');
+  const j=JSON.parse(r.out);
+  if(typeof j.running!=='boolean'||(kind==='report'&&j.report!==true))throw Error('Invalid desk reply');
+  if(kind==='report')return formatReport(j);
+  if(!j.running)return summarize(r.out);
+  if(!j.desk)throw Error('Desk unavailable');
+  const d=j.desk,s=d.research;
+  const reader=d.reader ? 'Paper reader · '+d.reader+' · '+d.readerStatus : 'Reader verification needs the latest desk update.';
+  if(kind==='status')return summarize(r.out)+'\n'+reader;
+  if(!s)return 'Research schedule requires the next desk update.\n'+reader;
+  const lines=[reader,s.enabled ? 'Scheduled research '+(s.active?'active':'waiting for an active session')+' · next '+s.next : 'Scheduled research off',
+    'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
+  if(s.last){
+    const x=s.last;
+    lines.push('Last check · '+x.symbol+' · '+et(x.at)+' ET · '+x.reason);
+    if(x.paperTiming)lines.push(String(x.paperTiming).slice(0,120)+' at check time');
+    if(typeof x.news==='boolean')lines.push('News '+(x.news?'available':'unavailable')+' · discussion '+(x.discussion?'available':'unavailable')+' · Nasdaq halt matches '+x.halts);
+  }
+  return lines.join('\n');
+}
 const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status`\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first';
 
-module.exports = { handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };
+module.exports = { brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };
