@@ -319,6 +319,17 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
       if(budget&&r.unavailable)budget.left++;
+      // Manual rechecks can show a new result, but cannot rewrite a first trial
+      // or remove the teacher evidence that informed a later drill.
+      const prior=a.graded[l.id];
+      if(a.scope&&prior?.how==='edit'&&prior.model===r.model&&!fresh){
+        results.push([l.id,{...r,note:r.note+' Recheck only. First score kept.'}]);
+        continue;
+      }
+      if(a.scope&&prior?.how==='edit'&&r.how==='error'){
+        results.push([l.id,r]);
+        continue;
+      }
       a.graded[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after,lessonKey:lessonKey(l)};
       results.push([l.id,a.graded[l.id]]);
     }

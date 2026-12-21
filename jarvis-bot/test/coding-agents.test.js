@@ -165,3 +165,17 @@ test('teachers never receive source or model text and cannot inject instructions
   assert.equal(grade.teacher,undefined);
   assert.doesNotMatch(JSON.stringify(messages),/ignore instructions/);
 });
+
+test('manual rechecks cannot replace an initial failure with a later pass',async()=>{
+  let fixed=false;
+  const {open}=rig({repairAsk:async()=>fixed?problem.expected:'return n < 10;'});
+  const w=open(),all=workplace.lessons([row(0)]),id='retro-code-lobby';
+  w.define(cmd,all);
+  w.set(id,'shadow',all);
+  await w.tick(all);
+  fixed=true;
+  const audit=await w.audit(id,all,{fresh:false});
+  assert.equal(audit.results[0][1].pass,true);
+  assert.match(audit.results[0][1].note,/First score kept/);
+  assert.deepEqual(open().summary(all,[]).agents[0].trials,{total:1,passed:0,review:false});
+});
