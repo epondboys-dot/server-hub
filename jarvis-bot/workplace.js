@@ -11,6 +11,7 @@
 // Approved agents start in shadow mode: they answer next to the paid agent and are graded, but nothing they produce is
 // used. Using an agent's work live comes with promotion, a separate step, again with the owner's approval.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const discovery=require('./coding-discovery');
 const coding=require('./coding-agents');
 const practice=require('./build-practice');
 const {verified}=require('./repair-evidence');
@@ -353,7 +354,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return 'Created '+id+' for '+scope+'. '+a.lessons+' eligible lessons. Approve shadow practice with "approve agent '+id+'". No file writes or paid runs.';
   }
 
-  async function propose(all,{max=3}={}){
+  async function propose(all,{max=3,discover=false}={}){
     const s=load(),made=[];
     const counts=new Map();
     for(const l of all){if(l.contextOnly)continue;const k=l.project+'-'+l.job,c=counts.get(k)||{project:l.project,job:l.job,ids:new Set()};c.ids.add(l.id);c.n=c.ids.size;counts.set(k,c);}
@@ -367,6 +368,16 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(job!=='build')await audit(key,all,{limit:4});
       made.push(s.agents[key]);
     }
+    if(discover&&made.length<max){
+      const spec=discovery.discover(all,s.agents,exerciseOf,now());
+      if(spec){
+        const old=s.agents[spec.id];
+        const a={...spec,name:spec.id,job:'build',by:'discovery',status:'proposed',created:now(),prompt:PROMPTS.build(spec.project)};
+        s.agents[a.id]=a;
+        try{save();}catch(e){if(old)s.agents[a.id]=old;else delete s.agents[a.id];throw e;}
+        made.push(a);
+      }
+    }
     return made;
   }
 
@@ -375,6 +386,10 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     if(!a)return null;
     const allowed={shadow:['proposed','paused'],declined:['proposed'],paused:['shadow']}[status]||[];
     if(!allowed.includes(a.status))return a;
+    if(status==='shadow'&&a.by==='discovery'&&a.status==='proposed'){
+      const count=discovery.matches(a,all||[]).length;
+      if(count<discovery.minimum)return {id,status:'collecting',lessons:count,min:discovery.minimum};
+    }
     if(status==='shadow'&&a.status==='proposed'&&all){
       const count=relevant(a,all).length,min=a.scope?0:JOBS[a.job].min;
       if(count<min)return {id,status:'collecting',lessons:count,min};
@@ -424,10 +439,11 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   function summary(all,usage){
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>{
-      const available=relevant(a,all),min=a.scope?0:JOBS[a.job]?.min||1;
+      const available=relevant(a,all),min=a.by==='discovery'?discovery.minimum:a.scope?0:JOBS[a.job]?.min||1;
+      const count=a.by==='discovery'?discovery.matches(a,available).length:available.length;
       const grades=currentGrades(a,available),score=scoreOf(grades);
       return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
-      status:a.status==='proposed'&&available.length<min?'collecting':a.status,min,lessons:available.length,score,
+      status:a.status==='proposed'&&count<min?'collecting':a.status,min,lessons:count,score,
       ...(a.job==='build'?builderStats(grades):{}),
       ...(a.scope?{tutoring:!!a.tutoring,taught:Object.values(grades).filter(g=>g.teacher).length,
         reused:Object.values(grades).filter(g=>g.drills?.length).length,unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),

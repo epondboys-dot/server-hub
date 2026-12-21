@@ -252,7 +252,7 @@ const HELP = [
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
   '- Owner HQ · “Teach agent retro-code-lobby on” lets Claude and Codex choose practice drills for an approved coding agent. Up to two paid attempts total per day within the Autopilot limit. Off by default. Use "teach agent retro-code-lobby off" to stop.',
   '- Owner HQ · “Create coding agent lobby for retro in src/lobby/” proposes a local specialist for one folder or source file. Approve with "approve agent retro-code-lobby" to practice on verified merged changes. The closest approved match practices first. See workplace for scores. No live edits.',
-  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
+  '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now, including recurring files with three replayable merges.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
   '- Owner HQ or DM · “Voice check” has the voice agent speak a sentence and hear it back, with timings and the last day of use. It keeps Whisper and the voice loaded, checks hourly, restarts or reinstalls voice itself and posts only when voice breaks or recovers. “Voice repair” fixes it now; “voice restart” reloads the models.',
@@ -388,6 +388,8 @@ let rosterCache=null,workplaceCache=null,workplaceRig=null;
 function workshop(){return workplaceRig||=require('./workplace-wiring').create({cfg,usageFile:tasks.USAGE_FILE,
   teach:(facts,active)=>tasks.codingLesson(cfg,facts,()=>active()&&!examRunner?.running()&&activeAudits===1)});}
 function proposalText(a){
+  if(a.by==='discovery')return 'Suggested coding agent `'+a.id+'` for `'+a.scope+'` on '+a.project+
+    '. I found replayable edits from three different merges. Send `approve agent '+a.id+'` for local practice only or `decline agent '+a.id+'`. No live edits.';
   const sc=a.score;
   return '🛠️ **Builder manager proposes `'+a.id+'`** · '+require('./workplace').JOBS[a.job].label+' on '+a.project+'. It learned from '+a.lessons+' tasks Claude and Codex did there.'+
     (a.job==='build'?' After approval it practices past edits and proposals without running code.':sc?' First audit: '+sc.passed+' of '+sc.runs+' passed.':'')+
@@ -632,7 +634,7 @@ async function onMessage(msg) {
       if(wpCmd&&wpCmd[1]?.toLowerCase()==='propose'){
         if(tasks.busyLabel())return send(msg.channel,'Jarvis is busy with project work; the Builder manager will look when it\'s idle.');
         return withTyping(msg.channel,async()=>{
-          const made=await duringAudit(()=>w.wp.propose(all()));
+          const made=await duringAudit(()=>w.wp.propose(all(),{discover:true}));
           workplaceCache=null;
           return send(msg.channel,made.length?made.map(proposalText).join('\n\n'):'The Builder manager found no job with enough new lessons for another agent yet.\n'+w.wp.text(workplaceView()));
         });
@@ -1248,7 +1250,7 @@ setInterval(async () => {
     globalThis.__workplaceTick=Date.now();
     (async()=>{
       const w=workshop(),all=w.lessons(tasks.allTasks());
-      const made=await duringAudit(()=>w.wp.propose(all,{max:2})),ready=await duringAudit(()=>w.wp.tick(all));
+      const made=await duringAudit(()=>w.wp.propose(all,{max:2,discover:true})),ready=await duringAudit(()=>w.wp.tick(all));
       workplaceCache=null;
       const lines=[...made.map(proposalText),...ready.map(a=>'🛠️ **Auditor:** `'+a.id+'` passed '+a.score.passed+' of '+a.score.runs+' graded runs. It has earned promotion; using its work live is the next step.')];
       if(lines.length)await send(await homeChannel(),lines.join('\n\n'));
