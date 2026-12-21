@@ -29,6 +29,14 @@ const cfg = {
   ...loadEnv(ENV_FILE),
 };
 
+let activeAudits=0;
+async function duringAudit(fn){
+  activeAudits++;
+  try{return await fn();}finally{activeAudits--;}
+}
+const repairControl=require('./repair-control');
+const repairRole=repairControl.create({cfg,busy:()=>busy||activeAudits||examRunner?.running()||tasks.busyLabel(),
+  changed:()=>{knowledge.configure(cfg);workplaceCache=null;rosterCache=null;}});
 knowledge.configure(cfg);
 tasks.autopilot.configureBudget(cfg.AUTOPILOT_DAILY_CALLS);
 const hubBatch=tasks.hubBatch(cfg);
@@ -233,6 +241,7 @@ async function send(target, text, files = [], controls = {}) {
 }
 
 const HELP = [
+  '- Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.',
   '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.',
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
   '- “How are my local answers doing?” shows seven days of local project answers, handoffs and reasons for escalation.',
@@ -571,6 +580,12 @@ async function onMessage(msg) {
     if (tasks.busyLabel()) return reply('Project work is busy. Try again shortly.');
     return tasks.exclusive('project channel task',reply,()=>withTyping(msg.channel,run));
   }
+  if(repairControl.matches(text)){
+    const response=await repairRole.run(text,{author:msg.author.id,channel:msg.channelId,home:channelId,owner:meta.owner,
+      brain:msg.brain,attachments:msg.attachments.size,guild:msg.guild});
+    if(response)await send(msg.channel,response);
+    return;
+  }
   const paUpdates=require('./pa-updates');
   if(paUpdates.matches(text)){
     if(!meta.owner || msg.channelId!==channelId || msg.attachments.size || msg.brain || !msg.guild)return;
@@ -600,7 +615,7 @@ async function onMessage(msg) {
       if(wpCmd&&wpCmd[1]?.toLowerCase()==='propose'){
         if(tasks.busyLabel())return send(msg.channel,'Jarvis is busy with project work; the Builder manager will look when it\'s idle.');
         return withTyping(msg.channel,async()=>{
-          const made=await w.wp.propose(all());
+          const made=await duringAudit(()=>w.wp.propose(all()));
           workplaceCache=null;
           return send(msg.channel,made.length?made.map(proposalText).join('\n\n'):'The Builder manager found no job with enough new lessons for another agent yet.\n'+w.wp.text(workplaceView()));
         });
@@ -610,7 +625,7 @@ async function onMessage(msg) {
       // Dec 16 test pass: a brain message paused an agent. Changing an agent's status needs Discord.
       if(msg.brain&&verb!=='audit')return send(msg.channel,'That changes an agent, so it needs Discord: send `'+verb+' agent '+id+'` in HQ #general.');
       if(verb==='audit')return withTyping(msg.channel,async()=>{
-        const r=await w.wp.audit(id,all(),{limit:4,fresh:false}).catch(e=>({error:e.message}));
+        const r=await duringAudit(()=>w.wp.audit(id,all(),{limit:4,fresh:false})).catch(e=>({error:e.message}));
         workplaceCache=null;
         if(r.error)return send(msg.channel,r.error);
         const sc=r.agent.score;
@@ -1216,7 +1231,7 @@ setInterval(async () => {
     globalThis.__workplaceTick=Date.now();
     (async()=>{
       const w=workshop(),all=w.lessons(tasks.allTasks());
-      const made=await w.wp.propose(all,{max:2}),ready=await w.wp.tick(all);
+      const made=await duringAudit(()=>w.wp.propose(all,{max:2})),ready=await duringAudit(()=>w.wp.tick(all));
       workplaceCache=null;
       const lines=[...made.map(proposalText),...ready.map(a=>'🛠️ **Auditor:** `'+a.id+'` passed '+a.score.passed+' of '+a.score.runs+' graded runs. It has earned promotion; using its work live is the next step.')];
       if(lines.length)await send(await homeChannel(),lines.join('\n\n'));

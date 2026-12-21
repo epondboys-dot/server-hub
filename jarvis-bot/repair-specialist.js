@@ -10,6 +10,10 @@ async function ask(cfg,{system,user},deps={}){
   const tag=model(cfg),post=deps.post||require('./local-chat').post;
   const level=deps.level||(()=>require('./heat-guard').currentLevel({cfg}));
   if(!tag||!mayLearn({text:user})||await level()!==0||deps.allowed?.()===false)throw Error('Repair model unavailable');
+  if(cfg.repairDigest){
+    const inspect=deps.inspect||require('./repair-control').inspect;
+    if(await inspect(cfg,tag)!==cfg.repairDigest||model(cfg)!==tag||deps.allowed?.()===false)throw Error('Repair model changed');
+  }
   const response=await post(cfg,{model:tag,stream:false,keep_alive:'1m',
     options:{temperature:0,num_ctx:8192,num_predict:4096},
     messages:[{role:'system',content:system},{role:'user',content:user}]},120000);
