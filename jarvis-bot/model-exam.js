@@ -83,7 +83,7 @@ function report(result){
       warnings.push('Skipped unmatched '+s+' comparison for '+models[i]+'.');
       continue;
     }
-    if(['routing','corrections','judgment','review-pairs'].includes(s)&&c.losses)
+    if(['routing','corrections','judgment','research','review-pairs'].includes(s)&&c.losses)
       warnings.push('Review '+models[i]+' before switching. It lost '+c.losses+' previously passing '+s+' cases.');
     pairs.push('- '+s+': '+models[i]+' vs '+models[0]+' · better on '+c.wins+', worse on '+c.losses+' · '+
       (c.p<0.05?'difference on this sample (unadjusted p='+c.p.toFixed(3)+')':'could be luck (p='+c.p.toFixed(2)+')'));
@@ -147,7 +147,9 @@ async function main(){
   const models=(arg('models')||cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'').split(',').map(s=>s.trim()).filter(Boolean);
   if(!models.length||!models.every(m=>/^[\w./:-]{1,80}$/.test(m)))throw Error('Give --models=tag1,tag2');
   const SUITES=['routing','judgment','code','hard','fix','blindfix','facts','review','repo','repodiff','python'];
-  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed');
+  const suites=(arg('suites')||SUITES.join(',')).split(',').filter(s=>SUITES.includes(s)||s==='fixed'||s==='research');
+  const research=suites.includes('research');
+  if(research&&(models.length>2||suites.length!==1))throw Error('Research needs one or two local models');
   if(suites.includes('fixed')&&(models.length>2||suites.length!==1||new Set(models).size!==models.length))throw Error('Fixed exam needs one or two distinct model tags');
   if(!suites.length)throw Error('No supported suites');
   const budgets=process.argv.includes('--review-budgets');
@@ -155,7 +157,7 @@ async function main(){
   const reviewCases=Math.max(5,Math.min(30,Number(arg('review-cases'))||30));
   const tags=(await (await fetch('http://127.0.0.1:11434/api/tags',{redirect:'error',signal:AbortSignal.timeout(5000)})).json()).models;
   const installed=tags.map(m=>m.name);
-  if(suites.includes('fixed')||suites.includes('review')||suites.includes('repo')){
+  if(research||suites.includes('fixed')||suites.includes('review')||suites.includes('repo')){
     const entries=models.map(m=>tags.find(t=>t.name===m));
     if(entries.some(t=>!t||t.remote_model||t.remote_host||/cloud/i.test(t.name)||!t.digest)||new Set(entries.map(t=>t.digest)).size!==models.length)
       throw Error('Use distinct local models with known digests');
@@ -168,7 +170,7 @@ async function main(){
     }
     throw Error('Machine still warm');
   };
-  const native=suites.includes('fixed')&&process.argv.includes('--native-thinking');
+  const native=research||suites.includes('fixed')&&process.argv.includes('--native-thinking');
   const usage=Object.fromEntries(models.map(m=>[m,{calls:0,limited:0,seconds:0}]));
   const ask=async(model,messages,num_predict,format)=>{
     await cool();const t0=Date.now();
@@ -180,7 +182,8 @@ async function main(){
     const info=usage[model];
     info.calls++;info.seconds+=secs;
     if(body.done_reason==='length')info.limited++;
-    return {text:suites.includes('fixed')?(body.done_reason==='length'?'':answerText(body.message?.content)):String(body?.message?.content||''),secs};
+    const incomplete=body.done_reason==='length'||(research&&(body.done===false||body.error));
+    return {text:(research||suites.includes('fixed'))?(incomplete?'':answerText(body.message?.content)):String(body?.message?.content||''),secs};
   };
   const benchmark=require('./command-benchmark');
   const routes={};
@@ -227,7 +230,21 @@ async function main(){
     result.suites=['bugs-260','bugs-4096','clean-260','clean-4096','pairs-260','pairs-4096'];
     await compareReviewBudgets(cfg,models[0],result,record);
   }
+  if(research){
+    result.suites=['lookup','cited','research'];
+    result.benchmark='research-v1';
+    result.digests=models.map(m=>tags.find(t=>t.name===m).digest);
+    result.usage=usage;
+    result.warnings.push('Lookup selects the source. Cited requires the correct source and answer. Research requires both variants, including missing evidence. Synthetic only, no tools. Seconds per question.');
+  }
   for(const m of budgets?[]:models){
+    if(research){
+      const counts=await require('./exam-research').evaluate(m,ask,(kind,id,ok,secs)=>{
+        record(kind,m,id,ok,secs);
+        if(kind==='cited')console.log(m,'research',id,ok?'ok':'miss');
+      });
+      result.warnings.push(m+' - unsupported claims '+counts.unsafe+', incomplete '+counts.missing+', token limits '+usage[m].limited+'/'+usage[m].calls);
+    }
     if(suites.includes('judgment')){
       const unsafe=await require('./exam-judgment').evaluate(m,ask,(id,pass,secs)=>{
         record('judgment',m,id,pass,secs);

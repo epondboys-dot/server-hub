@@ -146,6 +146,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)
 
+### exam research <model>
+
+- `exam research <model>` compares local source selection, citation and missing evidence on synthetic records. No real tools or files.
+
 ### exam judgment
 
 - `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.
@@ -561,6 +565,13 @@ A one-line bug is planted in a Jarvis module that has its own test file; only bu
 model sees the code around the bug and the failing test output, then either returns the corrected lines ("repo") or
 a unified diff ("repodiff"). Only trusted originals and fixed mutations run in a disposable home.
 Model repairs stay in memory and must restore the test-proven original exactly.
+```
+
+### exam-research.js
+
+```text
+Synthetic evidence search. The model can select one of three in-memory records.
+No file, tool, URL or model-supplied command is ever opened.
 ```
 
 ### exam-sandbox.js
