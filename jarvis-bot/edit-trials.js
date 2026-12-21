@@ -49,4 +49,10 @@ function files(grades,model){
   }
   return {total:seen.size,passed:[...seen.values()].filter(Boolean).length};
 }
-module.exports={trial,progress,files};
+function syntax(grades,model){
+  const rows=Object.values(grades).filter(g=>model&&model!=='unattributed'&&g.model===model&&g.how==='edit'&&
+    ['passed','failed'].includes(g.syntax));
+  return {total:rows.length,passed:rows.filter(g=>g.syntax==='passed').length,
+    recovered:rows.filter(g=>g.syntax==='failed'&&g.retrySyntax==='passed').length};
+}
+module.exports={trial,progress,files,syntax};

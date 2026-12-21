@@ -49,3 +49,10 @@ test('whole-file evidence counts unassisted first attempts once by model and rev
     {...grade,revision:'d',model:'other'},{...grade,revision:'e',wholeFile:undefined}];
   assert.deepEqual(require('../edit-trials').files(grades,'m'),{total:2,passed:1});
 });
+
+test('coding lab separates syntax recovery from first passes and ignores other models and absent checks',()=>{
+  const row={model:'m',how:'edit',syntax:'failed',retrySyntax:'passed'};
+  const scores=require('../edit-trials').syntax([row,{...row,syntax:'passed'},{...row,syntax:'unavailable'},
+    {...row,model:'other'},{...row,how:'error'}],'m');
+  assert.deepEqual(scores,{total:2,passed:1,recovered:1});
+});

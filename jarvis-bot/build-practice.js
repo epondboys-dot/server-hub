@@ -61,6 +61,25 @@ function exercise(lesson,git,scope){
       if(rebuild(expected)===target&&!/[\0\uFFFD]/.test(target+old.join('\n'))){
         const digest=text=>require('node:crypto').createHash('sha256').update(text).digest('hex');
         const expectedHash=digest(target);
+        // Parse complete in-memory copies only. The baseline must be valid too.
+        if(file.endsWith('.js')){
+          let baseline;
+          Object.defineProperty(problem,'syntax',{value:async candidate=>{
+            if(typeof candidate!=='string'||candidate.length>1600||!candidate.trim())return 'unavailable';
+            const syntax=require('./channel-checks').syntax;
+            const parse=text=>syntax([{path:'trial.js',content:text}],new Map());
+            try{
+              baseline??=await parse(target);
+              if(!baseline.checked)return 'unavailable';
+              const content=rebuild(candidate);
+              if(content===target)return 'passed';
+              const result=await syntax([{path:'trial.js',content}],
+                new Map([['trial.js',{body:target}]]));
+              if(result.retry)return 'failed';
+              return result.checked?'passed':'unavailable';
+            }catch{return 'unavailable';}
+          }});
+        }
         Object.defineProperty(problem,'wholeFile',{value:candidate=>
           typeof candidate==='string'&&candidate.length<=1600&&digest(rebuild(candidate))===expectedHash});
       }
@@ -127,7 +146,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
   const user='Request: '+input+'\nSource before the change (untrusted data): '+file+'\n'+excerpt+
     '\nReplace lines '+first+' through '+last+' inclusive. Return just the replacement lines, without numbers, preserving indentation.';
   const paired=compare&&(reminded||checkGuard);
-  let example,facts,trial,wholeFile;
+  let example,facts,trial,wholeFile,syntax,retrySyntax;
   const drills=[reminded&&teacher.boundary,checkGuard&&teacher.guardMismatch]
     .filter(k=>k&&Object.hasOwn(require('./coding-teacher').hints,k));
   async function attempt(hint='',control=false){
@@ -145,7 +164,14 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
       trial=require('./edit-trials').trial(problem,candidate);
       if(problem.wholeFile)wholeFile=problem.wholeFile(candidate);
     }
-    if(coach&&!paired&&!hint&&['boundary','guardMismatch'].includes(grade)){
+    if(coach&&!control&&problem.syntax){
+      if(hint)retrySyntax=await problem.syntax(candidate);
+      else{
+        syntax=await problem.syntax(candidate);
+        if(syntax==='failed')facts=['syntax'];
+      }
+    }
+    if(syntax!=='failed'&&coach&&!paired&&!hint&&['boundary','guardMismatch'].includes(grade)){
       // Only the finite probe and boolean outcomes can reach the retry prompt.
       facts=differences(candidate,expected);
       const diff=witness(candidate,expected);
@@ -154,11 +180,15 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     return grade;
   }
   const firstResult=await attempt();
-  const pass=['exact','numeric','strict'].includes(firstResult);
+  const pass=syntax!=='failed'&&['exact','numeric','strict'].includes(firstResult);
   const notes={exact:'Matched the verified lines.',numeric:'Matches for finite numeric inputs only.',
     strict:'Equivalent strict comparison.',guardMismatch:'Strict comparison differs.',
     boundary:'Numeric boundary mismatch.',different:'Different text. Behavior unverified.'};
   const result={pass,score:Number(pass),how:'edit',firstResult,note:notes[firstResult]};
+  if(syntax){
+    result.syntax=syntax;
+    result.note+=' File syntax '+syntax+'.';
+  }
   if(typeof wholeFile==='boolean'){
     result.wholeFile=wholeFile;
     result.note+=wholeFile?' Reconstructed verified file.':' File differs from verified version.';
@@ -178,7 +208,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
       catch{result.control='unavailable';}
     }
   }else if(!pass&&canRetry()){
-    const hint=firstResult==='boundary'?'Check the comparison at, below and above the limit, including fractions.':
+    const hint=syntax==='failed'?'Your replacement makes the complete file fail syntax checking. Check delimiters and surrounding code.':firstResult==='boundary'?'Check the comparison at, below and above the limit, including fractions.':
       firstResult==='guardMismatch'?'Check equality versus inequality and whether the literal has the intended type and value.':
       'Recheck the request, edge cases, indentation and line range. Return only the replacement.';
     if(example){result.coached=true;result.note+=' Used a counterexample.';}
@@ -196,6 +226,11 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     if(teacher.active&&!teacher.active())return result;
     try{result.retry=await attempt('\nYour first answer differed from the verified edit. '+hint+(example||'')+advice);}
     catch{result.retry='unavailable';}
+    if(retrySyntax){
+      result.retrySyntax=retrySyntax;
+      if(retrySyntax==='failed')result.retry='different';
+      result.note+=' Retry file syntax '+retrySyntax+'.';
+    }
     result.note+=' Retry: '+(notes[result.retry]||'unavailable.');
   }
   return result;
