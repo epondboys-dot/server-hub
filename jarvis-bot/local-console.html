@@ -389,6 +389,7 @@ function lock(reason='',revoke=true){
   pendingAsk=null;chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
   $('#work').hidden=true;$('#work').title='';$('#work').removeAttribute('aria-label');$('#workText').textContent='';$('#network').hidden=true;document.body.classList.remove('working');
   document.body.dataset.focus='all';
+  deskLoading=false;deskResult='';
   generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
   focus={kind:'all'};labelsFor=null;nodes=[];childDirty=true;flyHome();
   $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=$('#tools').hidden=$('#panelBtn').hidden=true;$('#login').hidden=false;
@@ -1259,6 +1260,29 @@ function timeline(events){
   return events.length?events.map(([at,name,id,label])=>row(name+' · '+id,new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label)))
     :[element('p','No recent dated milestones.')];
 }
+let deskResult='',deskLoading=false;
+function deskControls(){
+  const box=element('div','','files'),out=element('p',deskResult);
+  out.style.whiteSpace='pre-wrap';out.setAttribute('aria-live','polite');
+  for(const [view,label] of [['status','Desk status'],['report','Paper report'],['research','Research status']]){
+    const button=element('button',label);
+    button.disabled=deskLoading;button.style.minHeight='44px';
+    button.onclick=async()=>{
+      if(deskLoading||!token)return;
+      const gen=generation;
+      deskLoading=true;deskResult='Checking '+label.toLowerCase()+'…';renderPanel();
+      try{
+        const res=await fetch('/desk',{method:'POST',headers:headers({'Content-Type':'application/json'}),body:JSON.stringify({view}),signal:AbortSignal.timeout(35000)});
+        if(!res.ok)throw Error();
+        const reply=await res.json();
+        if(gen===generation)deskResult=new Date().toLocaleTimeString()+' · '+label+'\n'+reply.text;
+      }catch{if(gen===generation)deskResult='Desk unavailable. Check the connection and try again.';}
+      finally{if(gen===generation){deskLoading=false;renderPanel();}}
+    };
+    box.append(button);
+  }
+  box.append(out);return box;
+}
 function deskCard(key,url){
   if(key!=='trading'||typeof url!=='string'||!/^https:\/\/tradingserver\.[a-z0-9-]+\.ts\.net$/.test(url))return null;
   const box=element('div','','files');
@@ -1305,7 +1329,7 @@ function renderPanel(){
       const waiting=rows.filter(([,b,c])=>/ready to merge|needs? (?:your )?review|awaiting|approve|decide|confirm|waiting on you/i.test(b+' '+c));
       const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
       const desk=deskCard(p.key,data.deskUrl);
-      add('now','Now',[...(desk?[desk]:[]),...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
+      add('now','Now',[...(desk?[desk,deskControls()]:[]),...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
       const art=artifactParts([p]);
       add('artifacts','Artifacts'+(art.count?' · '+art.count:''),art.parts.length?art.parts:[element('p','No artifacts yet. Google Docs, Slides and Sheets in this project\'s folder inside “Jarvis Brain” on your Drive, files a build leaves for `files T<n>`, files in this project\'s brain library folder on the Mac and merged pull requests show up here.')]);
