@@ -1,5 +1,7 @@
 # Jarvis Discord bot
 
+Ask whether trading research is working or use `desk research` in HQ. The Trading panel’s Research status uses the same restricted read. The last Webull account lookup can expire while research continues. News and discussion source counts include valid empty results. Separate item totals count checks with results. The health routine watches for overdue work, repeated source misses, SEC failures and failed Stop drills. Only a verified active check clears a research alert. A desk on 0.4.173 adds individual source counters and seven-day headline trial counts. Research remains paper-only.
+
 The owner’s desk status shows the paper research week deadline and last attempt when available. The Brain research panel adds stock freshness, halt checks, crypto agreement, news coverage and simulated stop drills. Counts measure coverage only. Scheduling stays local to tradingserver.
 
 The [neural map](../docs/JARVIS_MOBILE.md#neural-map-and-project-artifacts) zooms into projects, shows sampled workers and check issues, and opens curated guides, videos and the configured Bridges test preview. Ask “Open my brain” in HQ after private setup.

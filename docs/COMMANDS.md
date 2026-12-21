@@ -432,7 +432,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### desk status
 
-- `desk status`
+- `desk status` · `desk research` for source coverage, timing and Stop drills
 
 ### pause desk
 
@@ -538,11 +538,18 @@ A paid teacher can select one reviewed hint about an abstract comparison mistake
 No project, filename, source, user text, model output or literal is included.
 ```
 
+### desk-research.js
+
+```text
+Paper research health comes from the existing read-only desk status reply.
+Count provider responses separately from searches that found stories.
+```
+
 ### desk.js
 
 ```text
 Jarvis: Trading Desk controls (owner decisions 12 and 13).
-  desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
+  desk status, desk research, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
   pause desk / resume desk           paper entries off / on (no confirmation)
   stop desk, restart desk, start desk   ask first. Use confirm stop desk, confirm restart desk or confirm start desk within 5 minutes.
 The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear

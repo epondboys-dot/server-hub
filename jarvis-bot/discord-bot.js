@@ -803,6 +803,7 @@ function actionsFor(msg) {
   const cmd = c => async () => onText(msg, c);
   return {
     machine_recovery: { label: 'recovery settings and current health', desc: require('./router-prompt').ACTIONS.machine_recovery.desc, run: cmd('recovery check') },
+    desk_research: { label: 'paper desk research coverage', desc: require('./router-prompt').ACTIONS.desk_research.desc, run: cmd('desk research') },
     desk_report: { label: 'the live desk report (open trades with P&L)', desc: require('./router-prompt').ACTIONS.desk_report.desc, run: cmd('desk report') },
     desk_link: { label: 'the phone desk page link', desc: require('./router-prompt').ACTIONS.desk_link.desc, run: cmd('desk link') },
     desk_control: { label: 'the exact desk command to send', desc: require('./router-prompt').ACTIONS.desk_control.desc, run: async () => say('That changes the desk, so send the exact command: `pause desk` / `resume desk` (entries off/on), or `stop desk`, `restart desk`, `start desk` (each asks you to confirm).') },
