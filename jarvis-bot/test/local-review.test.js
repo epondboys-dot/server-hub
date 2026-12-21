@@ -30,11 +30,13 @@ test('review diagnostics keep truncated clears, empty answers and transport fail
   const ask=body=>create({cfg:{OLLAMA_MODEL:'local'},long:true,observe:x=>reasons.push(x),level:async()=>0,
     post:async(c,b)=>{assert.equal(b.options.num_predict,4096);assert.equal(b.think,false);return {ok:!!body,json:async()=>body};}})('private');
   assert.equal(await ask({done_reason:'length',message:{content:'CLEAR'}}),'');
+  assert.equal(await ask({done:false,message:{content:'CLEAR'}}),'');
+  assert.equal(await ask({error:'failure',message:{content:'CLEAR'}}),'');
   assert.equal(await ask({message:{content:'<think>private'}}),'');
   assert.equal(await ask(null),'');
-  assert.deepEqual(reasons,['token limit','no answer','request failed']);
+  assert.deepEqual(reasons,['token limit','request failed','request failed','no answer','request failed']);
   const summary=require('../review-eval').diagnostics({rows:[...reasons,'private'].map(issue=>({result:'unavailable',issue}))});
-  assert.equal(summary,'token limit 1, no answer 1, request failed 1, unavailable 1');
+  assert.equal(summary,'token limit 1, request failed 3, no answer 1, unavailable 1');
 });
 test('review budget comparison freezes cases and keeps clean decisions separate from bug locations',async()=>{
   const model='fixture',result={scores:{},warnings:[]},cases=[{sha:'123456789'},{sha:'abcdef123'}];

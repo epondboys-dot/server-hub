@@ -67,7 +67,9 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
       if(!last)return 'No exam running. `exam <model>` compares a model with the brain.';
       return ['No exam running. Last saved repair exam · '+new Date(last.at).toISOString().slice(0,16).replace('T',' ')+' UTC',
         ...last.models.map(m=>m.model+' · '+m.first+'/'+m.total+' first try · '+m.recovered+' recovered · '+
-          (m.total-m.first-m.recovered)+' unresolved'+(m.prior==null?'':' · previous first try '+m.prior+'/'+m.total+' on the same cases'))].join('\n');
+          (m.total-m.first-m.recovered)+' unresolved'+(m.prior==null?'':' · previous first try '+m.prior+'/'+m.total+' on the same cases')+
+          (m.review?' · review pairs '+m.review.paired+'/'+m.review.total+' · bugs located '+m.review.located+'/'+m.review.total+
+            ' · faulty cleared '+m.review.unsafe+' · false alarms '+m.review.falseAlarms+' · incomplete pairs '+m.review.incomplete:''))].join('\n');
     }
     let lines=[],raw='';
     try{raw=fs.readFileSync(log,'utf8');lines=raw.split('\n').filter(l=>/^[\w./:-]+ (research|routing|judgment|corrections|repair|reviewed|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}

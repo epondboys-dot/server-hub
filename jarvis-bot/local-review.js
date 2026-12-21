@@ -13,6 +13,7 @@ function create({cfg,allowed=()=>true,post=chat.post,long=false,observe=()=>{},l
         {role:'user',content:prompt}]},long?240000:120000);
     if(!res.ok){observe('request failed');return '';}
     const body=await res.json();
+    if(body?.error||body?.done===false){observe('request failed');return '';}
     if(body?.done_reason==='length'){observe('token limit');return '';}
     const text=String(body?.message?.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
     if(!text || /<\/?think>/i.test(text)){observe('no answer');return '';}

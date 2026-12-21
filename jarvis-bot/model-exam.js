@@ -182,8 +182,9 @@ async function main(){
     const info=usage[model];
     info.calls++;info.seconds+=secs;
     if(body.done_reason==='length')info.limited++;
-    const incomplete=body.done_reason==='length'||(research&&(body.done===false||body.error));
-    return {text:(research||suites.includes('fixed'))?(incomplete?'':answerText(body.message?.content)):String(body?.message?.content||''),secs};
+    const incomplete=body.done_reason==='length'||body.done===false||body.error;
+    const text=research||suites.includes('fixed')?answerText(body.message?.content):String(body?.message?.content||'');
+    return {text:incomplete?'':text,secs};
   };
   const benchmark=require('./command-benchmark');
   const routes={};
@@ -218,7 +219,14 @@ async function main(){
     for(const [m,u] of Object.entries(usage))result.warnings.push(m+' · '+u.limited+'/'+u.calls+' calls hit token limit · '+Math.round(u.seconds)+'s total model time');
   }
   let repoCases=[];
+  const freshReview=suites.includes('review')&&!budgets&&!process.argv.includes('--reuse-review');
+  let reviewSet;
+  if(freshReview){
+    try{reviewSet=require('./review-eval').buildCases(reviewCases);}
+    catch{reviewSet=[];}
+  }
   const retryRepairs=suites.includes('repo')&&process.argv.includes('--retry-repairs');
+  if(retryRepairs)result.digests=models.map(m=>tags.find(t=>t.name===m).digest);
   if(retryRepairs)result.suites.push('after-retry');
   if(suites.includes('repo')||suites.includes('repodiff')){
     result.warnings.push('Repo and repodiff score exact restoration of tested source. Alternative fixes can miss. Model edits are never run.');
@@ -319,12 +327,18 @@ async function main(){
       const fresh=!process.argv.includes('--reuse-review');
       const file=path.join(os.homedir(),'hub','last-review-eval-'+m.replace(/[^\w.-]/g,'_')+'.json');
       try{
+        const review=require('./review-eval');
+        let data;
         if(fresh){
+          if(!reviewSet?.length)throw Error('No review cases');
           await cool();
-          await require('./review-eval').evaluate(cfg,reviewCases,m,()=>console.log('review checkpoint'));
-        }
-        const review=require('./review-eval'),data=JSON.parse(fs.readFileSync(file,'utf8'));
+          data=await review.evaluate(cfg,reviewCases,m,()=>console.log('review checkpoint'),undefined,{cases:reviewSet});
+        }else data=JSON.parse(fs.readFileSync(file,'utf8'));
         const rows=review.examRows(data,m);
+        if(fresh){
+          if(rows.length!==reviewSet.length||rows.some((r,i)=>r.id!==reviewSet[i].sha.slice(0,9)))throw Error('Review case mismatch');
+          (result.reviewStats||={})[m]=review.countPairs(data,m);
+        }
         result.warnings.push(m+' - '+review.verdictSummary(data));
         const detail=review.diagnostics(data);
         if(detail)result.warnings.push(m+' · review calls · '+detail+'.');
