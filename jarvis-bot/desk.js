@@ -139,6 +139,17 @@ async function brainRead(cfg,kind,runRead=remote){
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,s.enabled ? 'Scheduled research '+(s.active?'active':'waiting for an active session')+' · next '+s.next : 'Scheduled research off',
     'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
+  if(d.reader==='webull')lines.push('Webull paper reads only. Simulated stock fills still need Alpaca IEX.');
+  if(Array.isArray(s.sessions)){
+    const days=s.sessions.slice(-7).filter(x=>/^\d{4}-\d\d-\d\d$/.test(x?.date)&&
+      [x.attempts,x.bothRecent,x.failed,x.gaps].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100)&&
+      x.attempts>0&&x.bothRecent+x.failed<=x.attempts&&x.gaps<x.attempts);
+    if(days.length){
+      lines.push('Scheduled checks · depth and bars both recent / attempts · observed intervals only');
+      for(const day of days.slice().reverse())lines.push(day.date+' · '+day.bothRecent+'/'+day.attempts+
+        ' · '+day.failed+' failed · '+day.gaps+' gaps over 10 min');
+    }else lines.push('No scheduled observations yet.');
+  }
   if(Array.isArray(s.feeds)){
     for(const entry of s.feeds.slice(0,3)){
       if(!['SPY','QQQ','AAPL'].includes(entry?.symbol))continue;

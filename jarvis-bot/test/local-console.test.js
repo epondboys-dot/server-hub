@@ -228,6 +228,24 @@ test('a console session expires even when the page remains open',async t=>{
   await assert.rejects(fetch(origin));
 });
 
+test('index lookup stays in the authenticated catalog and snapshots identify stale pages',async t=>{
+  const {origin,key,close}=await start({read:async()=>({projects:[{key:'hub'}],libraryCatalog:{docs:{hub:['README.md']}}})});
+  t.after(close);
+  const headers={Origin:origin,Authorization:'Bearer '+key,'Content-Type':'application/json'};
+  const post=(body,h=headers)=>fetch(origin+'/library-search',{method:'POST',headers:h,body:JSON.stringify(body)});
+  const body={query:'forecast',project:'hub'};
+  assert.equal((await post(body,{...headers,Authorization:'Bearer invalid'})).status,401);
+  assert.equal((await post(body,{...headers,Origin:'https://example.org'})).status,403);
+  assert.equal((await post({...body,project:'bridges'})).status,400);
+  assert.equal((await post({...body,project:'x3'})).status,403);
+  assert.equal((await post({...body,path:'notes.txt'})).status,400);
+  assert.equal((await post({...body,query:'a'})).status,400);
+  assert.deepEqual(await (await post(body)).json(),{docs:{}});
+  const {uiRevision}=await (await fetch(origin+'/snapshot',{headers})).json();
+  assert.match(uiRevision,/^[a-f0-9]{16}$/);
+  assert.ok((await (await fetch(origin)).text()).includes(uiRevision));
+});
+
 test('Brain desk only runs three approved reads and checks scope before releasing results',async t=>{
   const {read}=fixture(t);
   const calls=[];
@@ -256,6 +274,10 @@ test('research view uses status only, excludes raw output and handles older vers
   assert.match(result,/webull.*Pending paper read/);
   assert.match(result,/next SPY/);
   assert.doesNotMatch(result,/private/);
+  data.desk.research.sessions=[{date:'2026-12-21',attempts:20,bothRecent:2,gaps:1,failed:2},{date:'private',attempts:1}];
+  const observations=await brainRead({},'research',run);
+  assert.match(observations,/2026-12-21 · 2\/20 · 2 failed/);
+  assert.doesNotMatch(observations,/private/);
   delete data.desk.research;
   assert.match(await brainRead({},'research',run),/update/);
   await assert.rejects(brainRead({},'restart',run));

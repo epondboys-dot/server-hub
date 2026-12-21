@@ -174,7 +174,7 @@ h3.group{font:600 10.5px/1.4 ui-monospace,monospace;letter-spacing:.6px;text-tra
 #voice[aria-pressed=true]{color:#8ff3ff;border-color:#4fb6d8;box-shadow:0 0 14px #36c6ff55}
 #voice.busy svg{animation:blink 1s infinite}
 #notice{font-size:12px;color:#ffcc8d;margin:6px 4px 0;min-height:0}
-#network{color:#ffd390;padding:4px 8px;font-size:13px}
+#uiUpdate,#network{color:#ffd390;padding:4px 8px;font-size:13px}
 #notice:empty{display:none}
 #hint{position:fixed;left:calc(var(--stage-l,0px) + var(--stage-w,100vw) / 2);transform:translateX(-50%);bottom:calc(var(--stage-b,90px) + 10px);font:500 11px/1.4 ui-monospace,monospace;letter-spacing:.6px;color:#6f8fb5;pointer-events:none;text-align:center;transition:opacity .6s;white-space:nowrap}
 /* Brain tools and the HUD ring sit on the stage: the part of the screen the panel and chat leave free. */
@@ -288,8 +288,9 @@ body[data-focus=all] #fullBrain{display:none}
 <dialog id="catalog" aria-labelledby="catalogTitle">
   <div id="catalogTop">
     <div><button class="btn" id="catalogBack">‹ Back</button><h2 id="catalogTitle">Library</h2><button class="btn" id="catalogHome">Full Brain</button></div>
-    <input id="catalogSearch" type="search" autocomplete="off" aria-label="Search files and links" placeholder="Search names, types, task IDs and links">
+    <input maxlength="80" id="catalogSearch" type="search" autocomplete="off" aria-label="Search files and links" placeholder="Search names, types, task IDs and links">
     <div><select id="catalogProject" aria-label="Project"></select><select id="catalogType" aria-label="File type"></select></div>
+    <div><button type="button" class="btn" id="insideDocs" hidden>Search inside documents</button><small id="insideStatus" role="status"></small></div>
   </div>
   <div id="catalogList"></div>
   <div id="catalogViewer" hidden></div>
@@ -304,6 +305,7 @@ body[data-focus=all] #fullBrain{display:none}
   <small id="budget"></small>
 </aside>
 <div id="dock" hidden>
+  <div id="uiUpdate" role="status" hidden>Brain update available. Save any draft, then refresh this page.</div>
   <div id="network" role="status" hidden>Reconnecting to Jarvis. Showing the last update.</div>
   <div id="rec" hidden role="status"><i></i><b id="recText">Listening</b><canvas id="level" width="192" height="48"></canvas><span id="clock"></span><button id="recPause" type="button" aria-label="Pause recording">❚❚</button></div>
   <div id="micline" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micName"></span><select id="micPick" aria-label="Microphone" hidden></select></div>
@@ -1387,6 +1389,8 @@ function closeCatalog(){
   if(dlg.open){clearAsset();dlg.close();}
   for(const id of ['#catalogSearch','#catalogProject','#catalogType'])$(id).oninput=$(id).onchange=null;
   $('#catalogSearch').value='';
+  $('#insideDocs').onclick=null;
+  $('#insideStatus').textContent='';
   for(const id of ['#catalogProject','#catalogType','#catalogList'])$(id).replaceChildren();
 }
 function catalogBack(){
@@ -1409,10 +1413,25 @@ function matchingFiles(page,query,type){
   result.links=(page.links||[]).filter(x=>x.url&&matches(x,'Merged PRs'));
   return result;
 }
+function organizeTitles(titles){
+  const folders=new Map();
+  for(const name of titles){
+    const category=/readme|getting.started|start.here|setup|install/i.test(name)?'Start here':
+      /plan|decision|roadmap|handoff|mission|next/i.test(name)?'Plans & decisions':
+      /report|status|audit|review|benchmark|test/i.test(name)?'Checks & reports':
+      /guide|tutorial|manual|how.to|commands|runbook/i.test(name)?'Guides':'Reference';
+    if(!folders.has(category))folders.set(category,[]);
+    folders.get(category).push(name);
+  }
+  return ['Start here','Plans & decisions','Guides','Checks & reports','Reference']
+    .filter(key=>folders.has(key)).map(key=>[key,folders.get(key).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))]);
+}
 function openCatalog(project){
   clearAsset();
   const projects=project?[project]:personalPages(data.projects.slice(1));
   const selector=$('#catalogProject'),types=$('#catalogType'),input=$('#catalogSearch'),list=$('#catalogList');
+  const inside=$('#insideDocs'),status=$('#insideStatus');
+  let revision=0,bodyMatches=null;
   $('#catalogTitle').textContent=project?project.name:'Personal library';
   selector.replaceChildren(...projects.map(p=>new Option(p.name,p.key)));
   if(!project){selector.prepend(new Option('All projects',''));selector.value='';}
@@ -1420,17 +1439,23 @@ function openCatalog(project){
   types.replaceChildren(...['All types',...ART_GROUPS,'Other files','Merged PRs','Indexed documents'].map((g,i)=>new Option(g,i?g:'')));
   function show(){
     clearAsset();
+    inside.hidden=!projects.some(p=>(!selector.value||p.key===selector.value)&&data.libraryCatalog?.docs?.[p.key]?.length)
+      ||(!!types.value&&types.value!=='Indexed documents')||input.value.trim().length<3;
+    inside.disabled=false;
     const rows=[];
     for(const p of projects){
       if(selector.value&&selector.value!==p.key)continue;
       const filtered=matchingFiles(p,input.value,types.value),art=artifactParts([filtered]);
       const titles=(!types.value||types.value==='Indexed documents')?
-        (data.libraryCatalog?.docs?.[p.key]||[]).filter(name=>input.value.toLowerCase().trim().split(/\s+/).every(w=>(p.name+' '+name).toLowerCase().includes(w))):[];
+        (data.libraryCatalog?.docs?.[p.key]||[]).filter(name=>bodyMatches?.[p.key]?.includes(name)||input.value.toLowerCase().trim().split(/\s+/).every(w=>(p.name+' '+name).toLowerCase().includes(w))):[];
       if(titles.length){
         const docs=element('details','');
         docs.open=!!input.value||!!types.value;
         docs.append(element('summary','Indexed documents · '+titles.length),element('p','Ask Jarvis about these by project and title.','muted'));
-        for(const title of titles)docs.append(element('p',title));
+        for(const [category,names] of organizeTitles(titles)){
+          docs.append(element('h3',category));
+          for(const title of names)docs.append(element('p',title+(bodyMatches?.[p.key]?.includes(title)?' · text match':'')));
+        }
         art.parts.push(docs);
       }
       if(!art.parts.length&&(input.value||types.value))continue;
@@ -1444,7 +1469,26 @@ function openCatalog(project){
     list.replaceChildren(...(rows.length?rows:[element('p','No matches. Try a different name or type.')]));
     list.scrollTop=0;
   }
-  input.oninput=selector.onchange=types.onchange=show;
+  input.oninput=selector.onchange=types.onchange=()=>{
+    revision++;bodyMatches=null;status.textContent='';show();
+  };
+  inside.onclick=async function search(){
+    const id=++revision,query=input.value.trim(),current=generation;
+    if(query.split(/\s+/).length>8){status.textContent='Use up to eight words.';return;}
+    const valid=()=>inside.onclick===search&&revision===id&&current===generation&&$('#catalog').open;
+    inside.disabled=true;status.textContent='Searching the local index…';
+    try{
+      const res=await fetch('/library-search',{method:'POST',headers:headers({'Content-Type':'application/json'}),
+        body:JSON.stringify({query,project:selector.value}),signal:AbortSignal.timeout(12000)});
+      if(!res.ok)throw Error();
+      const matches=(await res.json()).docs;
+      if(!valid())return;
+      bodyMatches=matches;
+      status.textContent=Object.values(matches).flat().length+' text matches · up to 25 per project';
+      show();
+    }catch{if(valid())status.textContent='Index unavailable. File names still work.';}
+    finally{if(valid())inside.disabled=false;}
+  };
   show();$('#catalog').showModal();$('#catalogBack').focus();
 }
 function renderPanel(){
@@ -1536,6 +1580,7 @@ function renderPanel(){
           detail:[a.status==='proposed'?'Proposed by the Builder manager. Approve in HQ: “approve agent '+a.id+'” (starts in shadow mode, graded and not used).':
             a.status==='collecting'?a.lessons+'/'+a.min+' eligible lessons. No approval needed yet.':
             a.status==='shadow'?'In shadow mode: graded on each new task Claude and Codex finish on '+a.project+'. Nothing it says is used yet.':'Paused.',
+            ...(a.windows?[a.windows.model+' · earlier '+a.windows.previous+'/5, latest '+a.windows.latest+'/5. Different tasks, descriptive only.']:[]),
             ...practiceLines(a),
             ...a.recent.map(g=>g.task+': '+(g.how==='error'?'unavailable':g.pass?'pass':'fail')+' ('+g.how+') · '+g.note)]};};
         out.push(section('Workplace',...wp.managers.map(mg=>row(mg.name,'',mg.line)),
@@ -2008,6 +2053,7 @@ async function refresh(retried=false){
     const next=await res.json();received=true;
     if(current!==generation)return;
     $('#network').hidden=true;
+    if(next.uiRevision && next.uiRevision!=='__BRAIN_REVISION__')$('#uiUpdate').hidden=false;
     deadline=Date.now()+next.remainingMs;
     pairUntil=0;clearTimeout(pairTimer);$('#pairCode').textContent='';
     const first=!data;

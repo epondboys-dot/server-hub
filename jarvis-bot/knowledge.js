@@ -628,6 +628,39 @@ function modelStatus() {
   } finally {d.close();}
 }
 // Show document names and counts on the paired dashboard. Do not send paths or passages.
+const personalKeys=['x3','sixes','retro','hub','crease','trading'];
+const restrictedLibrary=/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)|client|private|password|staff|athlete/i;
+function catalogTitle(source){
+  if(!source||SECRET_FILE.test(source)||restrictedLibrary.test(source))return null;
+  const title=path.basename(source);
+  return /^[a-z][a-z0-9 _-]{0,70}\.(md|txt)$/i.test(title)?title:null;
+}
+// Literal matches within one local passage. Never expose snippets, paths, scores or queries.
+function libraryMatches(query,scope){
+  const file=path.join(KB_DIR,'kb.sqlite');
+  const docs={},words=query.trim().toLowerCase().split(/\s+/);
+  if(!fs.existsSync(file)||query.trim().length<3||query.length>80||words.length>8)return docs;
+  const {NAME_OF}=require('./project-catalog');
+  const d=new DatabaseSync(file,{readOnly:true});
+  try{
+    const match=words.map(()=>'instr(lower(text),?)>0').join(' AND ');
+    const search=d.prepare('SELECT source,text FROM chunks WHERE project=? AND '+match+' LIMIT 500');
+    for(const [repo,key] of Object.entries(NAME_OF)){
+      if(!personalKeys.includes(key)||!Array.isArray(scope[key]))continue;
+      const eligible=new Set(scope[key]);
+      if(!eligible.size)continue;
+      const titles=new Set();
+      for(const {source,text} of search.iterate(repo,...words)){
+        const title=catalogTitle(source);
+        if(!title||!eligible.has(title)||restrictedLibrary.test(text)||/redacted|masked|secret|credential|@|\btoken\b/i.test(text))continue;
+        titles.add(title);
+        if(titles.size>=25)break;
+      }
+      if(titles.size)docs[key]=[...titles].sort();
+    }
+    return docs;
+  }finally{d.close();}
+}
 let cachedCatalog=null;
 function libraryCatalog(now=Date.now()){
   if(cachedCatalog && now>=cachedCatalog.at && now-cachedCatalog.at<60000)return cachedCatalog.value;
@@ -639,11 +672,10 @@ function libraryCatalog(now=Date.now()){
     const {NAME_OF}=require('./project-catalog');
     for(const {project,source,n} of d.prepare('SELECT project, source, count(*) n FROM chunks GROUP BY project,source ORDER BY source').iterate()){
       const key=project==='hub'?'hub':NAME_OF[project];
-      if(!['x3','sixes','retro','hub','crease','trading'].includes(key))continue;
+      if(!personalKeys.includes(key))continue;
       counts[key]=(counts[key]||0)+n;
-      if(!source||SECRET_FILE.test(source)||/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)|client|private|password|staff|athlete/i.test(source))continue;
-      const title=path.basename(source);
-      if(!/^[a-z][a-z0-9 _-]{0,70}\.(md|txt)$/i.test(title))continue;
+      const title=catalogTitle(source);
+      if(!title)continue;
       const titles=docs[key]??=[];
       if(titles.length<100&&!titles.includes(title))titles.push(title);
     }
@@ -681,7 +713,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { libraryCatalog, lessonsMaterial, modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
+module.exports = { libraryMatches, libraryCatalog, lessonsMaterial, modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
