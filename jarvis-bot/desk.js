@@ -72,6 +72,13 @@ async function liveReport(cfg) {
 }
 const PHONE_URL = 'https://tradingserver.tail7f64e5.ts.net';
 
+function weekSummary(s) {
+  if (!Number.isSafeInteger(s?.weekUntil) || s.weekUntil<1 || s.weekUntil>8640000000000000) return '';
+  const date=n=>new Date(n).toISOString().slice(0,16).replace('T',' ')+' UTC';
+  const state=!s.enabled?'ended':!s.cryptoActive?'paused':s.overdue?'overdue':'scheduled';
+  const last=Math.max(...[s.last?.at,s.lastCrypto?.at].filter(v=>Number.isSafeInteger(v)&&v>=s.weekUntil-604800000&&v<=s.weekUntil));
+  return 'Paper research week '+state+' · end '+date(s.weekUntil)+(last>0?' · last attempt '+date(last):' · awaiting first check');
+}
 function summarize(text) {
   try {
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
@@ -79,7 +86,7 @@ function summarize(text) {
       if (!j.running) return `desk **not running**${j.hardOff ? ' · **hard-off latched**' : ''} · saved mode ${j.mode}${j.savedStop ? ' · Stop saved' : ''}`;
       const d = j.desk || {};
       return [`desk running (v${d.version})`, `mode ${d.mode}`, d.stopped ? '**Stopped**' : 'active',
-        d.entriesEnabled ? 'entries **on**' : 'entries off', `${d.openVirtualPositions ?? '?'} open position(s)`].join(' · ');
+        d.entriesEnabled ? 'entries **on**' : 'entries off', `${d.openVirtualPositions ?? '?'} open position(s)`].join(' · ')+(weekSummary(d.research)?'\n'+weekSummary(d.research):'');
     }
     if ('paused' in j) return 'Paper entries are **off**. Pending entries were cancelled; open positions stay.';
     if ('resumed' in j) return j.entriesEnabled ? 'Paper entries are **on**.' : 'Asked to resume, but entries are still off; check the desk page.';
@@ -139,7 +146,16 @@ async function brainRead(cfg,kind,runRead=remote){
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,s.enabled ? 'Scheduled research '+(s.active?'active':'waiting for an active session')+' · next '+s.next : 'Scheduled research off',
     'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
-  if(d.reader==='webull')lines.push('Webull paper reads only. Simulated stock fills still need Alpaca IEX.');
+  if(d.reader==='webull')lines.push(d.stockSource==='webull'?
+    'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
+  const week=weekSummary(s);
+  if(week){
+    lines.push(week);
+    const count=k=>Number.isSafeInteger(s.report?.[k])&&s.report[k]>=0&&s.report[k]<=1500?s.report[k]:'?';
+    lines.push('Stock checks '+count('stocks')+' · recent depth and bars '+count('recent')+' · delayed '+count('delayed')+' · halt checks '+count('haltChecks'),
+      'Crypto comparisons '+count('crypto')+' · aligned '+count('aligned')+' · news '+count('news')+' · discussion '+count('discussion')+' · failed attempts '+count('failures'),
+      'Stop drills '+(s.selfTest?.passed===true?'passed':s.selfTest?.passed===false?'failed':'pending')+' · coverage only, no profitability claim');
+  }
   if(Array.isArray(s.sessions)){
     const days=s.sessions.slice(-7).filter(x=>/^\d{4}-\d\d-\d\d$/.test(x?.date)&&
       [x.attempts,x.bothRecent,x.failed,x.gaps].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100)&&

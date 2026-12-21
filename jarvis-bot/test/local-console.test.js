@@ -278,6 +278,16 @@ test('research view uses status only, excludes raw output and handles older vers
   const observations=await brainRead({},'research',run);
   assert.match(observations,/2026-12-21 · 2\/20 · 2 failed/);
   assert.doesNotMatch(observations,/private/);
+  data.desk.stockSource='webull';
+  Object.assign(data.desk.research,{weekUntil:Date.parse('2026-12-29T02:00Z'),cryptoActive:true,
+    lastCrypto:{at:Date.parse('2026-12-23T03:00Z')},report:{stocks:40,delayed:38,news:'private'},selfTest:{passed:true}});
+  const week=await brainRead({},'research',run);
+  assert.match(week,/Stock checks 40 .*delayed 38/);
+  assert.match(week,/Stop drills passed/);
+  assert.doesNotMatch(week,/private|Alpaca/);
+  assert.match(await brainRead({},'status',run),/last attempt 2026-12-23 03:00 UTC/);
+  data.desk.research.cryptoActive=false;
+  assert.match(await brainRead({},'status',run),/week paused/);
   delete data.desk.research;
   assert.match(await brainRead({},'research',run),/update/);
   await assert.rejects(brainRead({},'restart',run));
