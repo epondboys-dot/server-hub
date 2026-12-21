@@ -147,7 +147,29 @@ test('approved shadow agent replays a hidden historical correction without writi
   assert.doesNotMatch(JSON.stringify(scoped),/wholeFile|function valid/);
   const original=practice.exercise(all[0],(r,args)=>git(...args),'src/score.js');
   const retry=await practice.replay('fix',original,async q=>q.user.includes('Your first answer')?original.expected:'return n < 10;',()=>true,false,false,true,true);
+  assert.equal(retry.syntax,'passed');
   assert.equal(retry.wholeFile,false);
+  let teacherInput;
+  const bad=await practice.replay('fix',original,async q=>{
+    if(!q.user.includes('fail syntax checking'))return 'return n < (10;';
+    assert.match(q.user,/Pair each opener/);
+    return original.expected;
+  },()=>true,false,false,true,true,{ask:async facts=>{
+    teacherInput=facts;return {agent:'claude',hint:'delimiters'};
+  }});
+  assert.deepEqual(teacherInput,['syntax']);
+  assert.equal(bad.syntax,'failed');
+  assert.equal(bad.retrySyntax,'passed');
+  assert.equal(bad.pass,false);
+  assert.equal(bad.retry,'exact');
+  assert.equal(bad.teacher.hint,'delimiters');
+  assert.doesNotMatch(JSON.stringify(bad),/return n|SyntaxError|\[stdin\]/);
+  const marker=path.join(dir,'never-created');
+  const inert=await practice.replay('fix',original,async()=>'require("node:fs").writeFileSync('+JSON.stringify(marker)+',"unexpected");',()=>false,false,false,true,true);
+  assert.equal(inert.syntax,'passed');
+  assert.equal(inert.pass,false);
+  assert.equal(fs.existsSync(marker),false);
+  assert.equal(await scoped.syntax('const x=1;'),'unavailable');
   assert.equal(retry.retry,'exact');
   const multi=practice.exercise(all[0],(r,args)=>{
     const value=git(...args);
