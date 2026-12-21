@@ -250,6 +250,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ · “Create coding agent lobby for retro in src/lobby/” proposes a local specialist for one folder or source file. Approve with "approve agent retro-code-lobby" to practice on verified merged changes. The closest approved match practices first. See workplace for scores. No live edits.',
   '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.',
   '- Owner HQ · “Supabase status” says whether Retro\'s backend (rewind-arcade) is running or paused; Jarvis posts when it changes. “Brain drive” checks the Drive files shown in the brain: a “Jarvis Brain” folder in your Drive with a subfolder per project.',
@@ -586,6 +587,12 @@ async function onMessage(msg) {
       brain:msg.brain,attachments:msg.attachments.size,guild:msg.guild});
     if(response)await send(msg.channel,response);
     return;
+  }
+  if(require('./coding-agents').starts(text)){
+    if(!meta.owner||msg.channelId!==channelId||msg.attachments.size||!msg.guild||msg.brain)return;
+    const w=workshop();
+    workplaceCache=null;
+    return send(msg.channel,w.wp.define(text,w.lessons(tasks.allTasks())));
   }
   const paUpdates=require('./pa-updates');
   if(paUpdates.matches(text)){

@@ -131,7 +131,7 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
   // Off by default: the Dec 16 test pass (34 lessons, three runs) scored the same with or without the tools (plans
   // 8-10 of 28, questions 3-4 of 6) at three to four times the time and more GPU heat. WORKPLACE_RESEARCH=on turns
   // them on for the background grading; `node workplace-eval.js 12 --research` tries them.
-  const exerciseOf=l=>require("./build-practice").exercise(l,git);
+  const exerciseOf=(l,scope)=>require("./build-practice").exercise(l,git,scope);
   const repairOf=t=>require('./repair-candidates').exercise(t,dir(t.repo));
   const specialist=require('./repair-specialist');
   const repairAsk=q=>cfg.OLLAMA_REPAIR_MODEL?specialist.ask(cfg,q,{post}):ask(q);

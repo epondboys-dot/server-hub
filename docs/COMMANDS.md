@@ -41,6 +41,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.
 
+### Owner HQ · Create coding agent lobby for
+
+- Owner HQ · “Create coding agent lobby for retro in src/lobby/” proposes a local specialist for one folder or source file. Approve with "approve agent retro-code-lobby" to practice on verified merged changes. The closest approved match practices first. See workplace for scores. No live edits.
+
 ### Owner HQ · Workplace shows the agent workplace:
 
 - Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.
@@ -495,6 +499,13 @@ Discord: the brain says which command to send there.
 `bridges status` (owner, Dec 7): the founder review queue. Which jarvis/T<n> branches wait for a founder, which got
 merged, which branches were closed without merging, and which tasks are stuck. Read-only: it fetches the Bridges repo
 with the existing deploy key and never pushes, merges or touches main. Founders merge on GitHub; that does not change.
+```
+
+### coding-agents.js
+
+```text
+Owner-defined local coding agents. Scope is a literal project-relative path,
+never a filesystem argument or an instruction. Approved agents practice only.
 ```
 
 ### desk.js

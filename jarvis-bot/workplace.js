@@ -11,6 +11,7 @@
 // Approved agents start in shadow mode: they answer next to the paid agent and are graded, but nothing they produce is
 // used. Using an agent's work live comes with promotion, a separate step, again with the owner's approval.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const coding=require('./coding-agents');
 const practice=require('./build-practice');
 const {verified}=require('./repair-evidence');
 const {NAME_OF}=require('./project-catalog');
@@ -128,7 +129,7 @@ function qualified(a,score){
   return a.status==='shadow'&&a.job!=='build'&&score.runs>=READY.runs&&score.passed/score.runs>=READY.rate;
 }
 function relevant(a,all){
-  return [...new Map(all.filter(l=>!l.contextOnly&&l.job===a.job&&l.project===a.project).map(l=>[l.id,l])).values()];
+  return [...new Map(all.filter(l=>!l.contextOnly&&l.job===a.job&&l.project===a.project&&coding.fits(a,l)).map(l=>[l.id,l])).values()];
 }
 function misses(grades,kind,exclude,model){
   return new Set(Object.values(grades).filter(g=>g.firstResult===kind&&g.revision&&g.revision!==exclude&&
@@ -154,6 +155,7 @@ function builderStats(grades){
   const valid=Object.values(grades).filter(r=>r.how!=='error');
   const edits=valid.filter(r=>r.how==='exact edit'||r.how==='edit');
   const retries=edits.filter(r=>r.retry);
+  const coached=retries.filter(r=>r.coached);
   const choices=valid.filter(r=>r.how==='repair choice');
   const models=new Map();
   for(const r of edits){
@@ -164,6 +166,7 @@ function builderStats(grades){
     if(r.pass)row.passed++;
   }
   return {score:{runs:valid.length,passed:valid.filter(r=>r.pass).length},
+    ...(coached.length?{coached:{runs:coached.length,recovered:coached.filter(r=>['exact','numeric','strict'].includes(r.retry)).length}}:{}),
     pairs:reminderPairs(edits),
     edits:{runs:edits.length,passed:edits.filter(r=>r.pass&&(r.how==='exact edit'||r.firstResult==='exact')).length,
       numeric:edits.filter(r=>r.firstResult==='numeric').length,retries:retries.length,
@@ -244,18 +247,20 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       return {pass:said===lesson.reference,score:said===lesson.reference?1:0,how:'verdict',note:'said '+said+', paid reviewer said '+lesson.reference};
     }
     if(lesson.job==='build'){
-      if(lesson.practice&&lesson.repairTask&&repairOf){
+      if(!agent.scope&&lesson.practice&&lesson.repairTask&&repairOf){
         let choice;
         try{choice=repairOf(lesson.repairTask);}catch{/* History unavailable, try the regular exercise. */}
         if(choice)return require('./repair-candidates').predict(lesson.input,choice,repairAsk);
       }
-      const problem=lesson.practice&&exerciseOf?.(lesson);
+      const problem=lesson.practice&&exerciseOf?.(lesson,agent.scope);
+      if(agent.scope&&(!problem||!coding.inside(agent.scope,problem.file)))
+        return {how:'error',unavailable:true,note:'No safe edit in scope. Retry with a manual audit.'};
       if(problem){
         const tag=repairModel();
         const safe=typeof tag==='string'&&/^[\w./:-]{1,100}$/.test(tag)&&mayLearn({text:tag})?tag:'unattributed';
         const reminder=kind=>misses(agent.graded,kind,lesson.practice.after,safe)>=2;
         const outcome=await practice.replay(lesson.input,problem,repairAsk,()=>repairModel()===tag&&canRetry(),
-          reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed');
+          reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed',!!agent.scope);
         if(outcome.control&&repairModel()!==tag)delete outcome.control;
         return {...outcome,model:safe};
       }
@@ -276,27 +281,32 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   }
   // What the agent looked at before answering (research actions), kept with the grade.
   function looked(){const l=research?.last;return Array.isArray(l)&&l.length?{looked:l.slice(0,6)}:{};}
-  async function audit(id,all,{limit=4,fresh=true}={}){
+  async function audit(id,all,{limit=4,fresh=true,routed=false,budget}={}){
     const s=load(),a=s.agents[id];
-    if(!a)throw Error('No agent '+id);
+    if(!Object.hasOwn(s.agents,id))throw Error('No agent '+id);
     if(a.job==='build' && a.status!=='shadow')throw Error('Build rehearsal requires an approved shadow agent.');
     if(['paused','declined'].includes(a.status))throw Error('Agent is '+a.status+'. No audit started.');
     const available=relevant(a,all);
     a.graded=currentGrades(a,available);
-    const todo=available.filter(l=>!(fresh&&a.graded?.[l.id]))
+    const todo=available.filter(l=>!(fresh&&a.graded?.[l.id])&&
+      (!routed||coding.route(Object.values(s.agents),l)===id))
       .sort((x,y)=>Number(!!y.practice)-Number(!!x.practice)).slice(0,limit);
     const results=[];
     let retried=false;
     function canRetry(){
-      if(retried||a.status!=='shadow')return false;
+      if(retried||budget?.retried||a.status!=='shadow')return false;
+      if(budget)budget.retried=true;
       retried=true;
       return true;
     }
     for(const l of todo){
+      if(a.status==='paused'||a.status==='declined')break;
+      if(budget)budget.left--;
       let r=null;
       try{r=await grade(a,l,all,canRetry);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
+      if(budget&&r.unavailable)budget.left++;
       a.graded[l.id]={...r,v:GRADER,at:now(),revision:l.practice?.after,lessonKey:lessonKey(l)};
       results.push([l.id,a.graded[l.id]]);
     }
@@ -309,6 +319,20 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   }
 
   // Builder manager: propose an agent for each job and project with enough lessons and no agent yet.
+  function define(text,all){
+    const spec=coding.parse(text);
+    if(!spec)return coding.usage+' Private project learning stays separate.';
+    const {id,scope,project}=spec,s=load();
+    if(s.agents[id])return 'That agent already exists. Check workplace or choose a different name.';
+    if(Object.values(s.agents).some(a=>a.project===project&&a.scope===scope&&a.status!=='declined'))
+      return 'That path already has a coding agent. Check workplace.';
+    const a={...spec,name:id,job:'build',status:'proposed',by:'owner',created:now(),prompt:PROMPTS.build(project)};
+    a.lessons=relevant(a,all).length;
+    s.agents[id]=a;
+    try{save();}catch{delete s.agents[id];throw Error('Could not save coding agent');}
+    return 'Created '+id+' for '+scope+'. '+a.lessons+' eligible lessons. Approve shadow practice with "approve agent '+id+'". No file writes or paid runs.';
+  }
+
   async function propose(all,{max=3}={}){
     const s=load(),made=[];
     const counts=new Map();
@@ -332,7 +356,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     const allowed={shadow:['proposed','paused'],declined:['proposed'],paused:['shadow']}[status]||[];
     if(!allowed.includes(a.status))return a;
     if(status==='shadow'&&a.status==='proposed'&&all){
-      const count=relevant(a,all).length,min=JOBS[a.job].min;
+      const count=relevant(a,all).length,min=a.scope?0:JOBS[a.job].min;
       if(count<min)return {id,status:'collecting',lessons:count,min};
     }
     a.status=status;
@@ -344,10 +368,18 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
 
   // Background: grade shadow agents on new lessons; report an agent once it has earned promotion.
   async function tick(all){
-    const s=load(),news=[];
+    const s=load(),news=[],budgets=new Map();
+    // Narrower agents get first choice. More agents never multiply a project's build budget.
     for(const a of Object.values(s.agents)){
+      if(a.scope)a.graded=currentGrades(a,relevant(a,all));
+    }
+    for(const a of Object.values(s.agents).sort((a,b)=>coding.specificity(b)-coding.specificity(a))){
       if(a.status!=='shadow')continue;
-      await audit(a.id,all,{limit:2});
+      if(a.job==='build'){
+        if(!budgets.has(a.project))budgets.set(a.project,{left:2,retried:false});
+        const budget=budgets.get(a.project);
+        await audit(a.id,all,{limit:budget.left,routed:true,budget});
+      }else await audit(a.id,all,{limit:2});
       const sc=a.score||{runs:0,passed:0};
       if(qualified(a,sc)&&!s.announced[a.id]){s.announced[a.id]=now();save();news.push(a);}
     }
@@ -372,11 +404,12 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   function summary(all,usage){
     const s=load();
     const agents=Object.values(s.agents).filter(a=>a.status!=='declined').map(a=>{
-      const available=relevant(a,all),min=JOBS[a.job]?.min||1;
+      const available=relevant(a,all),min=a.scope?0:JOBS[a.job]?.min||1;
       const grades=currentGrades(a,available),score=scoreOf(grades);
-      return {id:a.id,job:a.job,label:JOBS[a.job]?.label||a.job,project:a.project,
+      return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status==='proposed'&&available.length<min?'collecting':a.status,min,lessons:available.length,score,
       ...(a.job==='build'?builderStats(grades):{}),
+      ...(a.scope?{unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),
       ready:qualified(a,score),audited:a.audited||null,
       recent:Object.entries(grades).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))};
     });
@@ -400,12 +433,14 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
+        (a.unavailable?' - '+a.unavailable+' unavailable, retry with audit agent '+a.id:'')+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
         (a.choices?.runs?' · repair choices '+a.choices.passed+'/'+a.choices.runs:'')+
         (a.edits?.numeric?' · numeric equivalents '+a.edits.numeric:'')+
         (a.practice?.strict?' · equivalent strict checks '+a.practice.strict:'')+
         (a.practice?.guardMisses>=2?' · strict comparison misses on '+a.practice.guardMisses+' revisions':'')+
         (a.practice?.models?.length?' · first try '+a.practice.models.map(m=>m.tag+' '+m.passed+'/'+m.runs).join(', '):'')+
+        (a.coached?' - recovered with counterexample '+a.coached.recovered+'/'+a.coached.runs:'')+
         (a.edits?.retries?' · recovered '+a.edits.recovered+'/'+a.edits.retries+' retries':'')+
         (a.practice?.misses>=2?' · boundary misses on '+a.practice.misses+' revisions':'')+
         (a.practice?.assisted?' · with reminder '+a.practice.assistedPassed+'/'+a.practice.assisted:'')+
@@ -417,7 +452,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return lines.join('\n');
   }
 
-  return {lessons,propose,audit,set,tick,costs,summary,text,load,JOBS};
+  return {define,lessons,propose,audit,set,tick,costs,summary,text,load,JOBS};
 }
 
 let shared=null;
