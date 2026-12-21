@@ -101,6 +101,20 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     return text;
   }
   const available=()=>attempts().length<limit;
+  // Teaching shares the rolling paid limit and leaves a slot for project work.
+  function reserveTeacher(ready){
+    if(active||attempts().length+1>=limit)return null;
+    const recent=(state.autopilot?.teaching||[]).filter(r=>r.at>now()-DAY);
+    if(recent.length>=2)return null;
+    const order=state.autopilot?.lastTeacher==='claude'?['codex','claude']:['claude','codex'];
+    const agent=order.find(ready);
+    if(!agent)return null;
+    state.autopilot||={jobs:{},starts:[]};
+    state.autopilot.calls=[...attempts(),now()];
+    state.autopilot.teaching=[...recent,{at:now(),agent}];
+    state.autopilot.lastTeacher=agent;
+    return save()===true?agent:null;
+  }
   function reserve(id) {
     if(!active || active.task!==id) return;
     if(!live(active) || state.tasks[id]?.cancelRequested) throw Object.assign(Error('Stopped'),{cancelled:true});
@@ -709,7 +723,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     }
     return {goals,used:attempts().length,limit};
   }
-  return {dashboard,command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserve,budget,available,active:()=>active};
+  return {dashboard,command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserveTeacher,reserve,budget,available,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair,history=[]}) {

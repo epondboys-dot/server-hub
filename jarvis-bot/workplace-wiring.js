@@ -6,7 +6,7 @@ const {execFileSync}=require('node:child_process');
 const workplace=require('./workplace');
 
 const SKIP=/(^|\/)(node_modules|dist|build|vendor|\.venv|Binaries|Intermediate|Saved|DerivedDataCache)\//;
-function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFile}){
+function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFile,teach}){
   const dir=repo=>path.join(home,'projects',repo);
   const git=(repo,args,max=2*1048576)=>execFileSync(process.platform==='win32'?'git.exe':'/usr/bin/git',['-C',dir(repo),...args],{encoding:'utf8',timeout:20000,maxBuffer:max,stdio:['ignore','pipe','ignore']});
   const model=()=>cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL;
@@ -136,7 +136,7 @@ function create({cfg,home=os.homedir(),post=require('./local-chat').post,usageFi
   const specialist=require('./repair-specialist');
   const repairAsk=q=>cfg.OLLAMA_REPAIR_MODEL?specialist.ask(cfg,q,{post}):ask(q);
   const repairModel=()=>cfg.OLLAMA_REPAIR_MODEL?specialist.model(cfg):model();
-  const wp=workplace.shared({ask,repairAsk,repairModel,judge,exerciseOf,repairOf,model,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
+  const wp=workplace.shared({teach,ask,repairAsk,repairModel,judge,exerciseOf,repairOf,model,filesOf,diffOf,contextOf,research:cfg.WORKPLACE_RESEARCH==='on'?research:undefined});
   function usage(since=Date.now()-15*864e5){
     try{return fs.readFileSync(usageFile,'utf8').split('\n').slice(-20000).map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(u=>u&&Date.parse(u.at)>since);}
     catch{return [];}
