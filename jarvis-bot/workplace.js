@@ -126,6 +126,24 @@ function scoreOf(grades){
   const valid=Object.values(grades).filter(g=>g.how!=='error');
   return {runs:valid.length,passed:valid.filter(g=>g.pass).length};
 }
+// Compare disjoint windows of current grades only. No change to promotion or authority.
+function practiceWindows(grades,tag,build){
+  if(!tag||tag==='unattributed')return null;
+  const seen=new Set(),rows=[];
+  for(const [id,g] of Object.entries(grades).sort((a,b)=>a[1].at-b[1].at)){
+    if(g.model!==tag||!Number.isSafeInteger(g.at)||g.how==='error'||typeof g.pass!=='boolean'||g.unavailable)continue;
+    if(build&&(g.how!=='edit'||!g.revision||g.reminded||g.drills?.length))continue;
+    const key=build?g.revision:id;
+    if(seen.has(key))continue;
+    seen.add(key);
+    rows.push(g);
+  }
+  if(rows.length<10)return null;
+  const recent=rows.slice(-10);
+  if(recent[4].at===recent[5].at||new Set(recent.map(r=>r.how)).size!==1)return null;
+  const passes=group=>group.filter(g=>g.pass).length;
+  return {model:tag,previous:passes(recent.slice(0,5)),latest:passes(recent.slice(5))};
+}
 function qualified(a,score){
   return a.status==='shadow'&&a.job!=='build'&&score.runs>=READY.runs&&score.passed/score.runs>=READY.rate;
 }
@@ -472,7 +490,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       const available=relevant(a,all),min=a.by==='discovery'?discovery.minimum:a.scope?0:JOBS[a.job]?.min||1;
       const count=a.by==='discovery'?discovery.matches(a,available).length:available.length;
       const grades=activeGrades(a,available),score=scoreOf(grades);
-      return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
+      const windows=practiceWindows(grades,a.job==='build'?repairModel():agentModel(),a.job==='build');
+      return {...(windows?{windows}:{}),id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status==='proposed'&&count<min?'collecting':a.status,min,lessons:count,score,
       ...(a.job!=='build'?{auditModel:agentModel()}:{}),
       ...(a.job==='plans'?{drafts:require('./draft-trials').scores(tasks,a.project,agentModel())}:{}),
@@ -504,6 +523,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
         (a.auditModel&&a.auditModel!=='unattributed'?' · '+a.auditModel:'')+
         require('./draft-trials').report(a.drafts)+
+        (a.windows?' · '+a.windows.model+' on different tasks, earlier '+a.windows.previous+'/5, latest '+a.windows.latest+'/5':'')+
         (a.syntax?.total?' - JS syntax '+a.syntax.passed+'/'+a.syntax.total+' first try, '+a.syntax.recovered+' recovered on retry':'')+
         (a.reconstructions?.total?' - verified files reproduced '+a.reconstructions.passed+'/'+a.reconstructions.total:'')+
         (a.recoveries?.total?' - comparison retries passed '+a.recoveries.passed+'/'+a.recoveries.total:'')+
@@ -532,4 +552,4 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
 }
 
 let shared=null;
-module.exports={create,lessons,fromExamples,merge,requestOf,JOBS,READY,PROMPTS,GRADER,shared:deps=>shared||=create(deps)};
+module.exports={practiceWindows,create,lessons,fromExamples,merge,requestOf,JOBS,READY,PROMPTS,GRADER,shared:deps=>shared||=create(deps)};

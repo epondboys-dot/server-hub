@@ -5,6 +5,17 @@ require('./isolate-home');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+test('audit windows keep independent, current model grades separate from retries and coaching',()=>{
+  const {practiceWindows}=require('../workplace');
+  const rows=Array.from({length:10},(_,at)=>({model:'local',how:'edit',pass:at>=5,at,revision:'rev'+at,retry:'exact'}));
+  const measure=items=>practiceWindows(items,'local',true);
+  assert.deepEqual(measure(rows.slice().reverse()),{model:'local',previous:0,latest:5});
+  for(const patch of [{model:'old'},{reminded:true},{drills:['boundary']},{revision:'rev0'},{at:4},{how:'error'},{unavailable:true}]){
+    assert.equal(measure(rows.map((g,i)=>i===5?{...g,...patch}:g)),null);
+  }
+  assert.equal(measure(rows.slice(1)),null);
+  assert.equal(practiceWindows(rows,'old',false),null);
+});
 const os = require('os');
 const path = require('path');
 const workplace = require('../workplace');

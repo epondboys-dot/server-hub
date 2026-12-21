@@ -20,6 +20,12 @@ test('personal catalog filters company and unknown projects before counts, links
   assert.equal(matchingFiles(pages[0],'63','Videos').links.length,0);
   assert.equal(data[6].drive.length,2);
 });
+test('indexed titles are grouped once, sorted naturally and searchable without the path',()=>{
+  const organize=new Function(slice('function organizeTitles','function openCatalog')+';return organizeTitles')();
+  assert.deepEqual(organize(['Test10.md','Plan.md','Test2.md','Readme.md','Guide.txt','Notes.txt']),[
+    ['Start here',['Readme.md']],['Plans & decisions',['Plan.md']],['Guides',['Guide.txt']],
+    ['Checks & reports',['Test2.md','Test10.md']],['Reference',['Notes.txt']]]);
+});
 test('overview previews are bounded independently of the searchable catalog',()=>{
   const element=(tag,text)=>({tag,text});
   const build=new Function('element','fileList','linkList',

@@ -39,6 +39,10 @@ test('learning keeps actual task outcomes and project questions search only the 
   assert.equal(catalog.counts.bridges,undefined);
   assert.ok(catalog.counts.x3>0);
   assert.deepEqual(catalog.docs.x3,['README.md']);
+  assert.deepEqual(kb.libraryMatches('isolated project',catalog.docs),{x3:['README.md']});
+  assert.deepEqual(kb.libraryMatches('document',{bridges:['COMPANY.md'],x3:['Bridges-notes.txt']}),{});
+  assert.deepEqual(kb.libraryMatches('isolated',{hub:['README.md']}),{});
+  assert.deepEqual(kb.libraryMatches("x%' OR 1=1",catalog.docs),{});
   assert.doesNotMatch(JSON.stringify(catalog),/bridges|company|isolated project/i);
   const scoped=await kb.channelContext('project document','bridges-app');
   assert.match(scoped,/bridges-app isolated/);

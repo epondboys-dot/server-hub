@@ -49,7 +49,10 @@ async function readJson(req,limit=4096){
   try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));return value&&typeof value==='object'&&!Array.isArray(value)?value:null;}catch{return null;}
 }
 async function start({home=os.homedir(),read=reader(home),transcribe=transcribeBuffer,ttl=30*60000,remote,ask,speak,deskRead}={}){
-  const page=await fs.readFile(path.join(__dirname,'local-console.html'));
+  const template=await fs.readFile(path.join(__dirname,'local-console.html'),'utf8');
+  const uiRevision=require('node:crypto').createHash('sha256').update(template).digest('hex').slice(0,16);
+  const page=template.replace('__BRAIN_REVISION__',uiRevision);
+  let searching=false;
   const key=randomBytes(18).toString('base64url');
   let expires=Date.now()+ttl;
   const expected=Buffer.from('Bearer '+key);
@@ -118,6 +121,29 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       }
     }else if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return send(401);
     const live=()=>!closed&&Date.now()<expires&&(!remote||current()?.active);
+    if(req.method==='POST'&&req.url==='/library-search'){
+      if(h.origin!==origin)return send(403);
+      const body=await readJson(req,512);
+      if(!body||Object.keys(body).length!==2||typeof body.query!=='string'||body.query.length>80||
+        body.query.trim().length<3||body.query.trim().split(/\s+/).length>8||/[\x00-\x1f]/.test(body.query)||
+        !['','x3','sixes','retro','hub','crease','trading'].includes(body.project))return send(400);
+      if(searching)return send(429);
+      searching=true;
+      try{
+        const view=await read();
+        if(!live()||!view.libraryCatalog?.docs)return send(403);
+        const scope={};
+        for(const {key} of view.projects){
+          if((!body.project||key===body.project)&&Array.isArray(view.libraryCatalog.docs[key]))
+            scope[key]=view.libraryCatalog.docs[key];
+        }
+        if(body.project&&!scope[body.project])return send(403);
+        const docs=require('./knowledge').libraryMatches(body.query,scope);
+        if(!live())return send(403);
+        return send(200,JSON.stringify({docs}),'application/json');
+      }catch{return send(503);}
+      finally{searching=false;}
+    }
     if(req.method==='POST'&&req.url==='/desk'){
       if(h.origin!==origin)return send(403);
       const body=await readJson(req);
@@ -202,7 +228,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     if(req.method==='GET' && req.url==='/snapshot'){
       const data=await read();
       if(Date.now()>=expires||closed||remote&&!current()?.active)return send(401);
-      return send(200,JSON.stringify({...data,deskUrl:require('./desk').PHONE_URL,remainingMs:Math.min(expires,current()?.until??expires)-Date.now()}),'application/json');
+      return send(200,JSON.stringify({...data,uiRevision,deskUrl:require('./desk').PHONE_URL,remainingMs:Math.min(expires,current()?.until??expires)-Date.now()}),'application/json');
     }
     if(req.method!=='POST' || req.url!=='/voice')return send(404);
     if(h.origin!==origin || !/^audio\/(?:webm|ogg|mp4)(?:;|$)/i.test(h['content-type']||''))return send(415);
