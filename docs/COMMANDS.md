@@ -537,6 +537,13 @@ The SSH key can only run these on tradingserver (forced command there), so even 
 hard-off, reset, change limits or keys, or touch real money.
 ```
 
+### edit-trials.js
+
+```text
+Blind checks of small JavaScript/TypeScript comparisons against a verified fix.
+Interpret a fixed set of operations on primitives only. Never execute generated code.
+```
+
 ### exam-cases.js
 
 ```text

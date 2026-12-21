@@ -1,0 +1,43 @@
+'use strict';
+// Blind checks of small JavaScript/TypeScript comparisons against a verified fix.
+// Interpret a fixed set of operations on primitives only. Never execute generated code.
+const {predicate,guard}=require('./build-practice');
+function trial(problem,answer){
+  if(!/\.[jt]sx?$/.test(problem.file)||problem.first!==problem.last)return null;
+  const line=problem.excerpt.split('\n').find(s=>s.startsWith(problem.first+' '));
+  if(!line)return null;
+  const original=line.slice(line.indexOf(' ')+1);
+  const parse=predicate(problem.expected)?predicate:guard;
+  const before=parse(original),target=parse(problem.expected);
+  if(!target||!before||before.name!==target.name)return null;
+  const candidate=typeof answer==='string'&&answer.length<=1600&&parse(answer);
+  const numeric=parse===predicate;
+  const inputs=numeric?[-1,0,1,...[before,target].flatMap(p=>[p.n-0.5,p.n,p.n+0.5])]:
+    [true,false,0,1,'','0','true','false',null,undefined,JSON.parse(before.value),JSON.parse(target.value)];
+  const read=(p,x)=>numeric?p.test(x):((x===JSON.parse(p.value))===(p.op==='==='));
+  let regressions=0,missed=0,changed=0,kept=0;
+  for(const x of new Set(inputs)){
+    const expected=read(target,x),change=read(before,x)!==expected;
+    if(change)changed++;else kept++;
+    if(!candidate||candidate.name!==target.name||read(candidate,x)!==expected){
+      if(change)missed++;else regressions++;
+    }
+  }
+  if(!changed)return null;
+  return {changed,kept,missed,regressions,unsupported:!candidate||candidate.name!==target.name};
+}
+
+// A repeated revision cannot add votes. A failed duplicate wins over a success.
+function progress(grades,model){
+  const seen=new Map();
+  if(!model||model==='unattributed')return {total:0,passed:0,review:false};
+  for(const g of Object.values(grades)){
+    if(!g.trial||g.model!==model||!g.revision||g.reminded||g.how!=='edit')continue;
+    const t=g.trial;
+    if(t.unsupported||!t.kept||!t.changed||t.regressions||t.missed||!g.pass)seen.set(g.revision,false);
+    else if(!seen.has(g.revision))seen.set(g.revision,true);
+  }
+  const passed=[...seen.values()].filter(Boolean).length;
+  return {total:seen.size,passed,review:seen.size>=8&&passed===seen.size};
+}
+module.exports={trial,progress};

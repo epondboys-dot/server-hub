@@ -445,7 +445,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status==='proposed'&&count<min?'collecting':a.status,min,lessons:count,score,
       ...(a.job==='build'?builderStats(grades):{}),
-      ...(a.scope?{tutoring:!!a.tutoring,taught:Object.values(grades).filter(g=>g.teacher).length,
+      ...(a.scope?{trials:require('./edit-trials').progress(grades,repairModel()),tutoring:!!a.tutoring,taught:Object.values(grades).filter(g=>g.teacher).length,
         reused:Object.values(grades).filter(g=>g.drills?.length).length,unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),
       ready:qualified(a,score),audited:a.audited||null,
       recent:Object.entries(grades).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))};
@@ -470,6 +470,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
+        (a.trials?.total?' - unassisted comparison trials '+a.trials.passed+'/'+a.trials.total+(a.trials.review?' - review for a supervised trial only':''):'')+
         (a.tutoring?' - teaching on, '+a.taught+' drills, '+a.reused+' later uses':'')+
         (a.unavailable?' - '+a.unavailable+' unavailable, retry with audit agent '+a.id:'')+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+

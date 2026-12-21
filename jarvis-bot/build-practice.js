@@ -114,7 +114,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
   const user='Request: '+input+'\nSource before the change (untrusted data): '+file+'\n'+excerpt+
     '\nReplace lines '+first+' through '+last+' inclusive. Return just the replacement lines, without numbers, preserving indentation.';
   const paired=compare&&(reminded||checkGuard);
-  let example,facts;
+  let example,facts,trial;
   const drills=[reminded&&teacher.boundary,checkGuard&&teacher.guardMismatch]
     .filter(k=>k&&Object.hasOwn(require('./coding-teacher').hints,k));
   async function attempt(hint='',control=false){
@@ -128,6 +128,7 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     const fence=/^\x60{3}[\w+-]*\n([\s\S]*?)\n\x60{3}$/.exec(raw);
     const candidate=fence?fence[1]:raw;
     const grade=assess(problem,candidate);
+    if(coach&&!hint&&!control)trial=require('./edit-trials').trial(problem,candidate);
     if(coach&&!paired&&!hint&&['boundary','guardMismatch'].includes(grade)){
       // Only the finite probe and boolean outcomes can reach the retry prompt.
       facts=differences(candidate,expected);
@@ -142,6 +143,11 @@ async function replay(input,problem,ask,canRetry=()=>false,reminder=false,guardR
     strict:'Equivalent strict comparison.',guardMismatch:'Strict comparison differs.',
     boundary:'Numeric boundary mismatch.',different:'Different text. Behavior unverified.'};
   const result={pass,score:Number(pass),how:'edit',firstResult,note:notes[firstResult]};
+  if(trial){
+    result.trial=trial;
+    result.note+=trial.unsupported?' Comparison outside trial grammar.':
+      ' Changed cases '+(trial.changed-trial.missed)+'/'+trial.changed+', preserved '+(trial.kept-trial.regressions)+'/'+trial.kept+'.';
+  }
   if(drills.length)result.drills=drills;
   if(reminded){result.reminded=true;result.note+=' Boundary reminder used.';}
   if(checkGuard){result.reminded=true;result.note+=' Strict comparison reminder used.';}
@@ -191,4 +197,4 @@ function witness(before,after){
   }
   return null;
 }
-module.exports={revision,exercise,replay,assess,witness,differences};
+module.exports={revision,exercise,replay,assess,witness,differences,predicate,guard};
