@@ -33,9 +33,8 @@ function check(c,line){
   const expression=bounds.map(b=>'n '+b.op+' '+b.n).join(' '+p.join+' ');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jarvis-lab-'));
   try{
-    fs.writeFileSync(path.join(dir,'rule.cjs'),'module.exports = n => '+expression+';\n',{flag:'wx',mode:0o600});
     fs.writeFileSync(path.join(dir,'check.cjs'),[
-      "const rule=require('./rule.cjs');",
+      "const rule = n => "+expression+";",
       "const expected=JSON.parse(require('node:fs').readFileSync('answers.json','utf8'));",
       "process.stdout.write(JSON.stringify(expected.map((want,i)=>rule(i-32)===want)));"
     ].join('\n'),{flag:'wx',mode:0o600});
