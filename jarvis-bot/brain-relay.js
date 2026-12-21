@@ -11,7 +11,7 @@ const HELD = /^\s*(?:(?:confirm|approve|accept|verify|push|commit|retry|repair|r
 
 function held(text) {
   const t = String(text || '').trim();
-  if (!require('./coding-agents').starts(t) && !/^use\s+local\s+repair\b/i.test(t) && !APPROVAL.test(t) && !HELD.test(t) && !require('./hub-batch').parse(t)?.confirm) return null;
+  if (!require('./coding-agents').starts(t) && !/^use\s+local\s+(?:repair|research)\b/i.test(t) && !APPROVAL.test(t) && !HELD.test(t) && !require('./hub-batch').parse(t)?.confirm) return null;
   return 'That needs your OK in Discord, so I didn’t run it from the brain. Send `' + t.replace(/`/g, '').slice(0, 120) + '` in HQ #general.';
 }
 

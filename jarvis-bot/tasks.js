@@ -15,6 +15,7 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { randomBytes } = require('node:crypto');
 const localAgent = require('./local-agent');
+const researchRole = require('./research-role');
 const researchCheck = require('./research-check');
 const flow = require('./project-flow');
 const pilot = require('./autopilot');
@@ -812,11 +813,15 @@ async function localQuestion(text, cfg, reply, channel) {
     try { localCfg = localResearchConfig(cfg); } catch (e) { return reply(e.message); }
     return exclusive('a local research check', reply, async () => {
       let result;
-      try { result = await researchCheck.run(localCfg, reply); }
+      if(localCfg.OLLAMA_RESEARCH_MODEL)localCfg=researchRole.specialist(localCfg);
+      try {
+        result = await researchCheck.run(localCfg, reply);
+        if(localCfg.verifiedResearch)result.digest=localCfg.researchDigest;
+      }
       catch (e) { return reply(`Research practice stopped: ${plainError(e, 'Ollama on Jarvis')}.`); }
       const previous = state.researchCheck;
       state.researchCheck = result;
-      try { save(); } catch { state.researchCheck = previous; return reply(researchCheck.summary(result) + '\nCould not save this score.'); }
+      try { if(!save())throw Error('Save refused'); } catch { state.researchCheck = previous; return reply(researchCheck.summary(result) + '\nCould not save this score.'); }
       return reply(researchCheck.summary(result));
     });
   }
@@ -840,16 +845,17 @@ async function localQuestion(text, cfg, reply, channel) {
 }
 
 async function runLocalQuestion(proj, question, cfg, reply, profile) {
-  const localModel = cfg.OLLAMA_AGENT_MODEL;
   return exclusive(`a local question on ${proj.repo}`, reply, async () => {
+    let localModel=researchRole.ready(cfg,state.researchCheck)?cfg.OLLAMA_RESEARCH_MODEL:cfg.OLLAMA_AGENT_MODEL;
     await reply(`Reading the existing ${proj.repo} checkout on Jarvis with ${profile ? profile.name + ' on ' : ''}${localModel}.`);
     const started = Date.now();
     let outcome = 'error', rounds = 0, message;
     try {
-      const answer = await localAgent.ask(cfg, {
+      const answer = await researchRole.ask(cfg,state.researchCheck, {
         project: NAME_OF[proj.repo] || proj.repo, root: proj.dir, question, checks: profile?.checks,
         knowledge: specialistNotes(profile),
-      });
+      },{failed:entry=>{localModel=cfg.OLLAMA_AGENT_MODEL;logResearch({...entry,repo:proj.repo,localOnly:true},profile);}});
+      localModel=answer.model||localModel;
       rounds = answer.rounds;
       outcome = answer.confident ? 'answered' : 'unsure';
       message = answer.confident ? answer.text : 'I could not verify an answer from this checkout.';
@@ -1673,8 +1679,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
           researchCfg.researchSignal=controller.signal;
           let ctxKb = ''; try { if (knowledge) ctxKb = await knowledge.contextFor(`${proj.repo} ${request}`, 4, 0.5, proj.repo,controller.signal); } catch {}
           controller.signal.throwIfAborted();
-          r = await localAgent.ask(researchCfg, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request,
-            checks: profile?.checks, knowledge: [specialistNotes(profile), past, ctxKb].filter(Boolean).join('\n\n') });
+          r = await researchRole.ask(researchCfg,state.researchCheck, { root: proj.dir, project: NAME_OF[proj.repo] || proj.repo, question: request,
+            checks: profile?.checks, knowledge: [specialistNotes(profile), past, ctxKb].filter(Boolean).join('\n\n') },
+            {failed:entry=>logResearch({...entry,id,repo:proj.repo,tier:'local'},profile)});
         } catch (e) {
           if (!controller.signal.aborted && t.status !== 'superseded' && !t.cancelRequested) {
             logResearch({ id, repo: proj.repo, tier: 'local', outcome: 'error', ms: Date.now() - started }, profile);
@@ -3179,5 +3186,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, codingLesson, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  researchReady:cfg=>researchRole.ready(cfg,state.researchCheck), integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, codingLesson, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PA_ACTION.test(t.trim()) || /^confirm\s+(?:restart\s+pa[\s-]?pc|tasks\s+reset)$/i.test(t.trim()) ? true : PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

@@ -35,8 +35,9 @@ async function duringAudit(fn){
   try{return await fn();}finally{activeAudits--;}
 }
 const repairControl=require('./repair-control');
-const repairRole=repairControl.create({cfg,busy:()=>busy||activeAudits||examRunner?.running()||tasks.busyLabel(),
+const specialistRole=role=>repairControl.create({cfg,role,ready:()=>tasks.researchReady(cfg),busy:()=>busy||activeAudits||examRunner?.running()||tasks.busyLabel(),
   changed:()=>{knowledge.configure(cfg);workplaceCache=null;rosterCache=null;}});
+const localRoles={repair:specialistRole('repair'),research:specialistRole('research')};
 knowledge.configure(cfg);
 tasks.autopilot.configureBudget(cfg.AUTOPILOT_DAILY_CALLS);
 const hubBatch=tasks.hubBatch(cfg);
@@ -241,6 +242,7 @@ async function send(target, text, files = [], controls = {}) {
 }
 
 const HELP = [
+  '- Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.',
   '- Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.',
   '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.',
   '- “How is your brain doing?” checks local services, memory freshness, practice and scheduled jobs in owner HQ.',
@@ -587,7 +589,7 @@ async function onMessage(msg) {
     return tasks.exclusive('project channel task',reply,()=>withTyping(msg.channel,run));
   }
   if(repairControl.matches(text)){
-    const response=await repairRole.run(text,{author:msg.author.id,channel:msg.channelId,home:channelId,owner:meta.owner,
+    const response=await localRoles[repairControl.roleOf(text)].run(text,{author:msg.author.id,channel:msg.channelId,home:channelId,owner:meta.owner,
       brain:msg.brain,attachments:msg.attachments.size,guild:msg.guild});
     if(response)await send(msg.channel,response);
     return;

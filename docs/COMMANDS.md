@@ -5,6 +5,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 ## Discord and HQ
 
 
+### Owner HQ only. Use local research <model:tag> previews
+
+- Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.
+
 ### Owner HQ only. Preview an installed repair specialist
 
 - Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.
@@ -773,6 +777,13 @@ Owner HQ only. "Use local repair <model:tag>" previews an installed specialist. 
 ```text
 Owner brain repair history. Retain aggregate counts and exercise fingerprints only.
 Compare identical prompts and references under the same grading rules.
+```
+
+### research-role.js
+
+```text
+Only verified local project lookups use the dedicated researcher.
+A changed model or failed lookup falls back to the ordinary local agent.
 ```
 
 ### research.js
