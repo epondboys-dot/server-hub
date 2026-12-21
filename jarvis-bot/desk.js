@@ -1,5 +1,5 @@
 // Jarvis: Trading Desk controls (owner decisions 12 and 13).
-//   desk status, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
+//   desk status, desk research, desk report, desk link   read-only (report: each open trade with P&L, orders, recent fills)
 //   pause desk / resume desk           paper entries off / on (no confirmation)
 //   stop desk, restart desk, start desk   ask first. Use confirm stop desk, confirm restart desk or confirm start desk within 5 minutes.
 // The SSH key can only run these on tradingserver (forced command there), so even a bug here cannot clear
@@ -10,6 +10,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const KEY = path.join(os.homedir(), '.ssh', 'jarvis_desk_ed25519');
+const researchWatch = require('./desk-research');
 const WINDOW_MS = 5 * 60 * 1000;
 const CONFIRM = {
   stop: 'Full **Stop**: the desk tries to close every virtual position at current prices, then freezes fills. It keeps running; you reset it on the desk page.',
@@ -86,7 +87,7 @@ function summarize(text) {
       if (!j.running) return `desk **not running**${j.hardOff ? ' · **hard-off latched**' : ''} · saved mode ${j.mode}${j.savedStop ? ' · Stop saved' : ''}`;
       const d = j.desk || {};
       return [`desk running (v${d.version})`, `mode ${d.mode}`, d.stopped ? '**Stopped**' : 'active',
-        d.entriesEnabled ? 'entries **on**' : 'entries off', `${d.openVirtualPositions ?? '?'} open position(s)`].join(' · ')+(weekSummary(d.research)?'\n'+weekSummary(d.research):'');
+        d.entriesEnabled ? 'entries **on**' : 'entries off', `${d.openVirtualPositions ?? '?'} open position(s)`].join(' · ')+[weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
     }
     if ('paused' in j) return 'Paper entries are **off**. Pending entries were cancelled; open positions stay.';
     if ('resumed' in j) return j.entriesEnabled ? 'Paper entries are **on**.' : 'Asked to resume, but entries are still off; check the desk page.';
@@ -95,7 +96,7 @@ function summarize(text) {
   return 'No verified desk response. Check desk status before retrying.';
 }
 
-const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start) desk|cancel(?: desk)?)$/i;
+const RX = /^(desk research|desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start) desk|cancel(?: desk)?)$/i;
 const isDeskCommand = t => RX.test(t.trim());
 
 async function run(cfg, action, reply, timeoutMs = 60000) {
@@ -106,6 +107,11 @@ async function run(cfg, action, reply, timeoutMs = 60000) {
 
 async function handle(text, author, cfg, reply, channel) {
   const cmd = text.trim().toLowerCase();
+  if (cmd === 'desk research') {
+    let text;
+    try {text=await brainRead(cfg,'research');}catch{text='Research status unavailable. Try again shortly.';}
+    return reply(text.length>1850?text.slice(0,1800).split('\n').slice(0,-1).join('\n')+'\nSee Trading → Research status for the full report.':text);
+  }
   if (cmd === 'desk status') return run(cfg, 'status', reply, 30000);
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
   if (cmd === 'desk link' || cmd === 'desk page') return reply(`Phone desk page (Tailscale on, paired device): ${PHONE_URL}\nIt shows status and the market map and has Stop and hard-off. Full controls stay on the desk page at tradingserver.`);
@@ -141,20 +147,35 @@ async function brainRead(cfg,kind,runRead=remote){
   if(!j.running)return summarize(r.out);
   if(!j.desk)throw Error('Desk unavailable');
   const d=j.desk,s=d.research;
-  const reader=d.reader ? 'Paper reader · '+d.reader+' · '+d.readerStatus : 'Reader verification needs the latest desk update.';
+  const status=['Pending paper read','Stale paper read','Read failed or invalidated','Sandbox account list only','Paper snapshot received','Not configured'].includes(d.readerStatus)?d.readerStatus:'unverified';
+  const provider=['webull','alpaca'].includes(d.reader)?d.reader:'';
+  const reader=provider==='webull'&&status==='Stale paper read'?
+    'Webull account check is over a minute old. Feed freshness is measured separately.':
+    provider ? 'Paper reader · '+provider+' · '+status : 'Reader verification needs the latest desk update.';
   if(kind==='status')return summarize(r.out)+'\n'+reader;
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
-  const lines=[reader,s.enabled ? 'Scheduled research '+(s.active?'active':'waiting for an active session')+' · next '+s.next : 'Scheduled research off',
+  const lines=[reader,s.enabled ? 'Stock checks '+(s.active?'active':s.weekUntil&&!s.cryptoActive?'paused':'waiting for market hours')+' · next '+(['SPY','QQQ','AAPL'].includes(s.next)?s.next:'unknown') : 'Scheduled research off',
     'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
   if(d.reader==='webull')lines.push(d.stockSource==='webull'?
     'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
   const week=weekSummary(s);
   if(week){
-    lines.push(week);
+    lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.sec(d));
+    const alerts=researchWatch.concerns(d);
+    if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
+    const coverage=researchWatch.sources(s);
+    if(coverage.length)lines.push('Source checks since monitoring began · '+coverage.map(x=>x.label+' '+x.ok+'/'+x.checks).join(' · '));
     const count=k=>Number.isSafeInteger(s.report?.[k])&&s.report[k]>=0&&s.report[k]<=1500?s.report[k]:'?';
     lines.push('Stock checks '+count('stocks')+' · recent depth and bars '+count('recent')+' · delayed '+count('delayed')+' · halt checks '+count('haltChecks'),
       'Crypto comparisons '+count('crypto')+' · aligned '+count('aligned')+' · news '+count('news')+' · discussion '+count('discussion')+' · failed attempts '+count('failures'),
       'Stop drills '+(s.selfTest?.passed===true?'passed':s.selfTest?.passed===false?'failed':'pending')+' · coverage only, no profitability claim');
+    if(s.report?.sources?.bars)lines.push('Fresh regime labels '+count('classified')+' · halt matches '+count('haltMatches')+' · checks with access denied '+count('denied'));
+  }
+  lines.push(...researchWatch.trials(d.trials));
+  if(s.previous?.report){
+    const p=s.previous.report;
+    if([p.attempts,p.failures,p.aligned,p.crypto,p.recent,p.stocks].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1500))
+      lines.push('Previous run · '+p.attempts+' attempts · '+p.failures+' failed · '+p.aligned+'/'+p.crypto+' aligned crypto · '+p.recent+'/'+p.stocks+' recent stock pairs');
   }
   if(Array.isArray(s.sessions)){
     const days=s.sessions.slice(-7).filter(x=>/^\d{4}-\d\d-\d\d$/.test(x?.date)&&
@@ -164,7 +185,7 @@ async function brainRead(cfg,kind,runRead=remote){
       lines.push('Scheduled checks · depth and bars both recent / attempts · observed intervals only');
       for(const day of days.slice().reverse())lines.push(day.date+' · '+day.bothRecent+'/'+day.attempts+
         ' · '+day.failed+' failed · '+day.gaps+' gaps over 10 min');
-    }else lines.push('No scheduled observations yet.');
+    }else lines.push('No scheduled stock observations yet.');
   }
   if(Array.isArray(s.feeds)){
     for(const entry of s.feeds.slice(0,3)){
@@ -173,20 +194,21 @@ async function brainRead(cfg,kind,runRead=remote){
       if(!f){lines.push(entry.symbol+' · no paper timing checks yet');continue;}
       const label=v=>['recent','delayed','missing','unknown','future','denied'].includes(v)?v:'unknown';
       if(![f.depthRecent,f.barsRecent,f.checks].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500))continue;
-      lines.push(entry.symbol+' · '+et(f.lastAt)+' ET'+(f.overdue?' · over 20 min ago':'')+
+      lines.push(entry.symbol+' · '+et(f.lastAt)+' ET'+(s.active&&f.overdue?' · over 20 min ago':'')+
         ' · depth '+label(f.depth)+' '+f.depthRecent+'/'+f.checks+' · bars '+label(f.bars)+' '+f.barsRecent+'/'+f.checks+
         (f.halt==='match'?' · halt notice':f.halt==='unavailable'?' · halt feed missing':''));
     }
     lines.push('Recent = dated within 2 min at collection. Sandbox only. Live access unverified.');
   }
-  if(s.last){
+  if(['AAPL','SPY','QQQ'].includes(s.last?.symbol)&&Number.isSafeInteger(s.last.at)){
     const x=s.last;
-    lines.push('Last check · '+x.symbol+' · '+et(x.at)+' ET · '+x.reason);
-    if(x.paperTiming)lines.push(String(x.paperTiming).slice(0,120)+' at check time');
-    if(typeof x.news==='boolean')lines.push('News '+(x.news?'available':'unavailable')+' · discussion '+(x.discussion?'available':'unavailable')+' · Nasdaq halt matches '+x.halts);
+    const reason=['Check failed','No new trial','Insufficient regular session remaining','Check Nasdaq notices first',
+      'Halt check unavailable','Overlapping trial skipped','Missing recent local market observation','Tracking the next 15 minutes'].includes(x.reason)?' · '+x.reason:'';
+    lines.push('Last stock check · '+x.symbol+' · '+et(x.at)+' ET'+reason);
+    if(typeof x.news==='boolean')lines.push('News '+(x.news?'available':'unavailable')+' · discussion '+(x.discussion?'available':'unavailable')+' · Nasdaq halt matches '+(Number.isSafeInteger(x.halts)&&x.halts>=0?x.halts:x.halts==='off'?'off':'unknown'));
   }
   return lines.join('\n');
 }
-const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status`\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
+const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status` · `desk research` for source coverage, timing and Stop drills\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
 
 module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };

@@ -2,6 +2,7 @@
 // Shared routing vocabulary for production and evaluation.
 const ACTIONS = {
   machine_recovery: { desc: 'Read-only recovery check: fresh machine health, automatic sign-in and SSH startup on PA PC, power-return startup and scheduled power-on on Jarvis. Use when asked whether the hub will be usable after updates, a restart or a power outage. Does not restart or change anything.' },
+  desk_research: { desc: 'read-only paper desk research health, which market and news sources are working, stock and crypto comparisons, timing, last research check, and simulated Stop drills' },
   desk_report: { desc: 'live trading desk report: every open trade/position with cost, value and P&L, equity, today\'s P&L, pending orders, recent fills, whether entries are on. Use for any question about current trades, positions, profit or what the desk is doing.' },
   desk_link: { desc: 'the link to the phone desk page / desk gateway / trading page on the phone' },
   desk_control: { desc: 'the owner wants to pause, resume, stop, start or restart the trading desk' },

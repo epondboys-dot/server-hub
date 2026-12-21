@@ -226,6 +226,7 @@ async function tradingReadings(cfg, t) {
   if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
   if (j.desk) r.push({ key: 'ts.desk', label: 'Desk service', value: j.desk, level: j.desk === 'active' ? OK : WARN });
   if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
+  if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote));
   return { name: 'tradingserver', online: true, readings: r };
 }
 
@@ -299,7 +300,9 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000, history = alerted) {
   }
   // A PC that is off (the FL PC and PA PC aren't on all the time) has no readings: that is not "back to normal".
   const away = new Set(res.machines.filter(m => !m.online).map(m => m.name));
-  for (const [k, v] of history) if (!seen.has(k) && (k!=='pa.reboot'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.restart===false))) && ![...away].some(n => v.what.startsWith(n + ' '))) { history.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  for (const [k, v] of history) if (!seen.has(k) &&
+    (k!=='ts.research'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.level===OK))) &&
+    (k!=='pa.reboot'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.restart===false))) && ![...away].some(n => v.what.startsWith(n + ' '))) { history.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
   return out;
 }
 // Save only the PA restart flag and delivery time, never the machine report.
