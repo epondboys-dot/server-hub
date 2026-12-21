@@ -229,6 +229,29 @@ body[data-layout=wide] #tools{flex-direction:row}
 body[data-layout=wide] #tools button{width:34px;height:34px}
 body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe-area-inset-right) + 16px)}
 @media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}#ring i,#ring b{animation:none}#work i{animation:none}}
+#tools #fullBrain{width:auto;padding:0 9px;min-height:36px;font:600 12px system-ui;background:#10324b}
+body[data-focus=all] #fullBrain{display:none}
+#catalog{color:#e3f5ff;border:1px solid #34628a;border-radius:20px;width:min(850px,96vw);max-height:89dvh;height:89dvh;background:#061327;padding:0;overflow:hidden}
+#catalog::backdrop{background:#010613d9}
+#catalog[open]{display:flex;flex-direction:column}
+#catalogTop{padding:16px;background:#0b203b;border-bottom:1px solid #214461}
+#catalogTop>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#catalogTitle{margin:0;font-size:19px}
+#catalog input,#catalog select{background:#041123;color:#e3f5ff;border:1px solid #345577;border-radius:9px;padding:10px;font:16px system-ui;min-width:0}
+#catalog input{width:100%;margin:12px 0 8px}
+#catalog select{flex:1}
+#catalogViewer{overflow:auto;padding:18px;overflow-wrap:anywhere}
+#catalogViewer :is(video,img,audio){width:100%;max-height:60dvh;object-fit:contain}
+#catalogViewer pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#catalogList{overflow:auto;overscroll-behavior:contain;padding:2px 18px 32px;overflow-wrap:anywhere}
+#catalogList h3{font-size:14px;color:#8eeaff;margin:18px 0 6px}
+#catalogList details{border-bottom:1px solid #224465}
+#catalogList summary{cursor:pointer;padding:16px 0;font-weight:600}
+#catalogList summary small{display:block;font-weight:400;color:#9fbddd;margin:5px 0 0 16px}
+#catalogList .files>*{min-height:44px}
+#catalogTop .btn,.exploreFiles{min-height:44px}
+.exploreFiles{width:100%;margin:10px 0;color:#97efff}
+@media(max-width:600px){#catalog{max-width:100vw;width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}}
 </style>
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="veil"></div>
@@ -262,6 +285,15 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
   <div id="error" role="alert"></div>
 </div>
 </form>
+<dialog id="catalog" aria-labelledby="catalogTitle">
+  <div id="catalogTop">
+    <div><button class="btn" id="catalogBack">‹ Back</button><h2 id="catalogTitle">Library</h2><button class="btn" id="catalogHome">Full Brain</button></div>
+    <input id="catalogSearch" type="search" autocomplete="off" aria-label="Search files and links" placeholder="Search names, types, task IDs and links">
+    <div><select id="catalogProject" aria-label="Project"></select><select id="catalogType" aria-label="File type"></select></div>
+  </div>
+  <div id="catalogList"></div>
+  <div id="catalogViewer" hidden></div>
+</dialog>
 <aside id="sheet" hidden>
   <button id="grip" aria-label="Expand details"></button>
   <span id="phase" class="tag"></span>
@@ -291,6 +323,7 @@ body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe
 <div id="caption" aria-live="polite"><small id="capYou"></small><p id="capJarvis"></p><span class="tip">Tap the orb to talk</span></div>
 <button id="converseX" class="hbtn" aria-label="Leave the conversation" title="Leave (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <div id="tools" hidden role="toolbar" aria-label="Brain view">
+  <button id="fullBrain" title="Return to the overview">Full Brain</button>
   <button id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button id="recenter" aria-label="Recenter the view" title="Recenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
@@ -384,7 +417,7 @@ function stopVoice(){
   stopAudio();
 }
 function lock(reason='',revoke=true){
-  release(revoke);clearAsset();stopVoice();
+  closeCatalog();release(revoke);clearAsset();stopVoice();
   if(converse)setConverse(false);
   pendingAsk=null;chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
   $('#work').hidden=true;$('#work').title='';$('#work').removeAttribute('aria-label');$('#workText').textContent='';$('#network').hidden=true;document.body.classList.remove('working');
@@ -752,11 +785,12 @@ function measureStage(){
   if(r-l<120)r=l+120;if(b-t<120)b=t+120;
   const moved=Math.abs(r-stage.r)+Math.abs(b-stage.b)+Math.abs(t-stage.t)>2;
   stage={l,t,r,b};
-  const tb=$('#tools').hidden?null:$('#tools').getBoundingClientRect();
-  toolsBox=tb&&tb.width?{x:tb.left+tb.width/2,y:tb.top+tb.height/2,w:tb.width+8,h:tb.height+8}:null;
   const st=document.documentElement.style,px=v=>Math.round(v)+'px';
   st.setProperty('--stage-l',px(l));st.setProperty('--stage-t',px(t));st.setProperty('--stage-r',px(W-r));st.setProperty('--stage-b',px(H-b));
   st.setProperty('--stage-w',px(r-l));st.setProperty('--stage-h',px(b-t));st.setProperty('--dock-h',px(dk?H-dk.top:0));
+  // Read after applying the new stage bounds so the exclusion follows the toolbar.
+  const tb=$('#tools').hidden?null:$('#tools').getBoundingClientRect();
+  toolsBox=tb&&tb.width?{x:tb.left+tb.width/2,y:tb.top+tb.height/2,w:tb.width+8,h:tb.height+8}:null;
   if(moved&&focus?.kind==='all')goal.dist=fitDist();
 }
 function measureSoon(){if(!stageQueued){stageQueued=true;requestAnimationFrame(measureStage);}}
@@ -818,10 +852,19 @@ function noteChanges(){
 let focus={kind:'all'},nodes=[],childDirty=true,labelsFor=null;
 const itemColor={worker:'#62ffe1',queued:'#aebdfa',Failed:'#ff718a',Unverified:'#e6a9ff',task:'#9ed2ff',review:'#ffc87c',file:'#ffd27a',helper:'#7dffa1',memory:'#6f93b8',agent:'#7dffd4',role:'#b9ffe9','h-healthy':'#7dffa1','h-watch':'#ffc87c','h-failing':'#ff718a','h-unproven':'#aebdfa','h-idle':'#6f93b8'};
 function regionOf(key){return regionSet.find(r=>r.key===key);}
+function personalPages(pages){
+  return pages.filter(p=>['hub','trading','x3','sixes','retro','crease'].includes(p.key)).map(p=>{
+    const keep=x=>(!x.account||x.account==='personal')&&(!x.project||x.project===p.key)&&
+      !/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)/i.test([x.name,x.label].join(' '));
+    return {...p,library:(p.library||[]).filter(keep),drive:(p.drive||[]).filter(keep),
+      outputs:(p.outputs||[]).filter(keep),links:(p.links||[]).filter(keep)};
+  });
+}
+function fileCount(pages){return pages.reduce((n,p)=>n+p.library.length+p.outputs.length+p.drive.length,0);}
 function itemsFor(f){
   if(!data)return [];
   const pages=data.projects.slice(1);
-  if(f.kind==='library')return pages.flatMap(p=>[...(p.library||[]),...(p.outputs||[]),...(p.drive||[])].map(item=>({type:'file',id:item.id,name:item.name,project:p,item}))).slice(0,30);
+  if(f.kind==='library')return personalPages(pages).flatMap(p=>[...(p.library||[]),...(p.outputs||[]),...(p.drive||[])].map(item=>({type:'file',id:item.id,name:item.name,project:p,item}))).slice(0,30);
   if(f.kind==='agents'&&data.roster)return data.roster.agents.map(a=>({type:'h-'+a.health,id:a.id,name:a.name,agentInfo:a})).slice(0,40);
   if(f.kind==='agents')return (data.agents||[]).flatMap(a=>[{type:'agent',id:'agent-'+a.key,name:a.key.toUpperCase()+' · '+a.current.passed+'/'+a.current.total,agent:a},
     ...a.roles.slice(0,4).map(r=>({type:'role',id:'role-'+a.key+r.name,name:r.name,agent:a,role:r}))]).slice(0,30);
@@ -887,7 +930,7 @@ function focusIndex(){
   return -1;
 }
 function go(next,{fly=true,keepMode=false}={}){
-  clearAsset();
+  closeCatalog();clearAsset();
   if(!keepMode&&next.kind!=='node')mode='status';
   focus=next;childDirty=true;labelsFor=null;
   if(next.kind==='project'){selected=next.key;}else if(next.kind==='all'){selected='all';}
@@ -898,6 +941,7 @@ function go(next,{fly=true,keepMode=false}={}){
   $('#sheet').scrollTop=0;
   measureSoon();
   renderPanel();renderCrumbs();
+  if(next.kind==='library')openCatalog();
 }
 function flyFocus(next){
   lastManipulation=-Infinity;
@@ -911,7 +955,7 @@ function back(){
   else if(focus.kind!=='all'){mode='status';go({kind:'all'});}
 }
 $('#back').onclick=back;
-addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement!==$('#question'))back();});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#catalog').open&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
   return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep'}[f.kind]||'';
@@ -935,7 +979,7 @@ function labelList(){
     if(r.side&&!p)continue;
     const st=p?stateOf(p):null;
     const tint=r.key==='library'?'#ffd27a':r.key==='agents'?'#7dffd4':st==='Idle'?(r.side<0?'#58bfff':'#ac99ff'):colors[st];
-    const count=r.key==='library'?pages.reduce((n,q)=>n+(q.library?.length||0),0):r.key==='agents'?(data.agents||[]).length:0;
+    const count=r.key==='library'?fileCount(personalPages(pages)):r.key==='agents'?(data.agents||[]).length:0;
     out.push({id:'r'+r.i,pos:add(r.anchor,r.normal,.07),normal:r.normal,text:p?.name||r.name,small:p?st:count?String(count):'',tint,
       on:focusIndex()===r.i,region:r.i,act:()=>go(r.side?{kind:'project',key:r.key}:{kind:r.key})});
   }
@@ -964,6 +1008,19 @@ function syncLabels(){
   for(const l of labelData){const el=labelEls.get(l.id);el.hidden=false;l.w=el.offsetWidth||l.text.length*7+40;l.h=el.offsetHeight||28;}
   labelsFor=focus;
 }
+function labelSlot(x,y,w,h,stage,placed){
+  const left=stage.l+w/2+4,right=stage.r-w/2-4;
+  for(const xx of [x,Math.min(right,Math.max(left,x-w-6)),Math.max(left,Math.min(right,x+w+6))]){
+    if(xx<left||xx>right)continue;
+    for(const k of [0,1,-1,2,-2]){
+      const yy=y+k*(h+4);
+      if(yy<stage.t+h/2||yy>stage.b-h/2)continue;
+      if(!placed.some(q=>Math.abs(q.x-xx)<(q.w+w)/2+3&&Math.abs(q.y-yy)<(q.h+h)/2+2))
+        return {x:xx,y:yy,w,h};
+    }
+  }
+  return null; // The complete list remains available in the details panel.
+}
 function placeLabels(){
   if(labelsFor!==focus)syncLabels();
   const zoomed=focus.kind!=='all',placed=toolsBox?[toolsBox]:[];
@@ -986,12 +1043,9 @@ function placeLabels(){
       const w=l.w||80,h=l.h||28;
       let x=stage.r-stage.l<w+8?(stage.l+stage.r)/2:Math.min(Math.max(s[0],stage.l+w/2+4),stage.r-w/2-4);
       let y=Math.min(Math.max(s[1],stage.t+h/2+2),stage.b-h/2-2);
-      for(const k of [0,1,-1,2,-2]){
-        const yy=y+k*(h+4);
-        if(yy<stage.t+h/2||yy>stage.b-h/2)continue;
-        if(!placed.some(q=>Math.abs(q.x-x)<(q.w+w)/2+3&&Math.abs(q.y-yy)<(q.h+h)/2+2)){y=yy;break;}
-      }
-      placed.push({x,y,w,h});
+      const slot=labelSlot(x,y,w,h,stage,placed);
+      if(!slot){el.hidden=true;continue;}
+      ({x,y}=slot);placed.push(slot);
       el.style.opacity=alpha.toFixed(2);el.style.transform='translate('+(x|0)+'px,'+(y|0)+'px) translate(-50%,-50%)';el.style.pointerEvents=alpha>.3?'auto':'none';
     }
   }
@@ -1013,7 +1067,7 @@ canvas.addEventListener('pointermove',e=>{
   pointers.set(e.pointerId,[e.clientX,e.clientY]);
   if(pointers.size===2){
     const [a,b]=[...pointers.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-    if(pinch&&d>0)zoomBy(pinch/d);pinch=d;dragged=true;
+    if(pinch&&d>0)zoomBy(pinch/d);pinch=pointers.size===2?d:0;dragged=true;
   }else if(pointers.size===1){
     if(!dragged){
       const x=e.clientX-downXY[0],y=e.clientY-downXY[1];
@@ -1040,6 +1094,9 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*
 function zoomBy(f){
   lastManipulation=performance.now();
   const min=focus.kind==='all'?1.6:focus.kind==='node'?.22:.4,max=focus.kind==='all'?fitDist()*1.6:4;
+  if(f>1&&goal.dist*f>=max&&['node','project','agents','library','sweep'].includes(focus.kind)){
+    pointers.clear();dragged=true;lastTap=pinch=0;fullBrain();return;
+  }
   goal.dist=Math.max(min,Math.min(max,goal.dist*f));
 }
 function nearestRegion(x,y){
@@ -1195,7 +1252,11 @@ function fileList(entries){
     }
     const b=element('button',item.name);
     b.append(element('small',[kindOf(item),sizeOf(item.size),selected==='all'||focus.kind==='library'?p.name:'',item.task?'made by '+item.task:'published'].filter(Boolean).join(' · ')));
-    b.onclick=()=>{const nd=nodes.find(n=>n.item===item);if(nd)openNode(nd);else openAsset(p,item);};
+    b.onclick=()=>{
+      const nd=nodes.find(n=>n.item?.id===item.id&&n.project?.key===p.key);
+      if($('#catalog').open)return openAsset(p,item,true);
+      if(nd)openNode(nd);else openAsset(p,item);
+    };
     box.append(b);
   }
   return box;
@@ -1225,12 +1286,18 @@ function projectGroups(pages,all){
   for(const list of buckets.values())list.sort((a,b)=>time(b)-time(a));
   return buckets;
 }
-function artifactParts(pages){
+function artifactParts(pages,limit=Infinity){
   const all=pages.flatMap(p=>[...(p.library||[]),...(p.outputs||[]),...(p.drive||[])].map(item=>({p,item})));
   const parts=[];
-  for(const [g,list] of projectGroups(pages,all)){if(list.length)parts.push(element('h3',g+' · '+list.length,'group'),fileList(list));}
+  for(const [g,list] of projectGroups(pages,all)){
+    if(list.length&&limit>0){
+      parts.push(element('h3',g+' · '+list.length,'group'),fileList(list.slice(0,limit)));
+      limit-=list.length;
+    }
+  }
   const links=pages.flatMap(p=>(p.links||[]).map(link=>({p,link}))).filter(x=>x.link.url);
-  if(links.length)parts.push(element('h3','Merged pull requests · '+links.length,'group'),linkList(links));
+  if(links.length&&limit>0)parts.push(element('h3','Merged pull requests · '+links.length,'group'),linkList(links.slice(0,limit)));
+  if(limit<links.length)parts.push(element('p','Preview only. Browse files & links for the full list.','muted'));
   for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.unshift(element('h3','Previews','group'),box);}
   return {parts,count:all.length};
 }
@@ -1307,6 +1374,79 @@ function deskCard(key,url){
   box.append(a);
   return box;
 }
+function fullBrain(){
+  if(!data)return;
+  go({kind:'all'});
+  goal.yaw=-1;
+  if(layout!=='tall'&&document.body.classList.contains('bare'))setBare(false);
+}
+$('#fullBrain').onclick=fullBrain;
+$('#catalogHome').onclick=fullBrain;
+function closeCatalog(){
+  const dlg=$('#catalog');
+  if(dlg.open){clearAsset();dlg.close();}
+  for(const id of ['#catalogSearch','#catalogProject','#catalogType'])$(id).oninput=$(id).onchange=null;
+  $('#catalogSearch').value='';
+  for(const id of ['#catalogProject','#catalogType','#catalogList'])$(id).replaceChildren();
+}
+function catalogBack(){
+  if(!$('#catalogViewer').hidden){clearAsset();return;}
+  closeCatalog();
+}
+$('#catalogBack').onclick=catalogBack;
+$('#catalog').oncancel=e=>{e.preventDefault();catalogBack();};
+function catalogButton(p){
+  const b=element('button',p?'Browse '+p.name+' files & links':'Browse personal library','btn exploreFiles');
+  b.onclick=()=>openCatalog(p);
+  return b;
+}
+function matchingFiles(page,query,type){
+  const words=query.toLowerCase().trim().split(/\s+/);
+  const matches=(x,group)=> (!type||type===group)&&words.every(w=>
+    [page.name,x.name,x.kind,x.task,x.label,group,group==='Merged PRs'?'':kindOf(x)].filter(Boolean).join(' ').toLowerCase().includes(w));
+  const result={...page,preview:!type&&!query?page.preview:null};
+  for(const key of ['outputs','library','drive'])result[key]=(page[key]||[]).filter(x=>matches(x,x.group||'Other files'));
+  result.links=(page.links||[]).filter(x=>x.url&&matches(x,'Merged PRs'));
+  return result;
+}
+function openCatalog(project){
+  clearAsset();
+  const projects=project?[project]:personalPages(data.projects.slice(1));
+  const selector=$('#catalogProject'),types=$('#catalogType'),input=$('#catalogSearch'),list=$('#catalogList');
+  $('#catalogTitle').textContent=project?project.name:'Personal library';
+  selector.replaceChildren(...projects.map(p=>new Option(p.name,p.key)));
+  if(!project){selector.prepend(new Option('All projects',''));selector.value='';}
+  selector.hidden=!!project;
+  types.replaceChildren(...['All types',...ART_GROUPS,'Other files','Merged PRs','Indexed documents'].map((g,i)=>new Option(g,i?g:'')));
+  function show(){
+    clearAsset();
+    const rows=[];
+    for(const p of projects){
+      if(selector.value&&selector.value!==p.key)continue;
+      const filtered=matchingFiles(p,input.value,types.value),art=artifactParts([filtered]);
+      const titles=(!types.value||types.value==='Indexed documents')?
+        (data.libraryCatalog?.docs?.[p.key]||[]).filter(name=>input.value.toLowerCase().trim().split(/\s+/).every(w=>(p.name+' '+name).toLowerCase().includes(w))):[];
+      if(titles.length){
+        const docs=element('details','');
+        docs.open=!!input.value||!!types.value;
+        docs.append(element('summary','Indexed documents · '+titles.length),element('p','Ask Jarvis about these by project and title.','muted'));
+        for(const title of titles)docs.append(element('p',title));
+        art.parts.push(docs);
+      }
+      if(!art.parts.length&&(input.value||types.value))continue;
+      const group=element('details',''),head=element('summary',p.name);
+      const n=data.libraryCatalog?.counts?.[p.key];
+      head.append(element('small',[art.count+(art.count===1?' file':' files'),filtered.links.length+(filtered.links.length===1?' PR':' PRs'),Number.isInteger(n)?n+' indexed passages':''].filter(Boolean).join(' · ')));
+      group.open=!!selector.value||!!input.value||!!types.value;
+      group.append(head,...(art.parts.length?art.parts:[element('p','No published files yet.')]));
+      rows.push(group);
+    }
+    list.replaceChildren(...(rows.length?rows:[element('p','No matches. Try a different name or type.')]));
+    list.scrollTop=0;
+  }
+  input.oninput=selector.onchange=types.onchange=show;
+  show();$('#catalog').showModal();$('#catalogBack').focus();
+}
 function renderPanel(){
   if(!data)return;
   const out=[],f=focus;
@@ -1321,8 +1461,8 @@ function renderPanel(){
     if(f.kind==='all'){
       const pages=data.projects.slice(1);
       out.push(section('Projects',...pages.map(p=>{const st=stateOf(p);return goRow(p.name,st,p.view[1].replace(p.name+' · ','')+'. '+p.view[2],colors[st],()=>go({kind:'project',key:p.key}));})));
-      const files=pages.reduce((n,p)=>n+(p.library?.length||0)+(p.outputs?.length||0)+(p.drive?.length||0),0),rs=data.roster?.summary;
-      out.push(section('Explore',goRow('Artifacts',String(files),'Presentations, documents, videos, images, data, Google Drive files and build outputs from every project.','#ffd27a',()=>go({kind:'library'})),
+      const files=fileCount(personalPages(pages)),rs=data.roster?.summary;
+      out.push(section('Explore',goRow('Personal library',String(files),'Files, reports, links and knowledge counts by project. Bridges stays separate.','#ffd27a',()=>go({kind:'library'})),
         goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
         ...data.sweep?[goRow('Sweep',String(data.sweep.total),data.sweep.unsorted.count+' to sort · '+data.sweep.repos.filter(r=>!r.ok).length+' repos to check. Files found on your PCs and in Claude, listed by project.','#ff9ec7',()=>go({kind:'sweep'}))]:[],
         goRow('Talk to Jarvis','Core','Type or talk below, like a message in HQ.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
@@ -1347,7 +1487,8 @@ function renderPanel(){
       if(p.key==='trading')out.push(desk||element('p','Remote desk link unavailable.'),deskControls());
       add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
-      const art=artifactParts([p]);
+      const art=artifactParts([p],4);
+      out.push(catalogButton(p));
       add('artifacts','Artifacts'+(art.count?' · '+art.count:''),art.parts.length?art.parts:[element('p','No artifacts yet. Google Docs, Slides and Sheets in this project\'s folder inside “Jarvis Brain” on your Drive, files a build leaves for `files T<n>`, files in this project\'s brain library folder on the Mac and merged pull requests show up here.')]);
       if((p.key==='x3'||p.key==='bridges-test')&&art.parts.length&&!waiting.length&&!working.length)parts.unshift(parts.pop());
       add('work','Work',rows.length?rows.map(([a,b,c])=>row(a,b,c)):[element('p','No recent tasks.')]);
@@ -1366,11 +1507,12 @@ function renderPanel(){
       out.push(nav,...parts.map(([,el])=>el));
     }
   }else if(f.kind==='library'){
-    $('#phase').textContent='Artifacts · visual cortex';$('#title').textContent='Everything your projects made';
-    const art=artifactParts(data.projects.slice(1));
+    $('#phase').textContent='Artifacts · visual cortex';$('#title').textContent='Personal library';
+    const art=artifactParts(personalPages(data.projects.slice(1)),6);
+    out.push(catalogButton());
     $('#answer').textContent=art.parts.length?(art.count?art.count+' files, ':'')+'grouped by kind. Tap one to open it. Google files open in Google; build outputs come from finished tasks; published files from each project\'s brain library folder on the Mac.':
       'No artifacts yet. Make a “Jarvis Brain” folder in your Google Drive with a subfolder per project; Docs, Slides and Sheets there show up here, with build outputs, brain library files and merged pull requests.';
-    if(art.parts.length)out.push(section('All projects',...art.parts));
+    if(art.parts.length)out.push(section('Personal projects',...art.parts));
   }else if(f.kind==='agents'){
     $('#phase').textContent='Agents · cerebellum';$('#title').textContent=data.roster?'Every agent on Jarvis':'How the agents are doing';
     $('#answer').textContent='Builds, verified results and specialist roles over the last 14 days.';
@@ -1482,20 +1624,33 @@ function foldSheet(min){
 }
 $('#grip').onclick=()=>foldSheet(!$('#sheet').classList.contains('min'));
 // ── files ──
-let objectUrl,transfer;
+let objectUrl,transfer,catalogScroll=0,catalogTrigger=null;
 function clearAsset(){
   transfer?.abort();transfer=null;
-  const video=$('#viewer video');
-  if(video){video.pause();video.removeAttribute('src');video.load();}
+  for(const media of document.querySelectorAll('#viewer video,#viewer audio,#catalogViewer video,#catalogViewer audio')){
+    media.pause();media.removeAttribute('src');media.load();
+  }
+  const preview=$('#catalogViewer');
+  if(!preview.hidden){
+    preview.replaceChildren();preview.hidden=true;
+    $('#catalogList').hidden=false;
+    $('#catalogList').scrollTop=catalogScroll;
+    catalogTrigger?.focus({preventScroll:true});catalogTrigger=null;
+  }
   $('#viewer').replaceChildren();
   if(objectUrl)URL.revokeObjectURL(objectUrl);
   objectUrl=null;
 }
-async function openAsset(p,item){
+async function openAsset(p,item,inCatalog=false){
   clearAsset();
-  const viewer=$('#viewer'),controller=transfer=new AbortController();
+  const viewer=$(inCatalog?'#catalogViewer':'#viewer'),controller=transfer=new AbortController();
+  if(inCatalog){
+    catalogScroll=$('#catalogList').scrollTop;catalogTrigger=document.activeElement;
+    $('#catalogList').hidden=true;viewer.hidden=false;
+    $('#catalogBack').focus({preventScroll:true});
+  }
   viewer.textContent='Loading from Jarvis…';
-  if(layout==='tall')foldSheet(false);
+  if(!inCatalog&&layout==='tall')foldSheet(false);
   requestAnimationFrame(()=>{if(transfer===controller)viewer.scrollIntoView({block:'start'});});
   burst[LIB]=1.4;
   try{
@@ -1506,6 +1661,7 @@ async function openAsset(p,item){
     if(blob.size!==item.size||blob.type!==item.type)throw Error();
     const close=element('button','Close file','btn');close.onclick=clearAsset;
     viewer.replaceChildren(close);
+    if(inCatalog)viewer.append(element('h3',item.name));
     if(['text/plain','text/csv','application/json'].includes(item.type)){
       const text=await blob.text();
       if(controller===transfer)viewer.append(element('pre',text));

@@ -31,8 +31,15 @@ test('learning keeps actual task outcomes and project questions search only the 
     const project=path.join(process.env.KB_PROJECTS,name);
     fs.mkdirSync(path.join(project,'.git'),{recursive:true});
     fs.writeFileSync(path.join(project,'README.md'),name+' isolated project document');
+    fs.writeFileSync(path.join(project,name==='bridges-app'?'COMPANY.md':'Bridges-notes.txt'),'document');
   }
   await kb.learn({ cards: false, log() {} });
+  assert.doesNotMatch(await kb.contextFor('project document',50,0),/bridges-app isolated/);
+  const catalog=kb.libraryCatalog();
+  assert.equal(catalog.counts.bridges,undefined);
+  assert.ok(catalog.counts.x3>0);
+  assert.deepEqual(catalog.docs.x3,['README.md']);
+  assert.doesNotMatch(JSON.stringify(catalog),/bridges|company|isolated project/i);
   const scoped=await kb.channelContext('project document','bridges-app');
   assert.match(scoped,/bridges-app isolated/);
   assert.doesNotMatch(scoped,/x3-discord|Legacy video/);

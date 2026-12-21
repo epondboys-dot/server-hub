@@ -51,6 +51,9 @@ if (!token || /paste|your|xxx/i.test(token) || !owners.length || !owners.every(i
 const configuredHome = /^\d{17,20}$/.test(cfg.JARVIS_CHANNEL_ID || '') ? cfg.JARVIS_CHANNEL_ID : null;
 const rules = require('./channel-rules');
 const registry = rules.load(path.join(os.homedir(),'.jarvis-channels.json'),configuredHome);
+const station=require('./security-station');
+const guardedChannel=(kind,id)=>station.destination(kind,id,{registry,home:channelId,
+  staff:cfg.X3_STAFF_CHANNEL||require('./x3-ops').STAFF_CHAT,fetch:key=>client.channels.fetch(key,{force:true})});
 const founderDestinations=()=>rules.founderDestinations(registry);
 const channelId = configuredHome || (registry && [...registry].find(([,r]) => r.profile==='owner')?.[0]) || null;
 const restrictedWork = require('./channel-work').createWork({allocate:tasks.allocateChannelId,context:knowledge.channelContext,ownerTasks:tasks.allTasks});
@@ -187,10 +190,12 @@ async function pendingHub() {
   const log = await gitOut(['log', '--format=%h %s', `${v}..origin/main`]);
   return { head, list: (log || `(installed version ${v.slice(0, 7)} not found; will install ${head.slice(0, 7)})`).split('\n').filter(Boolean) };
 }
-function requestUpdate(modes) {
+function requestUpdate(modes,scope='ownerHub') {
+  station.allow(scope,modes.join(' '));
   queueUpdate(UPD_DIR, modes);
 }
-function updateWhenIdle(modes, target, why) {
+function updateWhenIdle(modes, target, why, scope='ownerHub') {
+  station.allow(scope,modes.join(' '));
   knowledge.stopReindex();
   tasks.holdBackground();
   tasks.stopBakeoff();
@@ -198,7 +203,7 @@ function updateWhenIdle(modes, target, why) {
   if (label && target) send(target, `${why} I'll start it when ${label} finishes, so nothing gets cut off.`).catch(() => {});
   let accepted=true;
   tasks.whenIdle(() => {
-    try { requestUpdate(modes); } catch (e) {
+    try { requestUpdate(modes,scope); } catch (e) {
       console.error('queue update:', e.message);
       accepted=false;
       if (target) send(target, 'Jarvis could not queue the update. Please try again.').catch(() => {});
@@ -315,7 +320,7 @@ const HELP = [
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers',
-  '- `security station` shows your Autopilot permissions and approval holds. `pause autopilot` stops standing goals.',
+  '- `security station` shows Autopilot permissions, guarded routes, blocks and scheduled job issues. `pause autopilot` stops standing goals.',
   '- `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
@@ -340,7 +345,8 @@ async function homeChannel() {
 const heat=require('./heat-guard');
 // What the software updates scout reads from each machine (all read-only).
 const maintenance=require('./software-updates').scheduled();
-const softwareUpdateDeps=()=>({workerOp:tasks.workerOp,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
+const readPA=(op,...args)=>tasks.workerOp(station.allow('paRead',op),...args);
+const softwareUpdateDeps=()=>({workerOp:readPA,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
 async function heatChanged({from,to,level,hold,why,reading}){
   const home=await homeChannel().catch(()=>null);
   const post=text=>home?send(home,text).catch(()=>{}):null;
@@ -448,6 +454,7 @@ const brain=require('./brain-access').create({channel:channelId,owners,domain:cf
     const agents=require('./specialists').analyze(tasks.allTasks(),channelId),voice=require('./voice-agent').shared().snapshot();
     const view=tasks.brainView(require('./pocket').snapshot(tasks,channelId,viewer,Date.now(),true),channelId,live.BRIDGES_TEST_APP_ID);
     // Dec 16: Drive files per project (names and links, refreshed in the background) and backend state.
+    try{view.libraryCatalog=knowledge.libraryCatalog();}catch{view.libraryCatalog=null;}
     const drive=require('./brain-drive').shared(),supa=require('./supabase-status').shared();
     for(const p of view.projects.slice(1)){p.drive=drive.files(p.key);const b=supa.get(p.key);if(b)p.backend=b;}
     // Dec 16 (owner): "an indicator on the dashboard that it is working": what runs now, Autopilot goals, heat.
@@ -614,7 +621,7 @@ async function onMessage(msg) {
     if(!meta.owner || msg.channelId!==channelId || msg.attachments.size || msg.brain || !msg.guild)return;
     return withTyping(msg.channel,()=>paUpdates.handle(text,{
       owner:true,user:msg.author.id,channel:msg.channelId,reply:t=>send(msg.channel,t),
-      busy:tasks.busyLabel,exclusive:tasks.exclusive,worker:(op,ms,input)=>tasks.workerOp(op,cfg,ms,input)
+      busy:tasks.busyLabel,exclusive:tasks.exclusive,worker:(op,ms,input)=>tasks.workerOp(station.allow(op==='installupdate'?'paInstall':'paRead',op),cfg,ms,input)
     }));
   }
   // Standing authorization only comes from direct owner text in the configured home.
@@ -718,7 +725,7 @@ async function onMessage(msg) {
       return send(msg.channel,response);
     }
     const response=tasks.autopilot.command(text,{user:msg.author.id,channel:msg.channelId,owner:true});
-    if (response!==null) return send(msg.channel,response);
+    if (response!==null) return send(msg.channel,/^(security station|security status|police station)[?!.]*$/i.test(text.trim()) ? response+'\n'+station.report()+'\nScheduled jobs needing attention: '+jobs.issues().length : response);
   }
   const audio = [...msg.attachments.values()].find(a => /^audio\//i.test(a.contentType || '') || /\.(ogg|opus|m4a|mp3|wav|webm)$/i.test(a.name || ''));
   const voiceCommand = /^(use|teach) voice (\d+)(?: as (look|work) (hub|crease|sixes|retro|trading))?$/i.exec(text);
@@ -1234,7 +1241,7 @@ async function librarianCommand(action, channel){
 const publishHealth=health.alertPublisher();
 let healthRun;
 function collectHealth(){
-  return healthRun ||= health.collect(cfg,tasks.workerOp).finally(()=>{healthRun=null;});
+  return healthRun ||= health.collect(cfg,readPA).finally(()=>{healthRun=null;});
 }
 setInterval(async () => {
   if (!client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
@@ -1298,11 +1305,10 @@ const {clock,create:createJobs}=require('./brain-jobs');
 const jobs=createJobs(path.join(os.homedir(),'hub','scheduled'),cfg);
 
 let pendingRepair = null; // { agent, by, at }
-// X3 owner helpers (owner, Dec 7): reports go to the owner's X3 #jarvis channel (else the home channel).
+// Private project reports never fall back to another workspace.
 async function x3Channel() {
   const id = registry && [...registry].find(([, r]) => r.profile === 'x3-owner')?.[0];
-  if (id) { try { return await client.channels.fetch(id); } catch {} }
-  return homeChannel();
+  return guardedChannel('x3',id);
 }
 async function x3Job(kind) {
   const sc = require('./x3-schedule'), ops = require('./x3-ops');
@@ -1322,7 +1328,7 @@ async function postX3(kind) {
   try {
     const message=await x3Job(kind);
     if(!message)return 'skipped';
-    const target=kind==='staff'?await client.channels.fetch(cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT):await x3Channel();
+    const target=kind==='staff'?await guardedChannel('staff',cfg.X3_STAFF_CHANNEL || require('./x3-ops').STAFF_CHAT):await x3Channel();
     await send(target,message);
   } catch(error) {
     if(kind==='staff')await send(await x3Channel(),'Could not post the PT reminder. Check staff channel access and schedule availability.').catch(()=>{});
@@ -1345,13 +1351,13 @@ async function morning(day) {
 setInterval(()=>{
   if(client.isReady()){
     require('./pa-verification').tick({
-      busy:tasks.busyLabel,worker:(op,ms,input)=>tasks.workerOp(op,cfg,ms,input),
+      busy:tasks.busyLabel,worker:(op,ms,input)=>tasks.workerOp(station.allow('paRead',op),cfg,ms,input),
       post:async message=>send(await homeChannel(),message)
     }).catch(()=>console.error('PA installation verification unavailable.'));
   }
   if(client.isReady() && cfg.HEALTH_CHECKS!=='off'){
     require('./pa-recovery').tick(
-      async()=>health.parseHealth(await tasks.workerOp('health',cfg,60000)),
+      async()=>health.parseHealth(await readPA('health',cfg,60000)),
       async message=>send(await homeChannel(),message)
     ).catch(()=>console.error('PA recovery follow-up unavailable.'));
   }
@@ -1368,11 +1374,11 @@ setInterval(()=>{
   run('update',async()=>{
     const pending=await pendingHub();
     const modes=pending.list?.length?['hub','tools']:['tools'];
-    const accepted=updateWhenIdle(modes,null,'');
+    const accepted=updateWhenIdle(modes,null,'','nightlyHub');
     tasks.whenIdle(async()=>{
       try{
-        await tasks.workerOp('selfupdate',cfg,5*60000);
-        await tasks.workerOp('tools',cfg);
+        await tasks.workerOp(station.allow('nightlyPA','selfupdate'),cfg,5*60000);
+        await tasks.workerOp(station.allow('nightlyPA','tools'),cfg);
       }catch{console.error('Nightly PA PC update check unavailable.');}
     });
     if(!accepted)throw Error('Updater queue unavailable');
@@ -1408,7 +1414,7 @@ setInterval(()=>{
     for(const id of founders){
       try{
         const text=await b.digest({rows:b.rowsFrom(tasks.allTasks(),undefined,true,id)});
-        await send(await client.channels.fetch(id),text);
+        await send(await guardedChannel('founders',id),text);
         sent++;
       }catch{console.error('Bridges digest unavailable.');}
     }

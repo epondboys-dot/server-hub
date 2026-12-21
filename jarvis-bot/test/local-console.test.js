@@ -56,7 +56,7 @@ test('builder dashboard separates edits from proposals, retries and reminder use
 test('only Trading opens the paired desk in a separate tab without forwarding credentials',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
   const element=(tag,text)=>({tag,text,append(child){this.child=child;}});
-  const card=new Function('element',html.slice(html.indexOf('function deskCard('),html.indexOf('function renderPanel('))+';return deskCard')(element);
+  const card=new Function('element',html.slice(html.indexOf('function deskCard('),html.indexOf('function fullBrain('))+';return deskCard')(element);
   const url=require('../desk').PHONE_URL;
   for(const bad of [null,url+'/reset',url+'?key=x',url+'.example.com','javascript:alert(1)'])assert.equal(card('trading',bad),null);
   for(const key of ['all','bridges','x3'])assert.equal(card(key,url),null);
