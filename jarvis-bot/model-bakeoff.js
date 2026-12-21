@@ -55,6 +55,7 @@ const tag = name => name.includes(':') ? name : name + ':latest';
 function roles(cfg) {
   const base = cfg.OLLAMA_MODEL || 'qwen3:30b';
   return { fast: cfg.OLLAMA_FAST_MODEL || base, agent: cfg.OLLAMA_AGENT_MODEL || base,
+    research:cfg.OLLAMA_RESEARCH_MODEL||'',
     repair:require('./repair-specialist').model(cfg),
     reviewer: cfg.OLLAMA_REVIEW_MODEL || cfg.OLLAMA_AGENT_MODEL || base,
     embeddings: cfg.KB_EMBED_MODEL || 'nomic-embed-text', vision: cfg.OLLAMA_VISION_MODEL || 'qwen3-vl:8b' };

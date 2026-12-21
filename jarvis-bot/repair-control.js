@@ -3,7 +3,9 @@
 // "Use local repair status" checks the assignment. "Use local repair off" previews disabling it. No downloads or restarts.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const specialist=require('./repair-specialist');
-const matches=text=>/^(?:confirm\s+)?use\s+local\s+repair\b/i.test(text.trim());
+const command=/^(confirm\s+)?use\s+local\s+(repair|research)\b/i;
+const matches=text=>command.test(text.trim());
+const roleOf=text=>command.exec(text.trim())?.[2].toLowerCase();
 const valid=name=>typeof name==='string'&&/^[a-z0-9][a-z0-9./_-]*:[a-z0-9][a-z0-9._-]*$/i.test(name)&&specialist.model({OLLAMA_REPAIR_MODEL:name})===name;
 
 async function inspect(cfg,name){
@@ -18,12 +20,17 @@ async function inspect(cfg,name){
   if(!/^[a-f0-9]{64}$/.test(digest))throw Error();
   return digest;
 }
-function create({cfg,file=path.join(os.homedir(),'hub','repair-role.json'),verify=inspect,now=Date.now,busy=()=>false,changed=()=>{}}){
+function create({cfg,role='repair',file=path.join(os.homedir(),'hub',role+'-role.json'),verify=inspect,ready=()=>false,now=Date.now,busy=()=>false,changed=()=>{}}){
+  if(!['repair','research'].includes(role))throw Error('Unknown role');
+  const research=role==='research',label=research?'Research':'Repair';
+  const key=research?'OLLAMA_RESEARCH_MODEL':'OLLAMA_REPAIR_MODEL',pin=role+'Digest';
+  const usage=research?'Read-only project evidence. Run local research check before automatic routing.':'Only shadow edits and comparison suggestions. Independent review stays in place.';
   let pending=null,working=false;
   function apply(name,digest){
-    cfg.OLLAMA_REPAIR_MODEL=name;
-    cfg.repairDigest=digest;
+    cfg[key]=name;
+    cfg[pin]=digest;
   }
+  if(research)apply('');
   try{
     const row=JSON.parse(fs.readFileSync(file,'utf8'));
     if(row?.version===1&&valid(row.name)&&/^[a-f0-9]{64}$/.test(row.digest))apply(row.name,row.digest);
@@ -31,28 +38,29 @@ function create({cfg,file=path.join(os.homedir(),'hub','repair-role.json'),verif
   }catch(e){if(e.code!=='ENOENT')apply('');}
   async function run(text,{author,channel,home,owner,brain,attachments,guild}){
     if(!owner||!author||!home||channel!==home||brain||attachments||!guild)return null;
-    const match=/^(confirm\s+)?use\s+local\s+repair(?:\s+(\S+))?$/i.exec(text.trim());
-    const target=match?.[2]||'status',current=specialist.model(cfg);
-    if(!match||!['off','status'].includes(target)&&!valid(target))return 'Use local repair <installed model:tag>, status or off.';
+    if(roleOf(text)!==role)return null;
+    const match=/^(confirm\s+)?use\s+local\s+(?:repair|research)(?:\s+(\S+))?$/i.exec(text.trim());
+    const target=match?.[2]||'status',current=valid(cfg[key])?cfg[key]:'';
+    if(!match||!['off','status'].includes(target)&&!valid(target))return 'Use local '+role+' <installed model:tag>, status or off.';
     if(target==='status'){
-      if(!current)return 'Repair specialist is off.';
+      if(!current)return label+' specialist is off.';
       try{
         const live=await verify(cfg,current);
-        if(cfg.repairDigest&&cfg.repairDigest!==live)return 'Repair specialist paused. Installed revision changed. Preview use local repair '+current+' again.';
-        return 'Repair specialist: '+current+' ('+live.slice(0,12)+'). Installed locally. Only shadow edits and comparison suggestions. Independent review stays in place.';
-      }catch{return 'Repair specialist configured but unavailable. Check models.';}
+        if(cfg[pin]&&cfg[pin]!==live)return label+' specialist paused. Installed revision changed. Preview use local '+role+' '+current+' again.';
+        return label+' specialist: '+current+' ('+live.slice(0,12)+'). Installed locally. '+(research&&ready()?'File check passed. Active for local project questions.':usage);
+      }catch{return label+' specialist configured but unavailable. Check models.';}
     }
-    if(working||busy())return 'Busy. Wait for other work to finish before changing the repair specialist.';
+    if(working||busy())return 'Busy. Wait for other work to finish before changing the '+role+' specialist.';
     working=true;
     const preview=pending;
     pending=null;
     try{
       if(match[1]&&(!preview||preview.author!==author||preview.target!==target||preview.channel!==channel||preview.until<=now()))
-        return 'No matching preview. Send use local repair '+target+' first.';
+        return 'No matching preview. Send use local '+role+' '+target+' first.';
       const digest=target==='off'?'':await verify(cfg,target);
       if(!match[1]){
         pending={author,channel,target,digest,until:now()+300000};
-        return 'Repair specialist: '+(current||'off')+' -> '+target+(digest?' ('+digest.slice(0,12)+')':'')+'. Only edit practice and numbered leads. No writes or review authority. Send confirm use local repair '+target+' within 5 minutes.';
+        return label+' specialist: '+(current||'off')+' -> '+target+(digest?' ('+digest.slice(0,12)+')':'')+'. '+(research?usage:'Only edit practice and numbered leads. No writes or review authority.')+' Send confirm use local '+role+' '+target+' within 5 minutes.';
       }
       if(preview.digest!==digest||busy()||preview.until<=now())return 'Model, availability or preview changed. Preview again.';
       const name=target==='off'?'':target;
@@ -62,10 +70,10 @@ function create({cfg,file=path.join(os.homedir(),'hub','repair-role.json'),verif
       fs.renameSync(temp,file);
       apply(name,digest);
       try{changed();}catch{return 'Assignment saved. Reload to refresh the display.';}
-      return 'Repair specialist: '+target+'. Main brain and reviewer unchanged.';
-    }catch{return 'Could not verify the installed model or save the repair setting. Check models and preview again.';}
+      return label+' specialist: '+target+'. Main brain and reviewer unchanged.'+(research&&name?' Run local research check.':'');
+    }catch{return 'Could not verify the installed model or save the '+role+' setting. Check models and preview again.';}
     finally{working=false;}
   }
   return {run};
 }
-module.exports={create,matches,inspect};
+module.exports={create,matches,inspect,roleOf,valid};

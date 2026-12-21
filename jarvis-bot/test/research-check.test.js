@@ -18,14 +18,16 @@ test('research practice scores the installed research path and keeps the last co
     assert.ok(request.deadline > Date.now());
     return ask(cfg, request);
   });
-  let mode = 'pass', requests = 0;
+  let mode = 'pass', requests = 0, expectedModel='qwen3:30b';
+  const digest='a'.repeat(64);
   t.mock.method(global, 'fetch', async (url, options) => {
     requests++;
+    if(url.endsWith('/api/tags'))return Response.json({models:[{name:expectedModel,digest}]});
     if(url.endsWith('/api/show'))return Response.json({details:{family:'fixture'}});
     assert.equal(url, 'http://127.0.0.1:11434/api/chat');
     assert.equal(options.redirect, 'error');
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'qwen3:30b');
+    assert.equal(body.model, expectedModel);
     if (mode === 'offline') return { ok: false, status: 503 };
     const evidence = body.messages.filter(m => m.role === 'tool').map(m => m.content).join('\n');
     const question = body.messages[1].content;
@@ -61,5 +63,15 @@ test('research practice scores the installed research path and keeps the last co
   delete require.cache[require.resolve('../tasks')];
   tasks = require('../tasks');
   assert.equal(await run('local research results'), partial);
+  expectedModel='inkling-test:1';
+  const cfg={OLLAMA_RESEARCH_MODEL:expectedModel,researchDigest:digest,OLLAMA_AGENT_MODEL:'brain:1'};
+  mode='pass';
+  assert.equal(tasks.researchReady(cfg),false);
+  assert.match(await run('local research check',cfg),/3\/3 passed/);
+  assert.equal(tasks.researchReady(cfg),true);
+  assert.equal(tasks.researchReady({...cfg,researchDigest:'b'.repeat(64)}),false);
+  mode='stale';
+  assert.match(await run('local research check',cfg),/1\/3 passed/);
+  assert.equal(tasks.researchReady(cfg),false);
   assert.ok(roots.every(root => !fs.existsSync(root)));
 });

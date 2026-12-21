@@ -104,14 +104,24 @@ async function verifyModel(cfg,deadline) {
 
 async function chat(cfg, messages, timeoutMs, mode = { tools: TOOLS }) {
   const signal = AbortSignal.any([cfg.benchmarkSignal,cfg.researchSignal,AbortSignal.timeout(timeoutMs)].filter(Boolean));
+  if(cfg.verifiedResearch){
+    const name=cfg.OLLAMA_AGENT_MODEL;
+    if(!cfg.researchDigest||name!==cfg.OLLAMA_RESEARCH_MODEL||
+        await require('./repair-control').inspect(cfg,name)!==cfg.researchDigest)
+      throw Error('Research revision unavailable.');
+    signal.throwIfAborted();
+  }
   const call = think => fetch((cfg.OLLAMA_URL || 'http://127.0.0.1:11434') + '/api/chat', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, signal,
-    body: JSON.stringify({ model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, think, ...mode, options: { temperature: 0.2, num_ctx: 32768 }, messages }) });
+    body: JSON.stringify({ model: cfg.OLLAMA_AGENT_MODEL || cfg.OLLAMA_MODEL || 'qwen3:30b', stream: false, ...(cfg.verifiedResearch?{}:{think}), ...mode, options: cfg.verifiedResearch?{temperature:0,num_predict:4096,num_ctx:16384}:{temperature:0.2,num_ctx:32768}, messages }) });
   const think = thinkFor(cfg);
   let res = await call(think);
   // A brain swapped back to a model without thinking levels rejects the owner's setting; answer without thinking.
-  if (res.status === 400 && think && !cfg.benchmarkSignal) res = await call(false);
+  if (!cfg.verifiedResearch && res.status === 400 && think && !cfg.benchmarkSignal) res = await call(false);
   if (!res.ok) throw new Error(`Ollama answered HTTP ${res.status}`);
-  return (await res.json()).message || {};
+  const body=await res.json();
+  if(cfg.verifiedResearch&&(body.error||body.done===false||body.done_reason==='length'||!body.message||
+    (body.model&&body.model!==cfg.OLLAMA_AGENT_MODEL)))throw Error('Incomplete research answer.');
+  return body.message || {};
 }
 
 async function draftChecklist(cfg, project, job, card) {
