@@ -1,5 +1,7 @@
 # Jarvis Discord bot
 
+The owner’s desk status shows the paper research week deadline and last attempt when available. The Brain research panel adds stock freshness, halt checks, crypto agreement, news coverage and simulated stop drills. Counts measure coverage only. Scheduling stays local to tradingserver.
+
 The [neural map](../docs/JARVIS_MOBILE.md#neural-map-and-project-artifacts) zooms into projects, shows sampled workers and check issues, and opens curated guides, videos and the configured Bridges test preview. Ask “Open my brain” in HQ after private setup.
 
 Ask “How are my agents improving?” in owner HQ. Two unresolved failures of the same check and category in 14 days select a specialist assignment on the next eligible plan. The planner and builder use fixed instructions for regression tests, fixtures, build diagnostics, layout or evidence review. They use the existing calls and budget. A verified passing check retires the streak. The runner investigator handles repeated timeouts or missing browser isolation. Each recommendation cites recent task IDs. Only assignments with a recorded pass or failure for their original check enter the verified fraction. Two more matching failures after assignment prompt a different hypothesis on the next eligible plan. Results compare two 14-day windows, with no claim of causality. This changes instructions, never model weights, permissions or executable code. The report reads only owner HQ autopilot builds for Hub, X3 and Retro. No raw errors are added to prompts.
