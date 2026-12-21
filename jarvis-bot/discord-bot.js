@@ -250,6 +250,7 @@ const HELP = [
   '- Owner HQ · “How are my agents improving?” compares verified results. “Which agents have you built?” lists automatic local helpers.',
   '- Owner HQ (any of your owner accounts) · “Open my brain” returns the private web link after Mac setup. Pair the code displayed on your device and tick “Remember this device” to skip pairing for a week; Add to Home Screen opens it like an app. Tap a region to zoom in. Type or talk at the bottom like a message here (it posts in HQ; approvals still happen here). “Close brain” disconnects all tabs and forgets remembered devices.',
   '- Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.',
+  '- Owner HQ · “Teach agent retro-code-lobby on” lets Claude and Codex choose practice drills for an approved coding agent. Up to two paid attempts total per day within the Autopilot limit. Off by default. Use "teach agent retro-code-lobby off" to stop.',
   '- Owner HQ · “Create coding agent lobby for retro in src/lobby/” proposes a local specialist for one folder or source file. Approve with "approve agent retro-code-lobby" to practice on verified merged changes. The closest approved match practices first. See workplace for scores. No live edits.',
   '- Owner HQ · “Workplace” shows the agent workplace: the Builder manager proposes local agents that learn a job (project questions, plans, diagnosing failed checks, code review, building) from verified work. Owner-accepted local answers can guide other questions without earning audit credit; “approve agent <id>” starts one in shadow mode, where the Auditor grades it on new work. Build agents practice proposals and merged edits, with numeric and strict comparison checks, scores by model and one retry per audit. They cannot execute changes or earn promotion from these scores; “decline agent <id>”, “pause agent <id>”, “resume agent <id>”, “audit agent <id>”; “workplace propose” looks for new agents now.',
   '- Owner HQ · “Sweep” summarizes the file sweep (work files on the FL PC and PA PC by project, repos with work not on GitHub, Claude artifacts); the brain\'s Sweep view lists them. “Sweep pa” checks for a worker update first, then refreshes the inventory. No project files are copied.',
@@ -384,7 +385,8 @@ const pocket=require('./pocket').create(tasks,channelId,owners);
 // log, so it is rebuilt at most once a minute (the brain refreshes every few seconds).
 let rosterCache=null,workplaceCache=null,workplaceRig=null;
 // Dec 16 (owner): the agent workplace (workplace.js): Builder manager, Context manager, Auditor, Cost manager.
-function workshop(){return workplaceRig||=require('./workplace-wiring').create({cfg,usageFile:tasks.USAGE_FILE});}
+function workshop(){return workplaceRig||=require('./workplace-wiring').create({cfg,usageFile:tasks.USAGE_FILE,
+  teach:(facts,active)=>tasks.codingLesson(cfg,facts,()=>active()&&!examRunner?.running()&&activeAudits===1)});}
 function proposalText(a){
   const sc=a.score;
   return '🛠️ **Builder manager proposes `'+a.id+'`** · '+require('./workplace').JOBS[a.job].label+' on '+a.project+'. It learned from '+a.lessons+' tasks Claude and Codex did there.'+
@@ -588,6 +590,13 @@ async function onMessage(msg) {
     if(response)await send(msg.channel,response);
     return;
   }
+  if(/^teach agent\b/i.test(text)){
+    if(!meta.owner||msg.channelId!==channelId||msg.attachments.size||!msg.guild||msg.brain)return;
+    const match=/^teach agent ([a-z0-9-]{3,60}) (on|off)$/i.exec(text);
+    if(!match)return send(msg.channel,'Use teach agent <id> on or off. Teaching uses paid attempts.');
+    workplaceCache=null;
+    return send(msg.channel,workshop().wp.tutor(match[1].toLowerCase(),match[2].toLowerCase()==='on'));
+  }
   if(require('./coding-agents').starts(text)){
     if(!meta.owner||msg.channelId!==channelId||msg.attachments.size||!msg.guild||msg.brain)return;
     const w=workshop();
@@ -616,8 +625,8 @@ async function onMessage(msg) {
     const wpCmd=/^(?:workplace|agent workplace)(?: (status|propose))?[.!?]*$/i.exec(text.trim());
     const agentCmd=/^(approve|decline|pause|resume|audit) agent ([a-z0-9-]{3,60})[.!?]*$/i.exec(text.trim());
     if(wpCmd||agentCmd){
-      if((wpCmd?.[1]?.toLowerCase()==='propose'||agentCmd?.[1].toLowerCase()==='audit')&&examRunner?.running())
-        return send(msg.channel,'A model exam is running. Wait for it to finish before starting another evaluation.');
+      if((wpCmd?.[1]?.toLowerCase()==='propose'||agentCmd?.[1].toLowerCase()==='audit')&&(activeAudits||examRunner?.running()||tasks.busyLabel()))
+        return send(msg.channel,'Wait for the current exam, audit or project work to finish before starting another evaluation.');
       const w=workshop(),all=()=>w.lessons(tasks.allTasks());
       workplaceCache=null;
       if(wpCmd&&wpCmd[1]?.toLowerCase()==='propose'){
@@ -894,7 +903,7 @@ async function onText(msg, text) {
       if (!exam[1]) return send(msg.channel, runner.status());
       if (exam[1] === 'status') return send(msg.channel, runner.status());
       if (exam[1] === 'stop') return send(msg.channel, runner.stop());
-      return send(msg.channel, await runner.start(exam[1].split(/\s+/), cfg, { busy: () => tasks.busyLabel(), post: async text => send(await homeChannel(), text) }));
+      return send(msg.channel, await runner.start(exam[1].split(/\s+/), cfg, { busy: () => activeAudits?'local agent practice':tasks.busyLabel(), post: async text => send(await homeChannel(), text) }));
     }
     const restartWord = require('./reload').restartIntent(cmd);
     if (restartWord === 'ask') return send(msg.channel, require('./reload').RESTART_CHOICES);
@@ -1235,7 +1244,7 @@ setInterval(async () => {
     if(changed.length)await send(await homeChannel(),require('./supabase-status').shared().text(changed));
   }).catch(e=>console.error('supabase status:',e.message));
   // The agent workplace, at most every 6 hours and only when Jarvis is idle: proposals and promotion news only.
-  if(!examRunner?.running()&&!tasks.busyLabel()&&!heat.blocks('background')&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
+  if(!activeAudits&&!examRunner?.running()&&!tasks.busyLabel()&&!heat.blocks('background')&&Date.now()-(globalThis.__workplaceTick||0)>6*3600000){
     globalThis.__workplaceTick=Date.now();
     (async()=>{
       const w=workshop(),all=w.lessons(tasks.allTasks());

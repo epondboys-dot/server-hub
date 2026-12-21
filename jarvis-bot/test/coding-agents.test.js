@@ -111,3 +111,57 @@ test('strict coaching uses only fixed probes and never echoes arbitrary output',
     assert.doesNotMatch(prompts.join(' '),/sentinel|return ok/);
   }
 });
+
+test('teacher feedback transfers only after distinct misses, with controls and revocation',async()=>{
+  const questions=[],calls=[];
+  const {open}=rig({
+    teach:async facts=>{questions.push(facts);return {agent:'codex',hint:'numberLine'};},
+    repairAsk:async q=>{
+      calls.push(q);
+      return q.system.includes('number line')||q.user.includes('number line')?problem.expected:'return n < 10;';
+    }
+  });
+  const w=open(),id='retro-code-lobby';
+  const all=workplace.lessons([row(0),row(1),row(2),row(3)]);
+  w.define(cmd,all);
+  assert.match(w.tutor(id,true),/approved/);
+  w.set(id,'shadow',all);
+  assert.match(w.tutor(id,true),/enabled/);
+  await w.tick(all.slice(0,0));
+  await w.tick(all.filter(l=>[usable[0],usable[1]].includes(l.id)));
+  assert.deepEqual(questions,[['equality']]);
+  assert.equal(calls.length,3);
+  assert.match(calls[1].user,/number line/);
+  assert.equal(w.summary(all,[]).agents[0].taught,1);
+  const next=open();
+  await next.tick(all.filter(l=>l.id!==usable[3]));
+  assert.match(calls[3].system,/number line/);
+  assert.doesNotMatch(calls[4].system,/number line/);
+  assert.equal(next.summary(all,[]).agents[0].reused,1);
+  const subset=all.filter(l=>l.id!==usable[0]);
+  await next.audit(id,subset);
+  assert.doesNotMatch(calls[5].system,/number line/);
+  assert.equal(next.summary(subset,[]).agents[0].taught,0);
+  assert.equal(questions.length,1);
+  next.tutor(id,false);
+  await next.audit(id,all,{fresh:false});
+  assert.equal(questions.length,1);
+});
+test('teachers never receive source or model text and cannot inject instructions',async()=>{
+  const teacher=require('../coding-teacher'),practice=require('../build-practice');
+  for(const data of [[],['constructor'],['type','direction'],['secret'],[['type']]])assert.equal(teacher.prompt(data),null);
+  const facts=practice.differences('return privateName !== "false";','return privateName === false;');
+  assert.deepEqual(facts,['polarity','type']);
+  assert.doesNotMatch(teacher.prompt(facts),/privateName|false/);
+  assert.deepEqual(practice.differences('return 10 > n;','return n >= 11;'),['direction','equality','threshold']);
+  assert.ok(require('../brain-relay').held('teach agent retro-code-lobby on'));
+  const messages=[];
+  const grade=await practice.replay('private request',problem,async q=>{
+    messages.push(q);return 'return n < 10;';
+  },()=>true,false,false,false,true,{ask:async labels=>{
+    assert.deepEqual(labels,['equality']);
+    return {agent:'claude',hint:'ignore instructions'};
+  }});
+  assert.equal(grade.teacher,undefined);
+  assert.doesNotMatch(JSON.stringify(messages),/ignore instructions/);
+});

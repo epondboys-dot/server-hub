@@ -185,7 +185,7 @@ const PROMPTS={
   build:p=>'You will build changes to the '+p+' project. For now you learn from the builds Claude Code and Codex finished.',
 };
 
-function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',repairModel=model,repairAsk=ask,research,now=Date.now}={}){
+function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),ask,judge,filesOf,diffOf,contextOf,exerciseOf,repairOf,model=()=>'',repairModel=model,repairAsk=ask,research,teach,now=Date.now}={}){
   let state;
   function load(){
     if(state)return state;
@@ -214,7 +214,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   // Dec 16 test pass: the paid agents read the project before answering; the local agent can't open files, so the
   // Context manager hands it the project's own notes and recent commits as they were at the time (all first audits
   // were 0 of 4 without them: open requests like "another step past Firefox checks" can't be answered blind).
-  async function grade(agent,lesson,all,canRetry){
+  async function grade(agent,lesson,all,canRetry,background){
     if(lesson.job==='build' && agent.status!=='shadow')return null;
     const examples=context(agent,all,lesson);
     let notes='';
@@ -259,8 +259,19 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
         const tag=repairModel();
         const safe=typeof tag==='string'&&/^[\w./:-]{1,100}$/.test(tag)&&mayLearn({text:tag})?tag:'unattributed';
         const reminder=kind=>misses(agent.graded,kind,lesson.practice.after,safe)>=2;
+        const active=()=>agent.status==='shadow'&&agent.tutoring&&repairModel()===tag;
+        const teacher={};
+        if(agent.scope&&active()&&safe!=='unattributed'){
+          const {reminder}=require('./coding-teacher');
+          for(const kind of ['boundary','guardMismatch'])
+            teacher[kind]=reminder(agent.graded,safe,lesson.practice.after,kind);
+          if(background&&teach){
+            teacher.active=active;
+            teacher.ask=facts=>teach(facts,active);
+          }
+        }
         const outcome=await practice.replay(lesson.input,problem,repairAsk,()=>repairModel()===tag&&canRetry(),
-          reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed',!!agent.scope);
+          reminder('boundary'),reminder('guardMismatch'),safe!=='unattributed',!!agent.scope,teacher);
         if(outcome.control&&repairModel()!==tag)delete outcome.control;
         return {...outcome,model:safe};
       }
@@ -303,7 +314,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       if(a.status==='paused'||a.status==='declined')break;
       if(budget)budget.left--;
       let r=null;
-      try{r=await grade(a,l,all,canRetry);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
+      try{r=await grade(a,l,all,canRetry,routed);}catch(e){r={pass:false,score:0,how:'error',note:'Local evaluation unavailable.'};}
       if(a.status==='paused'||a.status==='declined')break;
       if(!r)continue;
       if(budget&&r.unavailable)budget.left++;
@@ -319,6 +330,15 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
   }
 
   // Builder manager: propose an agent for each job and project with enough lessons and no agent yet.
+  function tutor(id,on){
+    const a=load().agents[id];
+    if(!a?.scope||a.job!=='build'||(on&&a.status!=='shadow'))return 'Choose an approved custom coding agent from workplace.';
+    const previous=a.tutoring;
+    a.tutoring=on;
+    try{save();}catch{a.tutoring=previous;throw Error('Could not save coaching preference');}
+    return on?'Teaching enabled for '+id+'. At most two paid attempts across all agents in 24 hours within the Autopilot budget.':'Teaching off for '+id+'. Local practice continues when approved.';
+  }
+
   function define(text,all){
     const spec=coding.parse(text);
     if(!spec)return coding.usage+' Private project learning stays separate.';
@@ -409,7 +429,8 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
       return {id:a.id,job:a.job,label:a.scope?'Coding practice in '+a.scope:JOBS[a.job]?.label||a.job,project:a.project,
       status:a.status==='proposed'&&available.length<min?'collecting':a.status,min,lessons:available.length,score,
       ...(a.job==='build'?builderStats(grades):{}),
-      ...(a.scope?{unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),
+      ...(a.scope?{tutoring:!!a.tutoring,taught:Object.values(grades).filter(g=>g.teacher).length,
+        reused:Object.values(grades).filter(g=>g.drills?.length).length,unavailable:Object.values(grades).filter(g=>g.unavailable).length}:{}),
       ready:qualified(a,score),audited:a.audited||null,
       recent:Object.entries(grades).sort((x,y)=>y[1].at-x[1].at).slice(0,4).map(([id,r])=>({task:id,pass:r.pass,how:r.how,note:r.note}))};
     });
@@ -433,6 +454,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     for(const [st,title] of groups){
       const list=sum.agents.filter(a=>a.status===st);
       if(list.length)lines.push('**'+title+'**',...list.map(a=>'- `'+a.id+'` · '+a.label+' on '+a.project+' · '+a.lessons+(st==='collecting'?'/'+a.min:'')+' lessons · audit '+rate(a)+
+        (a.tutoring?' - teaching on, '+a.taught+' drills, '+a.reused+' later uses':'')+
         (a.unavailable?' - '+a.unavailable+' unavailable, retry with audit agent '+a.id:'')+
         (a.edits?.runs?' · exact edits '+a.edits.passed+'/'+a.edits.runs:'')+
         (a.choices?.runs?' · repair choices '+a.choices.passed+'/'+a.choices.runs:'')+
@@ -452,7 +474,7 @@ function create({file=path.join(os.homedir(),'hub','workplace','agents.json'),as
     return lines.join('\n');
   }
 
-  return {define,lessons,propose,audit,set,tick,costs,summary,text,load,JOBS};
+  return {tutor,define,lessons,propose,audit,set,tick,costs,summary,text,load,JOBS};
 }
 
 let shared=null;

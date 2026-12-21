@@ -41,6 +41,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - Owner HQ or DM · “Voice on” answers out loud (MP3 under each reply), “voice off” stops, “say that” reads the last answer, “voice lewis” (or george, daniel, emma…) changes the voice. Replies to `use voice` notes are spoken once.
 
+### Owner HQ · Teach agent retro-code-lobby on lets
+
+- Owner HQ · “Teach agent retro-code-lobby on” lets Claude and Codex choose practice drills for an approved coding agent. Up to two paid attempts total per day within the Autopilot limit. Off by default. Use "teach agent retro-code-lobby off" to stop.
+
 ### Owner HQ · Create coding agent lobby for
 
 - Owner HQ · “Create coding agent lobby for retro in src/lobby/” proposes a local specialist for one folder or source file. Approve with "approve agent retro-code-lobby" to practice on verified merged changes. The closest approved match practices first. See workplace for scores. No live edits.
@@ -506,6 +510,13 @@ with the existing deploy key and never pushes, merges or touches main. Founders 
 ```text
 Owner-defined local coding agents. Scope is a literal project-relative path,
 never a filesystem argument or an instruction. Approved agents practice only.
+```
+
+### coding-teacher.js
+
+```text
+A paid teacher can select one reviewed hint about an abstract comparison mistake.
+No project, filename, source, user text, model output or literal is included.
 ```
 
 ### desk.js

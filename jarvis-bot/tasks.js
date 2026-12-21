@@ -885,7 +885,7 @@ function runClaude(cfg, cwd, args, timeoutMs, id) {
 // Codex keeps its ChatGPT sign-in in ~/.codex, so it works from the background service.
 async function runCodex(cfg, cwd, prompt, write, timeoutMs, id, m = {}) {
   const outFile = path.join(os.tmpdir(), `jarvis-codex-${id}-${Date.now()}.txt`);
-  const args = ['exec', '--skip-git-repo-check', '--json', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile,
+  const args = ['exec', '--skip-git-repo-check', ...(m.teacher?['--ephemeral','-c','mcp_servers={}','-c','features.shell_tool=false']:[]), '--json', '-s', write ? 'workspace-write' : 'read-only', '-o', outFile,
     ...(m.model ? ['-m', m.model] : []), ...(m.effort ? ['-c', `model_reasoning_effort="${m.effort}"`] : []), '-'];
   // One prompt source. runProc ends the pipe immediately, including for long prompts.
   let stdout, last;
@@ -3091,6 +3091,31 @@ async function workerOp(op, cfg, timeoutMs = 10 * 60000, input = '') {
 }
 
 function mentionsProject(t) { return (String(t).toLowerCase().match(/[a-z0-9-]+/g) || []).some(w => PROJECTS[w]); }
+// One short, abstract drill. Never queue paid tutoring behind real work.
+async function codingLesson(cfg,facts,allowed){
+  const prompt=require('./coding-teacher').prompt(facts);
+  if(!prompt||!allowed()||!pilotIdle()||heatHeld()||cfg.BAKEOFF_BACKGROUND==='off'||require('./heat-guard').blocks('background'))return null;
+  const generation=practiceGeneration;
+  return exclusive('coding lesson',async()=>{},async()=>{
+    const agent=autopilot.reserveTeacher(a=>restingUntil(a)<=Date.now());
+    if(!agent)return null;
+    const m=modelFor(agent,'mid',cfg),started=Date.now();
+    let result;
+    try{
+      result=agent==='codex'?await runCodex(cfg,os.tmpdir(),prompt,false,90000,'bakeoff',{...m,teacher:true}):
+        parseClaudeJson(await runProc(cfg.CLAUDE_BIN||'/opt/homebrew/bin/claude',cfg,os.tmpdir(),
+          ['-p','--tools','','--disable-slash-commands','--strict-mcp-config','--no-session-persistence','--setting-sources','','--model',m.model,'--output-format','json'],
+          90000,'bakeoff','Coding lesson',prompt));
+      const hint=result?.text?.trim();
+      return generation===practiceGeneration&&allowed()&&!result?.isError&&require('./coding-teacher').choices(facts).includes(hint)?{agent,hint}:null;
+    }catch{return null;}
+    finally{
+      recordUsage({id:'workplace',kind:'teacher',agent,model:m.model,machine:'jarvis',ms:Date.now()-started,
+        tokens:result?.tokens,cost:result?.cost});
+    }
+  });
+}
+
 async function judgePlan(cfg, example, candidate) {
       if (training.mask(candidate) !== candidate || /\[masked\]/i.test(candidate)) throw Error('Masked response');
       const model = cfg.CLAUDE_MODEL_TOP || CLAUDE_MODELS.top;
@@ -3154,5 +3179,5 @@ module.exports = { automaticHelpers:()=>require('./specialists').inventory(state
     const slugs=new Map(),slug=repo=>{if(!slugs.has(repo)){try{slugs.set(repo,repoSlug(repo,{}));}catch{slugs.set(repo,null);}}return slugs.get(repo);};
     return require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,running,appId,HOME,buildingHelper,slug);
   },
-  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
+  integrityNote, archiveSweep, projectScan, projectAliases:NAME_OF, hubBatch, autopilot, backgroundWork, holdBackground, heatStop, heatRelease, phraseId, b44Args, machineFor, projectNote, allTasks: () => Object.values(state.tasks), phrasesFor, filesFromDiff, fetchRemoteDiff, allocateChannelId, teachVoice, codingLesson, practiceWhenIdle, stopBakeoff, revisionFor, revise, reconcileMerged, dailyDigest, trimLog, USAGE_FILE, localQuestion, recentTasksText, mentionsProject, loadPhrases, savePhrases, handle, converse, focusOf, exclusive, whenIdle, busyLabel, workerOp, workStatus, USAGE, interruptedAtStart, nightlySixesCheckpoint, _test: { save, recordsCheck, resetTasks, missingTask, codexError,  verifyProject, APPROVE_RE, PROJECTS, exclusive, modelSlug, parseChoice, short, plainError, attention, hooks: testHooks, state: () => state, lastRoute: () => lastRoute },
   isTaskCommand: t => PA_ACTION.test(t.trim()) || /^confirm\s+(?:restart\s+pa[\s-]?pc|tasks\s+reset)$/i.test(t.trim()) ? true : PROJECT_APPROVAL.test(t.trim()) ? false : ATTENTION_RE.test(t.trim()) || new RegExp(`^look\\s+(${Object.keys(PROJECTS).join('|')})\\b`, 'i').test(t.trim()) || /^push\s+T\d+$|^(plan|approve|retry|details|cancel|discard|tasks|agents|models|bakeoff|usage|playbook|training)\b|^(stop|abort)\s+T\d+$|^clear\s+(the\s+)?queue$|^playbook$|^model\s+\S+\s+(top|mid|light)$|^(dismiss|restore)\s+(T\d+|old)\b|^local\s+(on|off)$|^use\s+\S+\s+\S|^(confirm\s+)?merge\s+T\d+$|^(confirm\s+)?merge\s+pr\s*#?\d+(\s+[a-z0-9-]+)?$|^((show|view|see|pull|open|check)\s+)?pr\s*#?\d+(\s+[a-z0-9-]+)?[.!?]*$|^((open|show|list)\s+)?(prs|pull requests)[.!?]*$|^clear\s+tasks$|^tasks\s+(clear|all)$|^think\s+\S|^work\s+on\b|^(restart|reboot)\s+(the\s+)?pa[\s-]?pc$|^(confirm\s+)?kill\s+switch$/i.test(t.trim()) };

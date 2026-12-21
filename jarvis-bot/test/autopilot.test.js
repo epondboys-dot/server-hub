@@ -1104,3 +1104,23 @@ test('standalone goals require proof and bind verification to the unchanged repo
     assert.match(f.say('accept completion T1'),/No matching/);
   }
 });
+
+test('teaching shares the paid cap, alternates available teachers, reserves before launch and leaves a slot',()=>{
+  let time=1,saves=0;
+  const state={tasks:{}};
+  const open=()=>pilot.create({state,now:()=>time,save:()=>{saves++;return true;}});
+  const p=open(),yes=()=>true;
+  p.configureBudget(1);
+  assert.equal(p.reserveTeacher(yes),null);
+  p.configureBudget(3);
+  assert.equal(p.reserveTeacher(()=>false),null);
+  assert.equal(p.reserveTeacher(yes),'claude');
+  const restart=open();
+  assert.equal(restart.reserveTeacher(yes),'codex');
+  assert.equal(restart.reserveTeacher(yes),null);
+  assert.equal(saves,2);
+  assert.equal(state.autopilot.calls.length,2);
+  time+=86400001;
+  assert.equal(restart.reserveTeacher(a=>a==='codex'),'codex');
+  assert.equal(pilot.create({state,save:()=>false,now:()=>time}).reserveTeacher(yes),null);
+});
