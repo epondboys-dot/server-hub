@@ -8,6 +8,7 @@ const hints={
   negation:'Write the positive condition first. Determine whether the request asks for its complement.',
   delimiters:'Pair each opener and closer, including nested calls, braces and strings.',
   splice:'Trace the statement immediately before and after the edit. Preserve the enclosing block.',
+  join:'Test a value satisfying only one condition. Decide whether both conditions must hold or either is enough.',
   direction:'Read the comparison with the variable on the left. Check which side of the threshold should pass.',
   equality:'Make a truth table for exactly the limit and the closest inputs on either side.',
   threshold:'Check the limit from the requirement, including fractional offsets. Avoid assuming integer-only input.',
@@ -20,7 +21,7 @@ const strict=['type','value','polarity'];
 function choices(facts){
   if(!Array.isArray(facts)||!facts.length||facts.length>3||facts.some(k=>typeof k!=='string'))return [];
   if(facts.length===1&&facts[0]==='syntax')return ['delimiters','splice'];
-  if(facts.every(k=>numeric.includes(k)))return [...facts,'numberLine','edgeCases'];
+  if(facts.every(k=>k==='join'||numeric.includes(k)))return [...facts,'numberLine','edgeCases'];
   if(facts.every(k=>strict.includes(k)))return [...facts,'truthTable','negation'];
   return [];
 }
@@ -33,7 +34,7 @@ function prompt(facts){
     options.map(k=>k+': '+hints[k]).join('\n');
 }
 function reminder(grades,model,revision,kind){
-  const eligible=choices(kind==='boundary'?numeric:strict);
+  const eligible=kind==='boundary'?[...choices(numeric),'join']:choices(strict);
   const row=Object.values(grades).filter(g=>g.model===model&&g.revision&&g.revision!==revision&&
     g.firstResult===kind&&g.teacher&&eligible.includes(g.teacher.hint)&&['exact','numeric','strict'].includes(g.retry))
     .sort((a,b)=>b.at-a.at)[0];

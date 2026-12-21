@@ -1,7 +1,7 @@
 'use strict';
 // Blind checks of small JavaScript/TypeScript comparisons against a verified fix.
 // Interpret a fixed set of operations on primitives only. Never execute generated code.
-const {predicate,guard}=require('./build-practice');
+const {predicate,guard,probes}=require('./build-practice');
 function trial(problem,answer){
   if(!/\.[jt]sx?$/.test(problem.file)||problem.first!==problem.last)return null;
   const line=problem.excerpt.split('\n').find(s=>s.startsWith(problem.first+' '));
@@ -12,8 +12,10 @@ function trial(problem,answer){
   if(!target||!before||before.name!==target.name)return null;
   const candidate=typeof answer==='string'&&answer.length<=1600&&parse(answer);
   const numeric=parse===predicate;
-  const inputs=numeric?[-1,0,1,...[before,target].flatMap(p=>[p.n-0.5,p.n,p.n+0.5])]:
-    [true,false,0,1,'','0','true','false',null,undefined,JSON.parse(before.value),JSON.parse(target.value)];
+  const rules=[before,target];
+  if(candidate&&candidate.name===target.name)rules.push(candidate);
+  const inputs=numeric?[-1,0,1,...probes(...rules)]:
+    [true,false,0,1,'','0','true','false',null,undefined,...rules.map(r=>JSON.parse(r.value))];
   const read=(p,x)=>numeric?p.test(x):((x===JSON.parse(p.value))===(p.op==='==='));
   let regressions=0,missed=0,changed=0,kept=0;
   for(const x of new Set(inputs)){
@@ -55,4 +57,13 @@ function syntax(grades,model){
   return {total:rows.length,passed:rows.filter(g=>g.syntax==='passed').length,
     recovered:rows.filter(g=>g.syntax==='failed'&&g.retrySyntax==='passed').length};
 }
-module.exports={trial,progress,files,syntax};
+// Count only rechecked misses with both changed and preserved behavior.
+function recoveries(grades,model){
+  const rows=Object.values(grades).filter(g=>model&&model!=='unattributed'&&g.model===model&&
+    g.how==='edit'&&g.pass===false&&g.trial&&g.retryTrial);
+  const passed=rows.filter(g=>['exact','numeric','strict'].includes(g.retry)&&
+    !g.retryTrial.unsupported&&g.retryTrial.changed>0&&g.retryTrial.kept>0&&
+    g.retryTrial.missed===0&&g.retryTrial.regressions===0).length;
+  return {total:rows.length,passed};
+}
+module.exports={trial,progress,files,syntax,recoveries};
