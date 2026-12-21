@@ -186,7 +186,7 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
     if(req.method==='GET' && req.url==='/snapshot'){
       const data=await read();
       if(Date.now()>=expires||closed||remote&&!current()?.active)return send(401);
-      return send(200,JSON.stringify({...data,remainingMs:Math.min(expires,current()?.until??expires)-Date.now()}),'application/json');
+      return send(200,JSON.stringify({...data,deskUrl:require('./desk').PHONE_URL,remainingMs:Math.min(expires,current()?.until??expires)-Date.now()}),'application/json');
     }
     if(req.method!=='POST' || req.url!=='/voice')return send(404);
     if(h.origin!==origin || !/^audio\/(?:webm|ogg|mp4)(?:;|$)/i.test(h['content-type']||''))return send(415);

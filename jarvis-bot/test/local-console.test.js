@@ -17,6 +17,21 @@ test('builder dashboard separates edits from proposals, retries and reminder use
   assert.match(lines(a).join(' '),/4\/5 edits passed first try .*1 strict equivalents.*local:a .*4\/5 first try.*without 3\/4/);
 });
 
+test('only Trading opens the paired desk in a separate tab without forwarding credentials',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
+  const element=(tag,text)=>({tag,text,append(child){this.child=child;}});
+  const card=new Function('element',html.slice(html.indexOf('function deskCard('),html.indexOf('function renderPanel('))+';return deskCard')(element);
+  const url=require('../desk').PHONE_URL;
+  for(const bad of [null,url+'/reset',url+'?key=x',url+'.example.com','javascript:alert(1)'])assert.equal(card('trading',bad),null);
+  for(const key of ['all','bridges','x3'])assert.equal(card(key,url),null);
+  const a=card('trading',url).child;
+  assert.equal(a.href,url);
+  assert.equal(a.target,'_blank');
+  assert.equal(a.rel,'noopener noreferrer');
+  assert.match(a.child.text,/Tailscale/);
+  assert.match(html,/deskCard\(p.key,data.deskUrl\)/);
+});
+
 function views(){
   const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
   const code=html.slice(html.indexOf('function questionView('),html.indexOf('const regions='));
@@ -129,7 +144,10 @@ test('loopback dashboard rejects foreign origins, invalid sessions, host changes
   assert.equal((await fetch(origin+'/snapshot?key=x',{headers})).status,404);
   const response=await fetch(origin+'/snapshot',{headers});
   assert.equal(response.status,200);
-  assert.equal((await response.json()).projects.length,9);
+  const snapshot=await response.json();
+  assert.equal(snapshot.projects.length,9);
+  assert.equal(snapshot.deskUrl,require('../desk').PHONE_URL);
+  assert.ok(!html.includes(snapshot.deskUrl));
   close();
   await assert.rejects(fetch(origin+'/snapshot',{headers}));
 });
