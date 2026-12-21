@@ -179,3 +179,33 @@ test('manual rechecks cannot replace an initial failure with a later pass',async
   assert.match(audit.results[0][1].note,/First score kept/);
   assert.deepEqual(open().summary(all,[]).agents[0].trials,{total:1,passed:0,review:false});
 });
+
+test('desk test practice requires an explicit test file and stays blind to other edits',()=>{
+  const file='control-center/test/paper-lifecycle.test.js';
+  const command='create coding agent lifecycle for trading in ';
+  const a=coding.parse(command+file);
+  assert.equal(a.project,'trading');
+  assert.equal(a.scope,file);
+  for(const path of ['test/../a.test.js','src/paper.test.js','test/token.test.js'])
+    assert.equal(coding.parse(command+path),null);
+  for(const scope of ['control-center/','control-center/test/',file.replace('lifecycle','stop')])
+    assert.equal(coding.inside(scope,file),false);
+  const lesson=workplace.lessons([row(0,file,{repo:'ai-daytrading-bot'})]).find(l=>l.job==='build');
+  assert.equal(coding.fits({...a,job:'build'},lesson),true);
+  const git=(repo,args)=>{
+    assert.equal(repo,'ai-daytrading-bot');
+    if(args.includes('--name-only'))return file+'\0control-center/test/other.test.js\0';
+    if(args[0]==='diff'){
+      assert.deepEqual(args.slice(args.indexOf('--')+1),[file]);
+      return 'diff --git a/'+file+' b/'+file+'\n@@ -1 +1 @@';
+    }
+    assert.ok(args[2].endsWith(':'+file));
+    return args[2].startsWith('a')?'assert.equal(limit, 3);':'assert.equal(limit, 4);';
+  };
+  const exercise=require('../build-practice').exercise;
+  assert.equal(exercise(lesson,git),null);
+  assert.equal(exercise(lesson,git,'control-center/test/'),null);
+  const trial=exercise(lesson,git,file);
+  assert.equal(trial.expected,'assert.equal(limit, 4);');
+  assert.doesNotMatch(trial.excerpt,/limit, 4/);
+});

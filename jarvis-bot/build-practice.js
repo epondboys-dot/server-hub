@@ -11,7 +11,7 @@ function revision(t){
   return {repo:t.repo,before,after};
 }
 
-// Select only one modified source file with a small contiguous change. No tests,
+// Select only one modified source file with a small contiguous change. Tests require a dedicated scope. No
 // generated files, path supplied by the model, current checkout or external diff.
 function exercise(lesson,git,scope){
   const {repo,before,after}=lesson.practice||{};
@@ -20,10 +20,11 @@ function exercise(lesson,git,scope){
   try{
     const names=git(repo,['diff','--no-ext-diff','--no-textconv','--no-renames','--diff-filter=M',
       '--name-only','-z',before,after,'--'],16384).split('\0').filter(Boolean);
-    const files=names.filter(f=>/^(?:[\w-]+\/)*[\w-]+\.(?:js|jsx|ts|tsx|py|cpp|h)$/.test(f)&&
+    const coding=require("./coding-agents");
+    const files=coding.testScope(scope)?names.filter(f=>coding.inside(scope,f)):names.filter(f=>/^(?:[\w-]+\/)*[\w-]+\.(?:js|jsx|ts|tsx|py|cpp|h)$/.test(f)&&
       !/(?:^|\/)(?:tests?|fixtures?|vendor|dist|build|generated|node_modules|private|secrets?)(?:\/|$)|auth|credential|password|token|secret/i.test(f));
     if(!files.length||files.length>12)return null;
-    const paths=files.filter(f=>(!scope||require('./coding-agents').inside(scope,f))&&mayLearn({repo,text:f}));
+    const paths=files.filter(f=>(!scope||coding.inside(scope,f))&&mayLearn({repo,text:f}));
     if(!paths.length)return null;
     const diff=git(repo,['diff','--no-ext-diff','--no-textconv','--no-renames','--no-color',
       '--src-prefix=a/','--dst-prefix=b/','--unified=0',before,after,'--',...paths],192*1024);
