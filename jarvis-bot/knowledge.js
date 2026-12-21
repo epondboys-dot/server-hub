@@ -519,7 +519,7 @@ function playbook(){try{return skillCard(PLAYBOOK);}catch{return null;}}
 function cosine(a, b) { let s = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s / (Math.sqrt(na * nb) || 1); }
 async function search(question, k = 8, project = null, stop) {
   if (!Number.isSafeInteger(k) || k < 1) return [];
-  const scope = project ? ' WHERE project = ?' : '';
+  const scope = project ? ' WHERE project = ?' : " WHERE lower(project) NOT LIKE 'bridges%' AND lower(project) NOT IN ('btb','brilliance','bridgemetric')";
   const args = project ? [project] : [];
   const published = d => d.prepare("SELECT value FROM meta WHERE key='embedModel'").get()?.value || legacyModel;
   // Don't hold a SQLite snapshot while waiting for Ollama. If a migration
@@ -627,6 +627,31 @@ function modelStatus() {
       (model!==EMBED_MODEL?' · check learn status':'');
   } finally {d.close();}
 }
+// Show document names and counts on the paired dashboard. Do not send paths or passages.
+let cachedCatalog=null;
+function libraryCatalog(now=Date.now()){
+  if(cachedCatalog && now>=cachedCatalog.at && now-cachedCatalog.at<60000)return cachedCatalog.value;
+  const file=path.join(KB_DIR,'kb.sqlite');
+  if(!fs.existsSync(file))return null;
+  const d=new DatabaseSync(file,{readOnly:true});
+  try{
+    const counts={},docs={};
+    const {NAME_OF}=require('./project-catalog');
+    for(const {project,source,n} of d.prepare('SELECT project, source, count(*) n FROM chunks GROUP BY project,source ORDER BY source').iterate()){
+      const key=project==='hub'?'hub':NAME_OF[project];
+      if(!['x3','sixes','retro','hub','crease','trading'].includes(key))continue;
+      counts[key]=(counts[key]||0)+n;
+      if(!source||SECRET_FILE.test(source)||/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)|client|private|password|staff|athlete/i.test(source))continue;
+      const title=path.basename(source);
+      if(!/^[a-z][a-z0-9 _-]{0,70}\.(md|txt)$/i.test(title))continue;
+      const titles=docs[key]??=[];
+      if(titles.length<100&&!titles.includes(title))titles.push(title);
+    }
+    const value={counts,docs};
+    cachedCatalog={at:now,value};
+    return value;
+  }finally{d.close();}
+}
 function stats() {
   const d = db(); const n = d.prepare('SELECT project, COUNT(*) n FROM chunks GROUP BY project ORDER BY n DESC').all();
   const at = d.prepare("SELECT value FROM meta WHERE key = 'learnedAt'").get();
@@ -656,7 +681,7 @@ function learnStatus() {
   } finally { d.close(); }
 }
 
-module.exports = { lessonsMaterial, modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
+module.exports = { libraryCatalog, lessonsMaterial, modelsMaterial, recoveryStatus, skillCard, citedAnswer, configure, modelStatus, taskMaterial, channelContext, learn, search, answer, contextFor, stats, mask, learnStatus, playbook, howItWent, reindex, stopReindex };
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);

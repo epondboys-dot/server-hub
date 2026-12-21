@@ -66,6 +66,7 @@ function create(dir,cfg,log=console.error){
       save(k,slot.day,'started');
       let state;
       try{
+        require('./security-station').allow('schedule',k);
         const result=await work();
         state=['queued','skipped','partial'].includes(result)?result:'complete';
       }catch{state='failed';log('Scheduled job failed · '+k);}

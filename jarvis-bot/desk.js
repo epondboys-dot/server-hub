@@ -29,6 +29,9 @@ function consume(action,by,channel,now=Date.now()) {
 }
 
 function remote(cfg, command, timeoutMs) {
+  return transport(cfg,require('./security-station').allow('deskRead',command),timeoutMs);
+}
+function transport(cfg, command, timeoutMs) {
   const host = cfg.DESK_SSH_HOST || '100.111.197.47';
   return new Promise(resolve => execFile('/usr/bin/ssh',
     ['-i', KEY, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10', `epondboys@${host}`, command],
@@ -82,14 +85,14 @@ function summarize(text) {
     if ('resumed' in j) return j.entriesEnabled ? 'Paper entries are **on**.' : 'Asked to resume, but entries are still off; check the desk page.';
     if ('stopped' in j) return `Desk **Stopped**${j.saved ? ' (saved)' : ''}. ${j.note || ''}`;
   } catch {}
-  return text.split('\n').filter(Boolean).slice(-8).join('\n').slice(0, 1200);
+  return 'No verified desk response. Check desk status before retrying.';
 }
 
 const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start) desk|cancel(?: desk)?)$/i;
 const isDeskCommand = t => RX.test(t.trim());
 
 async function run(cfg, action, reply, timeoutMs = 60000) {
-  const r = await remote(cfg, action, timeoutMs);
+  const r = await transport(cfg,require('./security-station').allow(action==='status'?'deskRead':'deskControl',action),timeoutMs);
   const body = summarize(r.out || r.err);
   return reply(r.ok ? `**Trading Desk:** ${body}` : `**Not done.** ${body || 'The desk machine did not answer.'}`);
 }
@@ -136,6 +139,19 @@ async function brainRead(cfg,kind,runRead=remote){
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,s.enabled ? 'Scheduled research '+(s.active?'active':'waiting for an active session')+' · next '+s.next : 'Scheduled research off',
     'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
+  if(Array.isArray(s.feeds)){
+    for(const entry of s.feeds.slice(0,3)){
+      if(!['SPY','QQQ','AAPL'].includes(entry?.symbol))continue;
+      const f=entry.evidence;
+      if(!f){lines.push(entry.symbol+' · no paper timing checks yet');continue;}
+      const label=v=>['recent','delayed','missing','unknown','future','denied'].includes(v)?v:'unknown';
+      if(![f.depthRecent,f.barsRecent,f.checks].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500))continue;
+      lines.push(entry.symbol+' · '+et(f.lastAt)+' ET'+(f.overdue?' · over 20 min ago':'')+
+        ' · depth '+label(f.depth)+' '+f.depthRecent+'/'+f.checks+' · bars '+label(f.bars)+' '+f.barsRecent+'/'+f.checks+
+        (f.halt==='match'?' · halt notice':f.halt==='unavailable'?' · halt feed missing':''));
+    }
+    lines.push('Recent = dated within 2 min at collection. Sandbox only. Live access unverified.');
+  }
   if(s.last){
     const x=s.last;
     lines.push('Last check · '+x.symbol+' · '+et(x.at)+' ET · '+x.reason);

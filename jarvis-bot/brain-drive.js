@@ -55,8 +55,8 @@ function create({connect=(account,cfg={})=>require('./gmail').driveConnection(ac
     if(!root)return;
     for(const sub of (await drive.list(root,{folders:true})).slice(0,20)){
       const key=projectFor(sub.name);
-      if(!key||key==='bridges')continue; // Bridges files come only from the Bridges account
-      for(const f of (await drive.list(sub.id)).slice(0,25)){const x=item(f,'personal',key);if(x)(out[key]||=[]).push(x);}
+      if(!key||key==='bridges'||key==='bridges-test')continue; // Bridges files come only from the Bridges account
+      for(const f of (await drive.list(sub.id)).slice(0,25)){if(/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)/i.test(f.name))continue;const x=item(f,'personal',key);if(x)(out[key]||=[]).push(x);}
     }
   }
   async function bridges(cfg,out){

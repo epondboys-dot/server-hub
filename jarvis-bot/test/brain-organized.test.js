@@ -142,7 +142,7 @@ test('Drive files show per project from the Jarvis Brain folder, and Bridges onl
   const calls = [];
   const fake = {
     personal: { findFolder: async name => { calls.push('find ' + name); return 'root1234567'; },
-      list: async (id, opt = {}) => opt.folders ? [{ id: 'retroFolder1', name: 'Retro' }, { id: 'x3Folder123', name: 'x3' }, { id: 'brFolder1234', name: 'Bridges' }, { id: 'misc0000001', name: 'Receipts' }]
+      list: async (id, opt = {}) => opt.folders ? [{ id: 'retroFolder1', name: 'Retro' }, { id: 'x3Folder123', name: 'x3' }, { id: 'brFolder1234', name: 'Bridges' }, { id:'brTest1234',name:'Bridges test' }, { id: 'misc0000001', name: 'Receipts' }]
         : id === 'retroFolder1' ? [file('d1', 'Arcade pitch deck', 'application/vnd.google-apps.presentation'), file('d2', 'Launch plan', 'application/vnd.google-apps.document'),
           file('d3', 'Scores', 'application/vnd.google-apps.spreadsheet'), file('d4', 'photo.zip', 'application/zip'), file('d5', 'Evil', 'application/vnd.google-apps.document', { webViewLink: 'https://evil.example/x' })]
         : id === 'x3Folder123' ? [file('d6', 'Combine slides.pdf', 'application/pdf')] : [file('d9', 'secret founders plan', 'application/vnd.google-apps.document')] },
@@ -155,6 +155,7 @@ test('Drive files show per project from the Jarvis Brain folder, and Bridges onl
   assert.deepEqual(d.files('x3').map(f => [f.name, f.group]), [['Combine slides.pdf', 'Presentations']]);
   assert.deepEqual(d.files('bridges').map(f => [f.name, f.account]), [['Founders agenda', 'bridges']], 'Bridges files never come from the personal Drive');
   assert.deepEqual(calls, ['find Jarvis Brain', 'bridges bridgesFolder01']);
+  assert.deepEqual(d.files('bridges-test'),[]);
   assert.equal(d.status().count, 5);
   assert.equal(drive.projectFor('Lacrosse'), 'sixes');
   assert.equal(drive.projectFor('Receipts'), null);

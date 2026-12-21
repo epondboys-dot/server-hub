@@ -296,7 +296,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### security station
 
-- `security station` shows your Autopilot permissions and approval holds. `pause autopilot` stops standing goals.
+- `security station` shows Autopilot permissions, guarded routes, blocks and scheduled job issues. `pause autopilot` stops standing goals.
 
 ### update status
 
@@ -828,6 +828,13 @@ Dec 15 (owner): `bakeoff screen misses` showed Qwen 4 picks the right main route
 main step, splits one request into sub-steps, or lists every step (the main one included) in "then", and it leaves
 order_matters unset. Shape the answer the way the owner meant it before anything runs. Live routing (tasks.js
 classify) and the router screen both use this, so the screen measures what Jarvis actually does.
+```
+
+### security-station.js
+
+```text
+Dispatch policy for scheduled jobs, machine adapters and cross-channel reports.
+Only fixed labels reach the local audit. Never store arguments, IDs or message text.
 ```
 
 ### software-updates.js

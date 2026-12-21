@@ -146,6 +146,16 @@ test('Drive writer: only the Jarvis Brain folder, every parent checked, upload c
   assert.deepEqual(scopesFor(true,true,true).map(s=>s.split('/').pop()),['gmail.readonly','gmail.compose','drive','calendar.freebusy']);
   assert.equal(scopesFor(true).at(-1).split('/').pop(),'drive.readonly','the default stays read-only');
 });
+test('a changed saved filing plan cannot export company or out-of-scope files',async t=>{
+  const {h,put}=home();
+  t.after(()=>fs.rmSync(h,{recursive:true,force:true}));
+  for(const [file,project] of [['Desktop/example.txt','bridges-test'],['Desktop/btb_notes.txt','hub'],['other/note.txt','hub'],['Downloads/file.txt','../other']]){
+    const p=put(file),s=fs.statSync(p);
+    const plan={items:[{path:p,project,action:'drive',size:s.size,mtime:s.mtimeMs}]};
+    const r=await L.apply({home:h,now,plan,drive:{upload:assert.fail}});
+    assert.ok(fs.existsSync(p));assert.equal(r.skipped.length,1);
+  }
+});
 test('the brain view cannot move or delete files',()=>{
   const {HELD}=require('../brain-relay');
   for(const c of ['librarian apply','librarian undo','librarian delete','librarian auto on','confirm librarian delete'])assert.ok(HELD.test(c),c);

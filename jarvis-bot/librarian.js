@@ -24,7 +24,7 @@ const AREAS=[
 ];
 const NEVER=/^(?:\.ssh|hub\/secrets|hub\/x3-data|hub\/tasks|hub\/training|hub\/knowledge|hub\/workplace|hub\/librarian|projects|work|Library\/Keychains)(?:\/|$)/;
 const SECRETY=/\.(?:env|pem|key|p12|pfx|keychain|kdbx)$|(?:^|[._ -])(?:secrets?|tokens?|credentials?|passwords?|id_rsa|id_ed25519|oauth)(?:[._ -]|$)/i;
-const BRIDGES=/bridges|brilliance|client/i;
+const BRIDGES=/bridges|brilliance|bridgemetric|(?:^|[^a-z0-9])btb(?:[^a-z0-9]|$)|client/i;
 const INSTALLER=/\.(?:dmg|pkg|iso|zip|tar|tgz|gz|7z|rar|whl)$/i;
 const ROTATED=/\.(?:log\.\d+|\d+\.log|old|gz|bak)$/i;
 const TEXT=/\.(?:md|txt|csv|json|js|ts|py|html|css|yml|yaml|sh|log)$/i;
@@ -102,7 +102,7 @@ function parseDecision(text){
     const d=JSON.parse(m[0]);
     if(!ACTIONS.includes(d.action))return null;
     const project=PROJECTS.includes(d.project)?d.project:'general';
-    if(project==='bridges')return {action:'keep',project,reason:'Bridges files stay where they are'};
+    if(BRIDGES.test(String(d.project)))return {action:'keep',project,reason:'Bridges files stay where they are'};
     return {action:d.action,project,reason:String(d.reason||'').replace(/\s+/g,' ').slice(0,120)||'No reason given'};
   }catch{return null;}
 }
@@ -175,7 +175,15 @@ async function apply({home:h,now=Date.now(),plan=readJson(path.join(dir(h),'plan
   for(const it of plan.items){
     if(!stillOurs())break;
     if(!['hold','library','drive'].includes(it.action))continue;
-    let st;try{st=fs.statSync(it.path);}catch{res.skipped.push(display(it.path,h)+' (gone)');continue;}
+    let st;try{
+      const project=it.project||'general';
+      if(!PROJECTS.includes(project)||project==='bridges'||!AREAS.some(a=>{
+        const rel=path.relative(path.join(home(h),a.dir),it.path);
+        return rel&&!rel.startsWith('..')&&!path.isAbsolute(rel);
+      })||fs.realpathSync(it.path)!==path.resolve(fs.realpathSync(home(h)),path.relative(home(h),it.path)))throw Error();
+      st=fs.lstatSync(it.path);
+      if(!st.isFile()||st.nlink!==1)throw Error();
+    }catch{res.skipped.push(display(it.path,h)+' (missing or outside personal scope)');continue;}
     if(st.size!==it.size||Math.round(st.mtimeMs)!==Math.round(it.mtime)||protectedPath(it.path,h)){res.skipped.push(display(it.path,h)+' (changed since the scan)');continue;}
     try{
       let action=it.action,note='';
