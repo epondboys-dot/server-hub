@@ -4,6 +4,42 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {reader,start}=require('../local-console');
 
+test('X3 highlights guides once, sorts reports and keeps every other project generic',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
+  const groups=new Function(html.slice(html.indexOf('const ART_GROUPS='),html.indexOf('function artifactParts('))+';return projectGroups')();
+  const files=['Tutorial_intro.mp4','Report.pdf','Report2.pdf','Weekly_report.pdf','clip.mp4','other'].map((name,i)=>({item:{name,group:i===5?'Unknown':i===4||!i?'Videos':'Documents',at:i}}));
+  const x=groups([{key:'x3'}],files);
+  assert.deepEqual(x.get('Tutorials & guides'),[files[0]]);
+  assert.deepEqual(x.get('Reports'),[files[3],files[1]]);
+  assert.deepEqual(x.get('Videos'),[files[4]]);
+  for(const key of ['trading','bridges','bridges-test','retro','hub','crease','sixes','x3']){
+    const g=groups([{key}],files);
+    assert.equal(g.has('Reports'),key==='x3');
+    assert.deepEqual([...g.values()].flat().map(f=>files.indexOf(f)).sort(),[0,1,2,3,4,5]);
+  }
+  assert.ok(html.includes("if(p.key==='trading')out.push(desk"));
+});
+
+test('desk approvals replace one another and expire, cancel or execute only once',async()=>{
+  const d=require('../desk');
+  const use=(at=10)=>d.consume('update','owner','hq',at);
+  d.preview('update','owner','hq',10);
+  assert.equal(d.consume('update','other','hq',11),false);
+  assert.equal(d.consume('update','owner','elsewhere',11),false);
+  assert.equal(use(),true);
+  assert.equal(use(),false);
+  for(const at of [9,300010]){
+    d.preview('update','owner','hq',10);
+    assert.equal(use(at),false);
+  }
+  d.preview('update','owner','hq',10);
+  d.preview('restart','owner','hq',10);
+  assert.equal(use(),false);
+  assert.ok(d.isDeskCommand('cancel desk'));
+  await d.handle('cancel desk','owner',{},()=>{},'hq');
+  assert.equal(d.consume('restart','owner','hq',11),false);
+});
+
 test('builder dashboard separates edits from proposals, retries and reminder use',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../local-console.html'),'utf8');
   const lines=new Function(html.slice(html.indexOf('function practiceLines('),html.indexOf('function openAgent('))+';return practiceLines')();

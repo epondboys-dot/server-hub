@@ -136,6 +136,14 @@ test('Discord entry registers polling and restricts service readings to the HQ o
     await merge('confirm push sixes');
     assert.match(messages.at(-1),/Nothing ran/);
     await merge('clear queue');
+    await merge('security station');
+    assert.match(messages.at(-1),/Security station/);
+    await merge('update desk');
+    assert.match(messages.at(-1),/confirm update desk/);
+    await merge('cancel desk');
+    assert.match(messages.at(-1),/update cancelled/);
+    await merge('confirm update desk');
+    assert.match(messages.at(-1),/Nothing to confirm/);
     await merge('restart desk');
     assert.match(messages.at(-1),/confirm restart desk/);
     await merge('restart pa pc');

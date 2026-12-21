@@ -76,9 +76,12 @@ test('bulk renewals require the original owner and stop atomically on changed wo
   }
   assert.equal(f.say('renew autopilot all',{...owner,owner:false}),null);
   assert.match(f.say('renew autopilot for all'),/browser downloads webkit[\s\S]*bridges .*plan only/);
+  const approved=bridges.goal;
   bridges.goal='changed';
   assert.match(f.say('confirm autopilot'),/Work changed/);
   assert.equal(retro.renewals,undefined);
+  assert.doesNotMatch(f.say('renew autopilot all'),/bridges .*plan only/);
+  bridges.goal=approved;
   f.say('renew autopilot all');
   f.advance(300001);
   assert.match(f.say('confirm autopilot'),/No current/);
@@ -127,6 +130,26 @@ test('a goal explains a start delay, disabled budget or pause without taking act
   assert.equal(f.actions.length,2);
 });
 
+test('security hold blocks missing consent and scope changes before agent work',async()=>{
+  for(const change of [j=>delete j.consent,j=>j.goal+=' deploy',j=>j.drafts=true,j=>j.until++,j=>j.independentReview=false,j=>j.engines.push('firefox')]){
+    const f=fixture();f.enable('hub');
+    change(f.state.autopilot.jobs.hub);
+    assert.match(f.say('security station'),/hub - HOLD/);
+    assert.equal(f.say('security station',{...owner,owner:false}),null);
+    assert.doesNotMatch(f.say('security station',{...owner,user:'other'}),/hub - HOLD/);
+    await f.tick();await f.tick();
+    assert.deepEqual(f.actions,[]);
+    assert.equal(f.reports.length,1);
+    assert.match(f.reports[0],/Security hold/);
+  }
+  const f=fixture();f.enable('trading');
+  await f.tick({handle:async(cmd,c)=>{
+    assert.equal(c.editable,false);
+    assert.equal(c.allowed(),true);
+    c.pilot.goal='something else';
+    assert.equal(c.allowed(),false);
+  }});
+});
 function fixture(setup) {
   let time=1000,n=0;
   const state={tasks:{}},actions=[],reports=[],stops=[];
@@ -346,7 +369,7 @@ test('fallback review stages: same agent in a fresh session, then the local mode
 
 test('a long-resting reviewer gets a fallback pre-review once; only the independent review opens the draft',async()=>{
   for(const mode of ['long','short','concern','none']){
-    const f=fixture();f.enable('hub');
+    const f=fixture();f.enable('hub with draft PRs: Improve test coverage');
     await f.tick({handle:async(cmd,c)=>{
       if(cmd.startsWith('plan ')){
         const t=f.state.tasks.T1={id:'T1',repo:c.pilot.repo,profile:'owner',channel:'hq',kind:'plan',
@@ -358,7 +381,7 @@ test('a long-resting reviewer gets a fallback pre-review once; only the independ
         reviewRequired:true,review:{agent:'claude',head:'b'.repeat(40),result:'unavailable'}});
     }});
     const state=structuredClone(f.state),t=state.tasks.T1,job=state.autopilot.jobs.hub;
-    job.drafts=true;
+    assert.equal(job.drafts,true);
     let time=1800000+1001;
     const calls=[],published=[],notes=[];
     let claudeBack=time+(mode==='short'?20:90)*60000;
@@ -1006,9 +1029,10 @@ test('new editable handoffs require the original suite and independent review on
   const old=fixture();
   old.enable('x3 then hub');
   delete old.state.autopilot.jobs.hub.after.verifyMerge;
-  await old.tick();old.advance();old.state.tasks.T1.merged=true;
+  await old.tick();old.advance();await old.tick();old.state.tasks.T1.merged=true;
   await old.tick();
-  assert.ok(old.actions.some(cmd=>cmd.startsWith('plan hub')));
+  assert.ok(!old.actions.some(cmd=>cmd.startsWith('plan hub')));
+  assert.match(old.state.autopilot.jobs.hub.paused,/Security hold/);
 });
 test('planning-only dependencies keep manual merges and reject cancelled work',async()=>{
   const f=fixture();

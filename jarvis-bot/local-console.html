@@ -1210,13 +1210,28 @@ function linkList(entries){
   }
   return box;
 }
+function projectGroups(pages,all){
+  const x3=pages.length===1&&pages[0].key==='x3';
+  const groups=x3?['Tutorials & guides','Videos','Reports',...ART_GROUPS.filter(g=>g!=='Videos')]:ART_GROUPS;
+  const buckets=new Map([...groups,'Other files'].map(g=>[g,[]]));
+  for(const entry of all){
+    const {name='',group}=entry.item;
+    const words=name.replace(/[_-]/g,' ');
+    const title=x3&&/\b(tutorials?|guides?|how to|walkthroughs?|onboarding)\b/i.test(words)?'Tutorials & guides':
+      x3&&group!=='Videos'&&/\b(reports?|summary|summaries|recaps?)\b/i.test(words)?'Reports':group;
+    (buckets.get(title)||buckets.get('Other files')).push(entry);
+  }
+  const time=x=>new Date(x.item.at||0).getTime()||0;
+  for(const list of buckets.values())list.sort((a,b)=>time(b)-time(a));
+  return buckets;
+}
 function artifactParts(pages){
   const all=pages.flatMap(p=>[...(p.library||[]),...(p.outputs||[]),...(p.drive||[])].map(item=>({p,item})));
   const parts=[];
-  for(const g of ART_GROUPS){const list=all.filter(x=>x.item.group===g);if(list.length)parts.push(element('h3',g+' · '+list.length,'group'),fileList(list));}
+  for(const [g,list] of projectGroups(pages,all)){if(list.length)parts.push(element('h3',g+' · '+list.length,'group'),fileList(list));}
   const links=pages.flatMap(p=>(p.links||[]).map(link=>({p,link}))).filter(x=>x.link.url);
   if(links.length)parts.push(element('h3','Merged pull requests · '+links.length,'group'),linkList(links));
-  for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.push(element('h3','Previews','group'),box);}
+  for(const p of pages)if(p.key==='bridges-test'&&p.preview){const a=element('a','Open Bridges TEST in Base44 ↗');a.href=p.preview;a.target='_blank';a.rel='noopener noreferrer';const box=element('div','','files');box.append(a);parts.unshift(element('h3','Previews','group'),box);}
   return {parts,count:all.length};
 }
 function repairRows(report){
@@ -1329,10 +1344,12 @@ function renderPanel(){
       const waiting=rows.filter(([,b,c])=>/ready to merge|needs? (?:your )?review|awaiting|approve|decide|confirm|waiting on you/i.test(b+' '+c));
       const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
       const desk=deskCard(p.key,data.deskUrl);
-      add('now','Now',[...(desk?[desk,deskControls()]:[]),...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
+      if(p.key==='trading')out.push(desk||element('p','Remote desk link unavailable.'),deskControls());
+      add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
       const art=artifactParts([p]);
       add('artifacts','Artifacts'+(art.count?' · '+art.count:''),art.parts.length?art.parts:[element('p','No artifacts yet. Google Docs, Slides and Sheets in this project\'s folder inside “Jarvis Brain” on your Drive, files a build leaves for `files T<n>`, files in this project\'s brain library folder on the Mac and merged pull requests show up here.')]);
+      if((p.key==='x3'||p.key==='bridges-test')&&art.parts.length&&!waiting.length&&!working.length)parts.unshift(parts.pop());
       add('work','Work',rows.length?rows.map(([a,b,c])=>row(a,b,c)):[element('p','No recent tasks.')]);
       const faults=(p.faults||[]).map(([id,status])=>row(id,status,p.view.find(v=>Array.isArray(v)&&v[0]===id)?.[2]||'Review check evidence.',true));
       const checks=p.checks||[],passed=checks.filter(([,o])=>o==='passed').length,failed=checks.filter(([,o])=>o==='failed').length;

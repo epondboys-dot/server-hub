@@ -315,6 +315,7 @@ const HELP = [
   '- Questions about a project go to my **local agent** first (free, private), and to Claude when it isn\'t sure. `local off` turns that off.',
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers',
+  '- `security station` shows your Autopilot permissions and approval holds. `pause autopilot` stops standing goals.',
   '- `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
@@ -1102,12 +1103,12 @@ async function onText(msg, text) {
           `\n\n${updateStatus(UPD_DIR, RESULT_FILE)}\n\n\`update\`: Jarvis + X3 now · \`update tools\`: Claude Code, Codex, Ollama · \`update desk\`: the trading desk (asks first) · \`update everything\`. Every night at 03:15 Jarvis updates himself, the X3 bot, the tools and the PA PC worker when idle.`);
       }
       if (what === 'desk') {
-        pendingDeskUpdate = { channel: msg.channelId, by: msg.author.id, at: Date.now() };
-        return send(msg.channel, 'Update the trading desk on tradingserver to the newest GitHub main? It restarts the desk (paper only; positions and settings are kept). It refuses if hard-off is latched or tradingserver has local edits, and rolls back if the desk does not stay up. Type `confirm update desk` within 5 minutes.');
+        desk.preview('update',msg.author.id,msg.channelId);
+        return send(msg.channel, 'Update the trading desk on tradingserver to the newest GitHub main? It restarts the desk (paper only; saved entries and pending orders may resume). It refuses if hard-off is latched or tradingserver has local edits, and rolls back if the desk does not stay up. Type `confirm update desk` within 5 minutes or `cancel desk`.');
       }
       if (cmd === 'confirm update desk') {
-        if (!pendingDeskUpdate || pendingDeskUpdate.channel !== msg.channelId || pendingDeskUpdate.by !== msg.author.id || Date.now() - pendingDeskUpdate.at > 5 * 60000) return send(msg.channel, 'Nothing to confirm. Type `update desk` first.');
-        pendingDeskUpdate = null; requestUpdate(['desk']);
+        if (!desk.consume('update',msg.author.id,msg.channelId)) return send(msg.channel, 'Nothing to confirm. Type `update desk` first.');
+        requestUpdate(['desk']);
         return send(msg.channel, 'Updating the desk now. I\'ll post the result here (about a minute).');
       }
       const modes = what === 'tools' ? ['tools'] : (what === 'everything' || what === 'all') ? ['hub', 'tools'] : ['hub'];
@@ -1122,7 +1123,7 @@ async function onText(msg, text) {
       return;
     }
     if (/^confirm\s+restart$/i.test(text.trim())) return send(msg.channel,'Which restart? Use `confirm restart pa pc` or `confirm restart desk` after requesting that restart. Nothing restarted.');
-    if (desk.isDeskCommand(text)) { await msg.channel.sendTyping(); return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t),msg.channelId); }
+    if (desk.isDeskCommand(text)) { return desk.handle(text, msg.author.id, cfg, t => send(msg.channel, t),msg.channelId); }
     // Never turn an unmatched confirmation into agent work or a conversational follow-up.
     if (/^confirm\b/i.test(text.trim()) && !tasks.isTaskCommand(text))
       return send(msg.channel, 'I could not match that confirmation. Copy the exact command from the preview in this channel. Nothing ran.');
@@ -1295,7 +1296,7 @@ setInterval(async()=>{
 
 const {clock,create:createJobs}=require('./brain-jobs');
 const jobs=createJobs(path.join(os.homedir(),'hub','scheduled'),cfg);
-let pendingDeskUpdate = null;
+
 let pendingRepair = null; // { agent, by, at }
 // X3 owner helpers (owner, Dec 7): reports go to the owner's X3 #jarvis channel (else the home channel).
 async function x3Channel() {

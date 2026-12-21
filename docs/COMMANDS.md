@@ -294,6 +294,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers
 
+### security station
+
+- `security station` shows your Autopilot permissions and approval holds. `pause autopilot` stops standing goals.
+
 ### update status
 
 - `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle
@@ -436,7 +440,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### stop desk
 
-- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first
+- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview
 
 ## How each part works
 

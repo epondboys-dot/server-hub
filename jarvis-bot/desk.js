@@ -13,10 +13,20 @@ const KEY = path.join(os.homedir(), '.ssh', 'jarvis_desk_ed25519');
 const WINDOW_MS = 5 * 60 * 1000;
 const CONFIRM = {
   stop: 'Full **Stop**: the desk tries to close every virtual position at current prices, then freezes fills. It keeps running; you reset it on the desk page.',
-  restart: '**Restart** the desk program. It comes back exactly where it was (entries and pending orders kept).',
+  restart: '**Restart** the desk program. Saved paper entries and pending orders may resume. Verify desk status afterward.',
   start: '**Start** the desk service. It resumes its saved state. Refused while hard-off is latched.',
 };
-let pending = null; // { action, by, at }
+let pending = null;
+function preview(action,by,channel,at=Date.now()) {
+  if (!by || !channel || !['stop','start','restart','update'].includes(action)) throw Error('Missing desk approval context');
+  pending={action,by,channel,at};
+}
+function consume(action,by,channel,now=Date.now()) {
+  if (!pending || pending.by!==by || pending.channel!==channel || pending.action!==action) return false;
+  const age=now-pending.at;
+  pending=null;
+  return age>=0 && age<WINDOW_MS;
+}
 
 function remote(cfg, command, timeoutMs) {
   const host = cfg.DESK_SSH_HOST || '100.111.197.47';
@@ -75,7 +85,7 @@ function summarize(text) {
   return text.split('\n').filter(Boolean).slice(-8).join('\n').slice(0, 1200);
 }
 
-const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start) desk|cancel)$/i;
+const RX = /^(desk report|desk link|desk page|desk status|pause desk|resume desk|stop desk|restart desk|start desk|confirm (stop|restart|start) desk|cancel(?: desk)?)$/i;
 const isDeskCommand = t => RX.test(t.trim());
 
 async function run(cfg, action, reply, timeoutMs = 60000) {
@@ -89,22 +99,21 @@ async function handle(text, author, cfg, reply, channel) {
   if (cmd === 'desk status') return run(cfg, 'status', reply, 30000);
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
   if (cmd === 'desk link' || cmd === 'desk page') return reply(`Phone desk page (Tailscale on, paired device): ${PHONE_URL}\nIt shows status and the market map and has Stop and hard-off. Full controls stay on the desk page at tradingserver.`);
+  if (cmd === 'pause desk' || cmd === 'resume desk') pending=null;
   if (cmd === 'pause desk') return run(cfg, 'pause', reply);
   if (cmd === 'resume desk') return run(cfg, 'resume', reply);
   const ask = /^(stop|restart|start) desk$/.exec(cmd);
   if (ask) {
-    pending = { action: ask[1], by: author, channel, at: Date.now() };
+    preview(ask[1],author,channel);
     const target=ask[1]+' desk';
-    return reply(`${CONFIRM[ask[1]]}\nType \`confirm ${target}\` within 5 minutes, or \`cancel\`.`);
+    return reply(`${CONFIRM[ask[1]]}\nType \`confirm ${target}\` within 5 minutes, or \`cancel desk\`.`);
   }
-  if (cmd === 'cancel') { if (pending && (pending.by!==author || pending.channel!==channel)) return reply('Nothing to cancel here.');
+  if (cmd === 'cancel' || cmd === 'cancel desk') { if (pending && (pending.by!==author || pending.channel!==channel)) return reply('Nothing to cancel here.');
     const had = pending; pending = null; return reply(had ? `${had.action} cancelled.` : 'Nothing to cancel.'); }
   const confirm = /^confirm (restart|stop|start) desk$/.exec(cmd);
   if (confirm) {
     const action=confirm[1];
-    if (!pending || pending.action !== action || Date.now() - pending.at > WINDOW_MS) return reply(`Nothing to confirm. Type \`${action} desk\` first.`);
-    if (pending.by !== author || pending.channel!==channel) return reply('Only the owner who asked can confirm this in the original channel.');
-    pending = null;
+    if (!consume(action,author,channel)) return reply(`Nothing to confirm. Type \`${action} desk\` first.`);
     await reply(`Working on it: ${action} desk…`);
     return run(cfg, action, reply, 180000);
   }
@@ -135,6 +144,6 @@ async function brainRead(cfg,kind,runRead=remote){
   }
   return lines.join('\n');
 }
-const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status`\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first';
+const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status`\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
 
-module.exports = { brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };
+module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };
