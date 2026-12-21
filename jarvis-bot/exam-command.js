@@ -14,8 +14,8 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     if(run)return 'An exam is already running ('+Math.round((now()-run.at)/60000)+' min). `exam status` or `exam stop`.';
     if(busy())return 'Busy with '+busy()+'. Start the exam when Jarvis is idle.';
     if(!fs.existsSync(path.join(checkout,'model-exam.js'))||!fs.existsSync(path.join(checkout,'test')))return 'The hub checkout has no exam yet. Send `update` first.';
-    const budgets=models[0]==='review',native=models[0]==='native';
-    const baseline=models[0]==='baseline',fixed=native||models[0]==='fixed',repairs=models[0]==='repairs',quick=budgets||baseline||fixed||models[0]==='judgment'||repairs;
+    const research=models[0]==='research',budgets=models[0]==='review',native=models[0]==='native';
+    const baseline=models[0]==='baseline',fixed=native||models[0]==='fixed',repairs=models[0]==='repairs',quick=research||budgets||baseline||fixed||models[0]==='judgment'||repairs;
     const brain=cfg.OLLAMA_AGENT_MODEL||cfg.OLLAMA_MODEL||'qwen4:35b-a3b';
     const list=budgets?[models[1]||brain]:[...new Set([brain,...(quick?models.slice(1):models)])];
     if(!quick&&list.length<2)return 'Name a model to compare with the brain ('+brain+'), for example `exam qwen3.8:27b`.';
@@ -28,7 +28,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
       if(candidates.length>1)return 'Choose one with `exam fixed <tag>`: '+candidates.join(', ');
       list.splice(1,1,candidates[0]);
     }
-    if((fixed||budgets)&&list.some(m=>/cloud/i.test(m)))return 'Fixed exams require local models.';
+    if((research||fixed||budgets)&&list.some(m=>/cloud/i.test(m)))return research?'Research exams require local models.':'Fixed exams require local models.';
     const missing=list.filter(m=>!have.includes(m));
     if(missing.length)return 'Not installed: '+missing.join(', ')+'. Download it first (ollama pull).';
     if(run)return 'An exam is already running.';
@@ -37,10 +37,10 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     fs.mkdirSync(path.dirname(log),{recursive:true});
     const out=fs.openSync(log,'w',0o600);
     let child;
-    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(budgets?['--suites=review','--review-budgets']:baseline?['--suites=repo,review','--retry-repairs']:fixed?['--suites=fixed',...(native?['--native-thinking']:[])]:repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
+    try{child=spawn(process.execPath,[path.join(checkout,'model-exam.js'),'--models='+list.join(','),...(research?['--suites=research']:budgets?['--suites=review','--review-budgets']:baseline?['--suites=repo,review','--retry-repairs']:fixed?['--suites=fixed',...(native?['--native-thinking']:[])]:repairs?['--suites=repo','--retry-repairs']:quick?['--suites=judgment']:[])],
       {cwd:checkout,stdio:['ignore',out,out],env:{...process.env,JARVIS_EXAM_ID:id,EXAM_NODE_MODULES:path.join(__dirname,'node_modules')}});
     }finally{fs.closeSync(out);}
-    run={at:now(),models:list,child,repairs,fixed,baseline,budgets};
+    run={at:now(),models:list,child,repairs,fixed,baseline,budgets,research};
     const finish=code=>{
       if(run?.child!==child)return;
       const done=run;run=null;
@@ -52,6 +52,7 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
     };
     child.once('exit',finish);
     child.once('error',()=>finish(null));
+    if(research)return 'Research exam started for '+list.join(' vs ')+'. 12 simulated lookups each, up to 24 local calls per model. No real files, actions or setting changes. Follow with exam status.';
     if(budgets)return 'Review comparison started for '+list[0]+' · up to 10 identical patch pairs at 260 and 4096 tokens. No settings change. Follow with exam status.';
     if(baseline)return "Baseline started for "+list.join(" vs ")+". Fresh Hub repairs with one retry and up to 30 clean and faulty review pairs. Keep independent review." ;
     if(fixed)return (native?'Model defaults, up to 4096 tokens per answer. ':'')+'Fixed v1 exam started · 15 cases per model · '+list.join(' vs ')+(list.length===2?' · cross-review':' · same-model second pass')+'. No code execution or model changes.';
@@ -69,13 +70,14 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
           (m.total-m.first-m.recovered)+' unresolved'+(m.prior==null?'':' · previous first try '+m.prior+'/'+m.total+' on the same cases'))].join('\n');
     }
     let lines=[],raw='';
-    try{raw=fs.readFileSync(log,'utf8');lines=raw.split('\n').filter(l=>/^[\w./:-]+ (routing|judgment|corrections|repair|reviewed|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
+    try{raw=fs.readFileSync(log,'utf8');lines=raw.split('\n').filter(l=>/^[\w./:-]+ (research|routing|judgment|corrections|repair|reviewed|code|hard|fix|blindfix|facts|repo|repodiff|python) [\w.-]+(?::\d+)? (?:ok|miss|\d+\/\d+)(?: error)? *$/.test(l));}catch{}
     const last=lines.at(-1),answered=lines.length;
     let phase=run.fixed?' · '+answered+'/'+(30*run.models.length)+' stages scored':'';
     if(run.repairs){
       const count=/^repo cases (\d+)$/m.exec(raw);
       phase=count?' · '+answered+'/'+(Number(count[1])*run.models.length)+' cases scored':' · preparing test cases';
     }
+    if(run.research)phase=' - '+answered+'/'+(12*run.models.length)+' simulated lookups';
     if(run.budgets)return 'Review comparison · '+run.models[0]+' · '+Math.round((now()-run.at)/60000)+' min · '+(raw.match(/^review checkpoint$/gm)||[]).length+' of up to 40 decisions recorded.';
     if(run.baseline)phase=' · '+answered+' repair results · '+(raw.match(/^review checkpoint$/gm)||[]).length+' review decisions';
     return 'Exam running '+Math.round((now()-run.at)/60000)+' min · '+run.models.join(' vs ')+phase+' · '+answered+' results so far'+(last?' · last: '+last.slice(0,120):'');

@@ -123,3 +123,15 @@ test('review runs a single installed tag with bounded progress and no other suit
   assert.match(s.r.status(),/1 of up to 40 decisions recorded/);
   assert.doesNotMatch(s.r.status(),/private/);
 });
+
+test('research compares installed local models and counts finished questions',async()=>{
+  const tag='inkling-2-mini:26b-a5b-nvfp4';
+  const s=setup({tags:[cfg.OLLAMA_MODEL,tag,'other:cloud']});
+  const start=m=>s.r.start(['research',m],cfg,{post:async()=>{}});
+  assert.match(await start('other:cloud'),/require local/);
+  assert.match(await start('absent'),/Not installed/);
+  assert.match(await start(tag),/Research exam started/);
+  assert.deepEqual(s.spawned[0].args.slice(1),['--models='+cfg.OLLAMA_MODEL+','+tag,'--suites=research']);
+  fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),tag+' research restore-1 ok\n');
+  assert.ok(s.r.status().includes('1/24 simulated lookups'),s.r.status());
+});

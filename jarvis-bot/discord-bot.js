@@ -277,6 +277,7 @@ const HELP = [
   '- Send a voice note in the owner channel or DM. Review the transcript, then use `use voice <id>` or teach its route.',
   '- `status`: machine health, local AI, trading server reachability',
   '- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)',
+  '- `exam research <model>` compares local source selection, citation and missing evidence on synthetic records. No real tools or files.',
   '- `exam judgment` checks the current brain on 12 pairs of decisions. `exam judgment <model>` compares an installed candidate too.',
   '- `exam review <model>` compares short and long answers on the same local review cases. Omit the tag for the current brain.',
   '- `exam baseline` reruns Hub repairs and fresh paired bug reviews for the current brain. Add a local tag to compare.',
