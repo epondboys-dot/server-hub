@@ -45,6 +45,16 @@ test('parallel comparison is bounded, private and consistent across HQ, Brain an
   assert.match(watch.performance(research),/No filter/);
   assert.doesNotMatch(text,/private/);
   assert.ok(text.indexOf('No filter')<1800);
+  const fixed={net:-20,stress:-60,worst:-13};
+  rows[0].paired={count:2,sizing:{excluded:0,groups:[{label:'All',average:3500,count:2,reduced:1,
+    base:fixed,constant:fixed,adaptive:fixed,extra:'private'}]}};
+  d.mode='paper';
+  const richer=await desk.brainRead({},'research',remote);
+  assert.match(richer,/1 smaller of 2 paired exits/);
+  assert.doesNotMatch(richer,/private/);
+  fixed.stress=25;
+  assert.doesNotMatch(await desk.brainRead({},'research',remote),/Size comparison/);
+  delete rows[0].paired;
   const row=rows[0];
   for(const change of [{wins:3},{stress:0},{evaluated:2},{entries:4},{id:'private'},{id:'control'},{net:null},{holding:true}]){
     rows[0]={...row,...change};
@@ -54,6 +64,15 @@ test('parallel comparison is bounded, private and consistent across HQ, Brain an
   assert.match(watch.comparison(research),/Trend · 7 evaluated of 10 · 1 unpriced · incomplete · cause unrecorded/);
   rows[0].gap='coverage';
   assert.match(watch.comparison(research),/quote gap over 150s/);
+  const compact=require('../desk-evidence').compact;
+  const long=await desk.brainRead({},'research',remote);
+  const brief=compact(long+'\n'+'Extra detail\n'.repeat(160));
+  assert.ok(brief.length<=1850);
+  assert.match(brief,/Nine paper rules.*\nTrend · 1 unpriced · incomplete · quote gap over 150s/);
+  assert.match(brief,/No filter · 1\/2/);
+  assert.match(brief,/Trading → Research status/);
+  assert.equal(compact('short'),'short');
+  assert.doesNotMatch(brief,/private/);
   rows[0].gap='private';
   assert.doesNotMatch(watch.comparison(research),/private/);
   assert.match(watch.renewal({...research,autoRenew:true}),/unpriced hold blocks next week/);
@@ -83,6 +102,40 @@ test('HQ reads status once and only confirms the requested action after a matchi
   err=Error('private');
   assert.match(await ask('pause desk'),/Unverified/);
   assert.doesNotMatch(await ask('desk status'),/private|entries off/);
+});
+test('research separates stale quote clocks from coverage gaps without echoing untrusted fields',async()=>{
+  const {d,research,remote}=fixture();
+  Object.assign(d,{mode:'paper',stopped:false});
+  const windows={graded:9,skipped:2,missingStart:2,missingEnd:1,pending:1,invalid:0,matched:{news:3,discussion:0,filings:2}};
+  const cadence={samples:5,gaps:1,longestSeconds:155,ageSeconds:91,spanSeconds:350};
+  research.feeds=[{symbol:'AAPL',windows,cadence},{symbol:'SPY',windows,cadence:{...cadence,ageSeconds:0}},
+    {symbol:'QQQ',cadence:{samples:0,gaps:0,longestSeconds:0,ageSeconds:null,spanSeconds:0}},
+    {symbol:'private',cadence,windows}];
+  research.active=true;
+  const run=()=>desk.brainRead({},'research',remote);
+  const text=await run();
+  assert.match(text,/AAPL 91s old, 1 gap over 150s/);
+  assert.match(text,/QQQ no samples/);
+  assert.match(text,/18 measured · 2 pending · missing first 4 \/ later 2/);
+  assert.doesNotMatch(text,/private/);
+  cadence.ageSeconds=150;
+  assert.doesNotMatch(watch.concerns(d).join(' '),/quotes over/);
+  cadence.ageSeconds=151;
+  assert.ok(watch.concerns(d).includes('paper quotes over 150s old on AAPL'));
+  d.stopped=true;
+  assert.doesNotMatch(watch.concerns(d).join(' '),/quotes over/);
+  d.stopped=false;
+  research.active=false;
+  assert.doesNotMatch(await run(),/151s old|QQQ no samples|quotes over/);
+  research.active=true;
+  windows.matched.news=5;
+  cadence.ageSeconds='private';
+  assert.doesNotMatch(await run(),/Source windows|private|AAPL .*old/);
+  windows.matched.news=2;
+  research.feeds.push({symbol:'AAPL',windows});
+  assert.match(await run(),/Source windows · SPY · up to 7 days · 9 measured/);
+  d.mode='live';
+  assert.doesNotMatch(await run(),/Source windows|Paper quotes/);
 });
 test('HQ and Brain distinguish the account read from stock sampling while paper entries are off',async()=>{
   const {d,research}=fixture();

@@ -67,6 +67,14 @@ test('research uses only a fixed read for saved symbols, never post URLs or owne
   assert.match(r,/stale.*depth recent.*bars unknown.*halt check match/);
   assert.doesNotMatch(r,/private|tiktok/);
   assert.equal(calls,1);
+  desk.research.feeds[0].windows={pending:1,graded:12,skipped:2,missingStart:1,missingEnd:3,invalid:0,
+    matched:{news:2,discussion:4,filings:0},extra:'private'};
+  const summary=await run('social research AAPL');
+  assert.match(summary,/12 measured · 1 pending · 4 missing/);
+  assert.match(summary,/news 2, Hacker News 4, Apple SEC 0/);
+  assert.match(summary,/independent of saved links/);
+  assert.doesNotMatch(summary,/private/);
+  assert.equal(calls,2);
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/private|depth|halt/);
   f.lastAt=Date.now()+60000;
   assert.match(await run('social research AAPL'),/No usable/);
