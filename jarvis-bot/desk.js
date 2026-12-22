@@ -157,7 +157,7 @@ async function handle(text, author, cfg, reply, channel) {
   if (cmd === 'desk research') {
     let text;
     try {text=await brainRead(cfg,'research');}catch{text='Research status unavailable. Try again shortly.';}
-    return reply(text.length>1850?text.slice(0,1800).split('\n').slice(0,-1).join('\n')+'\nSee Trading → Research status for the full report.':text);
+    return reply(require('./desk-evidence').compact(text));
   }
   if (cmd === 'desk status') {
     let status;
@@ -238,7 +238,14 @@ async function brainRead(cfg,kind,runRead=remote){
     if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);
     if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
-    if(s.parallel)lines.push(researchWatch.comparison(s));
+    const evidence=require('./desk-evidence');
+    lines.push(...evidence.research(d,!paused));
+    if(s.parallel){
+      const comparison=researchWatch.comparison(s);
+      const size=!comparison.includes('unavailable')&&evidence.sizing(d);
+      if(size)lines.push(size);
+      lines.push(comparison);
+    }
     if(s.parallel&&audit)lines.push(audit);
     const coverage=researchWatch.sources(s);
     if(coverage.length)lines.push('Source checks since monitoring began · '+coverage.map(x=>x.label+' '+x.ok+'/'+x.checks).join(' · '));

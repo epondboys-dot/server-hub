@@ -226,6 +226,8 @@ function concerns(d){
     else if(s.parallel.rows.some(r=>r.missing))list.push('unpriced parallel holds');
   }
   if(!s.cryptoActive||d.stopped)return list;
+  const stale=require('./desk-evidence').stale(d);
+  if(stale.length)list.push('paper quotes over 150s old on '+stale.join('/'));
   if(s.stockOverdue)list.push('stock checks overdue');
   if(s.cryptoOverdue)list.push('crypto checks overdue');
   if(s.overdue&&!s.stockOverdue&&!s.cryptoOverdue)list.push('research overdue');

@@ -40,8 +40,10 @@ function evidence(j,ticker,now){
   const age=Math.floor((now-f.lastAt)/60000);
   const timing=v=>['recent','delayed','denied','missing','future'].includes(v)?v:'unknown';
   const halt=['no match','match','off','unavailable'].includes(f.halt)?f.halt:'unknown';
+  const study=j.hardOff===true?'':require('./desk-evidence').ticker(d,ticker);
   return 'Paper snapshot · '+age+' min ago'+(f.overdue===true||now-f.lastAt>1200000?' · stale':'')+
-    ' · at capture, depth '+timing(f.depth)+', bars '+timing(f.bars)+', halt check '+halt+'.';
+    ' · at capture, depth '+timing(f.depth)+', bars '+timing(f.bars)+', halt check '+halt+'.'+
+    (study?'\n'+study+' These are desk-wide observations for this ticker, independent of saved links.':'');
 }
 async function compare(ticker,links,read){
   let note='Paper evidence unavailable.';

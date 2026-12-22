@@ -62,6 +62,15 @@ On 0.4.182 an unpriced hold blocks automatic renewal even
 when the setting is on. The leaderboard cannot change a strategy, place an
 order or unlock a study.
 
+With Desk 0.4.187, Trading → Research status and `desk research` show counts
+of scheduled observation windows, missing endpoints and reduced-size comparisons.
+An active session can flag paper quote timestamps older than 150 seconds.
+Historical intervals and current ages are separate. With no samples the
+report says so. The health check needs an actual timestamp to alert on age.
+The private `social research AAPL` view can show matched news, Hacker News
+and SEC group counts for the ticker. These measurements are independent of
+saved links. No post contents or new market data are requested.
+
 With Desk 0.4.181, Trading → Research status and `desk research` show nine
 parallel paper tests. The original study keeps its own start and ledger.
 Each comparison row reports evaluations, wins over priced exits, net after
