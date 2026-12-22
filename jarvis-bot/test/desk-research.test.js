@@ -3,6 +3,28 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('parallel comparison is bounded, private and consistent across HQ, Brain and weekly reports',async()=>{
+  const {remote,research,d}=fixture();
+  const ids=['trend','pullback','breakout','vwap','reversion','news','adaptive','agreement','control'];
+  const rows=ids.map(id=>({id,checks:10,evaluated:7,signals:3,entries:2,exits:2,stops:0,expired:1,missing:0,
+    pending:false,holding:false,blocked:false,wins:1,net:-20,stress:-60,drawdown:26,extra:'private'}));
+  research.parallel={from:start,rows};
+  research.shadow={...rows[0],netCents:-20};
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/closed net \$-0.20/);
+  assert.match(text,/Agreement · 7 evaluated · 1\/2 · \$-0.20 \/ \$-0.60 \/ \$0.26/);
+  assert.match(watch.performance(research),/No filter/);
+  assert.doesNotMatch(text,/private/);
+  assert.ok(text.indexOf('No filter')<1800);
+  const row=rows[0];
+  for(const change of [{wins:3},{stress:0},{evaluated:2},{entries:4},{id:'private'},{id:'control'},{net:null},{holding:true}]){
+    rows[0]={...row,...change};
+    assert.equal(watch.comparison(research),'Parallel study unavailable · check comparison records');
+  }
+  rows[0]={...row,exits:1,missing:1};
+  assert.match(watch.comparison(research),/Trend · 7 evaluated · 1 unpriced · incomplete/);
+  assert.ok(watch.concerns(d).includes('unpriced parallel holds'));
+});
 test('HQ reads status once and only confirms the requested action after a matching successful response',async t=>{
   const calls=[];
   let result,err=null;
