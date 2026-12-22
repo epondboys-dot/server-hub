@@ -45,11 +45,53 @@ function evidence(j,ticker,now){
     ' · at capture, depth '+timing(f.depth)+', bars '+timing(f.bars)+', halt check '+halt+'.'+
     (study?'\n'+study+' These are desk-wide observations for this ticker, independent of saved links.':'');
 }
-async function compare(ticker,links,read){
+// Join locally by tag time. Never skip a failed observation to find a move.
+function followup(j,ticker,times,now){
+  const d=j?.desk;
+  if(j?.running!==true||j.hardOff!==false||!['AAPL','SPY','QQQ'].includes(ticker))return '';
+  const w=require('./desk-evidence').read(d).find(r=>r.symbol===ticker)?.w;
+  if(!w||w.invalid)return '';
+  const rows=d.research.feeds.find(f=>f?.symbol===ticker).timeline;
+  if(!Array.isArray(rows)||rows.length!==w.graded+w.pending+w.first+w.last+w.skipped)return '';
+  const counts={up:0,down:0,flat:0,pending:0,skipped:0,missingStart:0,missingEnd:0};
+  const minute=60000,week=7*86400000;
+  let prior=0,reserved=0;
+  for(const row of rows){
+    if(!Array.isArray(row)||row.length!==2)return '';
+    const [at,state]=row;
+    if(!Number.isSafeInteger(at)||at<=prior||at>now||now-at>week||at<reserved||
+       typeof state!=='string'||!Object.hasOwn(counts,state))return '';
+    prior=at;
+    if(state!=='skipped'){
+      reserved=at+19*minute;
+      if(state!=='pending'&&reserved>now)return '';
+    }
+    counts[state]++;
+  }
+  if(counts.pending!==w.pending||counts.skipped!==w.skipped||counts.missingStart!==w.first||
+    counts.missingEnd!==w.last||counts.up+counts.down+counts.flat!==w.graded)return '';
+  const seen=new Set();
+  let unmatched=0,shared=0;
+  for(const k of Object.keys(counts))counts[k]=0;
+  for(const time of times){
+    const next=Number.isSafeInteger(time)&&time>=now-week&&rows.find(([at])=>at>time&&at-time<=30*minute);
+    if(!next){unmatched++;continue;}
+    if(seen.has(next[0])){shared++;continue;}
+    seen.add(next[0]);counts[next[1]]++;
+  }
+  return 'After tagging · first scheduled window within 30 min · ~15 min paper move · '+
+    counts.up+' up / '+counts.down+' down / '+counts.flat+' flat · '+counts.pending+' pending · '+
+    (counts.missingStart+counts.missingEnd+counts.skipped)+' unavailable · '+shared+' shared · '+unmatched+
+    ' unmatched. Tag time can differ from post time. No causal inference.';
+}
+async function compare(ticker,links,read,tagged){
   let note='Paper evidence unavailable.';
   try{
     const r=await read();
-    if(r.ok===true)note=evidence(JSON.parse(r.out),ticker,Date.now());
+    if(r.ok===true){
+      const j=JSON.parse(r.out),now=Date.now();
+      note=[evidence(j,ticker,now),followup(j,ticker,links.map(url=>tagged[url]),now)].filter(Boolean).join('\n');
+    }
   }catch{}
   const counts=platforms.map(k=>[k,links.filter(url=>new URL(url).hostname.replace(/^www\./,'')===k+'.com').length]);
   return ['**'+ticker+'** · '+links.length+' saved · '+counts.filter(([,n])=>n).map(([k,n])=>k+' '+n).join(', '),
@@ -64,7 +106,9 @@ function handle(text,m,dir=path.join(os.homedir(),'hub','social'),read){
   try{
     let data={profiles:{},links:[]};
     try{data=JSON.parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
-    const {profiles,links,tags={}}=data;
+    const {profiles,links,tags={},tagged={}}=data;
+    if(!tagged||typeof tagged!=='object'||Array.isArray(tagged)||
+       Object.entries(tagged).some(([url,t])=>!Object.hasOwn(tags,url)||!Number.isSafeInteger(t)||t<=0))throw Error();
     if(!tags||typeof tags!=='object'||Array.isArray(tags)||
        Object.entries(tags).some(([url,ticker])=>!links.includes(url)||!stockNames.includes(ticker)))throw Error();
     if(!Array.isArray(links)||links.length>100||links.some(s=>!s||canonical(s)!==s)||
@@ -73,7 +117,7 @@ function handle(text,m,dir=path.join(os.homedir(),'hub','social'),read){
     function save(){
       fs.mkdirSync(dir,{recursive:true,mode:0o700});
       const tmp=file+'.'+require('node:crypto').randomUUID();
-      fs.writeFileSync(tmp,JSON.stringify({profiles,links,tags}),{mode:0o600,flag:'wx'});
+      fs.writeFileSync(tmp,JSON.stringify({profiles,links,tags,tagged}),{mode:0o600,flag:'wx'});
       try{fs.renameSync(tmp,file);}finally{fs.rmSync(tmp,{force:true});}
     }
     const set=/^social profile (x|instagram|tiktok) @?([\w.]+)$/i.exec(text);
@@ -104,7 +148,7 @@ function handle(text,m,dir=path.join(os.homedir(),'hub','social'),read){
       if(!stockNames.includes(ticker))return 'Supported paper research symbols · '+stockNames.join(', ');
       const saved=links.filter(url=>tags[url]===ticker);
       if(!saved.length)return 'No saved links for '+ticker+'. Use social save '+ticker+' <URL>.';
-      return compare(ticker,saved,read);
+      return compare(ticker,saved,read,tagged);
     }
     const add=/^social save (?:\$?([a-z]{1,5}) )?(?:<([^<>\s]+)>|([^<>\s]+))$/i.exec(text);
     if(add){
@@ -114,11 +158,11 @@ function handle(text,m,dir=path.join(os.homedir(),'hub','social'),read){
       if(!url)return 'Use a direct HTTPS X post, Instagram post or reel, or TikTok video link.';
       if(links.includes(url)){
         if(!ticker||tags[url]===ticker)return 'Already in your social inbox.';
-        tags[url]=ticker;save();
+        tags[url]=ticker;tagged[url]=Date.now();save();
         return 'Existing link tagged '+ticker+'.';
       }
       if(links.length>=100)return 'Social inbox full (100 links). No change.';
-      if(ticker)tags[url]=ticker;
+      if(ticker){tags[url]=ticker;tagged[url]=Date.now();}
       links.unshift(url);save();
       return 'Link saved in your social inbox'+(ticker?' for '+ticker:'')+'. The post was not fetched.';
     }
@@ -129,4 +173,4 @@ function handle(text,m,dir=path.join(os.homedir(),'hub','social'),read){
       ...links.slice(i,i+10).map(url=>(tags[url]?tags[url]+' · ':'')+'<'+url+'>'),...(i>=links.length?['No links here.']:[])].join('\n');
   }catch{return 'Social inbox unavailable. Check local storage.';}
 }
-module.exports={matches,handle,canonical};
+module.exports={matches,handle,canonical,followup};

@@ -62,6 +62,17 @@ On 0.4.182 an unpriced hold blocks automatic renewal even
 when the setting is on. The leaderboard cannot change a strategy, place an
 order or unlock a study.
 
+With Desk 0.4.188, `desk research` reports quote coverage for the last two
+completed sessions. Three consecutive source misses or repeated gaps in the
+active session can trigger a diagnostic suggestion in scheduled health checks.
+No new fetch, study unlock or agent job is authorized by a suggestion.
+
+For AAPL, SPY and QQQ, `social research AAPL` also joins private tag times
+to the first scheduled window starting within the next 30 minutes. A shared
+window counts once. Failed windows stay unavailable. Legacy links without a
+tag time remain unmatched. The direction describes paper midpoint movement
+over roughly 15 minutes after the check. It cannot establish a post's impact.
+
 With Desk 0.4.187, Trading → Research status and `desk research` show counts
 of scheduled observation windows, missing endpoints and reduced-size comparisons.
 An active session can flag paper quote timestamps older than 150 seconds.

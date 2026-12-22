@@ -3,6 +3,44 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('repeated failures trigger bounded diagnostic suggestions, never a second remote request',async()=>{
+  const {remote,report,d,research}=fixture();
+  d.mode='paper';d.stopped=false;
+  let calls=0;
+  const result=await watch.health({},async(...args)=>{calls++;return remote(...args);});
+  assert.equal(calls,1);
+  assert.equal(result.level,'warn');
+  assert.match(result.value,/Proposed test .*quote age/);
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/Proposed test .*quote age/);
+  report.sources.depth.misses=2;
+  report.sources.filings={checks:8,misses:4,ok:4};
+  d.sec='fresh';
+  assert.equal(watch.investigate(d),'');
+  d.sec='failed';
+  assert.match(watch.investigate(d),/SEC refresh/);
+  d.sec='fresh';
+  research.feeds=[{symbol:'SPY',cadence:{samples:5,gaps:2,longestSeconds:170,spanSeconds:440,ageSeconds:20}}];
+  assert.equal(watch.investigate(d),'');
+  research.active=true;
+  assert.match(watch.investigate(d),/Repeated quote gaps · SPY/);
+  d.stopped=true;
+  assert.equal(watch.investigate(d),'');
+});
+test('two-session quote review rejects false totals, duplicate dates and untrusted strings',()=>{
+  const {continuity}=require('../desk-evidence');
+  const sessions=['2026-12-23','2026-12-22'].map(date=>({date,checks:['AAPL','SPY','QQQ'].map(symbol=>
+    ({symbol,state:'covered',longest:120,extra:'private'}))}));
+  const v={covered:2,sessions},run=()=>continuity({continuity:v});
+  assert.match(run(),/2\/2 .*Locks unchanged/);
+  sessions[1].checks[1]={symbol:'SPY',state:'gap',longest:151};
+  assert.equal(run(),'');v.covered=1;
+  assert.match(run(),/1\/2 .*SPY gap/);
+  assert.doesNotMatch(run(),/private/);
+  sessions[1].checks[1].state='private';assert.equal(run(),'');
+  sessions[1].checks[1].state='gap';sessions[1].date=sessions[0].date;
+  assert.equal(run(),'');
+});
 test('Desk status verifies ranks, ties, control and sample gates before showing paper results',async()=>{
   const {research,remote}=fixture();
   assert.equal(watch.leaderboard(research),'');
