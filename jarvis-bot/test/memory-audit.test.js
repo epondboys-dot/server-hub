@@ -19,6 +19,8 @@ test('read-only review counts old media separately without exposing names, readi
   assert.match(result,/Incoming attachments: 4 B .*1 file unchanged.*3 B/);
   assert.match(result,/Knowledge and feedback: 8 B/);
   assert.match(result,/Generated files: 0 B/);
+  assert.match(result,/Media review incomplete .*1 older file seen \(3 B\)/);
+  assert.doesNotMatch(result,/No media aged/);
   assert.match(result,/Partial scan/);
   assert.doesNotMatch(result,/sensitive-name|token|secret/);
   assert.equal(fs.readFileSync(old,'utf8'),'abc');
@@ -45,4 +47,6 @@ test('a large MLX environment cannot hide weights or suppress subsequent logs',a
   const text=await audit(home,Date.now(),10);
   assert.match(text,/MLX models and tools: at least 405 B \(entry limit\)/);
   assert.match(text,/Usage and health: 3 B/);
+  assert.match(text,/model folders 400 B .* remaining tools and files 5 B/);
+  assert.match(text,/No media aged 90\+ days/);
 });

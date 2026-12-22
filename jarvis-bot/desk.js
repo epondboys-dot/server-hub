@@ -161,6 +161,8 @@ async function brainRead(cfg,kind,runRead=remote){
   const week=weekSummary(s);
   if(week){
     lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.sec(d));
+    const sim=researchWatch.simulation(s);
+    if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);
     if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
     const coverage=researchWatch.sources(s);

@@ -16,11 +16,29 @@ function sources(s){
 function sec(d){
   return ['unconfigured','paused','enabled','pending','fresh','stale','failed'].includes(d.sec)?d.sec:'unknown';
 }
+function simulation(s){
+  const v=s?.shadow;
+  if(v==null)return null; // No observation yet, or an older desk.
+  const invalid={text:'Stock simulation unavailable',warning:'stock simulation unavailable'};
+  if(![v.checks,v.signals,v.entries,v.exits,v.stops,v.expired,v.missing].every(count)||
+    ![v.pending,v.holding,v.blocked].every(x=>typeof x==='boolean')||v.pending&&v.holding||
+    v.signals>v.checks||v.signals!==v.entries+v.expired+Number(v.pending)||
+    v.entries!==v.exits+v.missing+Number(v.holding)||v.stops>v.exits)return invalid;
+  const status=v.holding?'holding':v.pending?'waiting for next quote':v.blocked?'new signals locked':'';
+  const reason=['Insufficient time','Halt or missing halt check','Missing recent session data',
+    'Outside study rule','Missing or wide book','Signal canceled','Observation gap during hold',
+    'Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
+  const text=['Stock simulation only',v.checks+' checks',v.signals+' signals',v.entries+' entries',
+    v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason].filter(Boolean).join(' · ');
+  return {text,warning:v.missing?'unpriced stock simulations '+v.missing:''};
+}
 function concerns(d){
   const s=d.research;
   if(!s?.weekUntil||!s.enabled)return [];
   const list=[];
   if(s.selfTest?.passed===false)list.push('synthetic Stop drill failed');
+  const warning=simulation(s)?.warning;
+  if(warning)list.push(warning);
   if(!s.cryptoActive||d.stopped)return list;
   if(s.stockOverdue)list.push('stock checks overdue');
   if(s.cryptoOverdue)list.push('crypto checks overdue');
@@ -82,4 +100,4 @@ async function health(cfg,remote) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={trials,summary,health,sources,concerns,sec,times};
+module.exports={simulation,trials,summary,health,sources,concerns,sec,times};
