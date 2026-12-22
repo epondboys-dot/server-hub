@@ -1,5 +1,13 @@
 # Jarvis Discord bot
 
+## Paper study in Brain and HQ
+
+Open Trading → Desk status or ask for `desk status` to see prior simulation days.
+`desk research` adds the next-day comparison and resampled outcomes when the desk
+has six completed days with exits. The doubled-cost comparison uses the same
+exits. Gaps suppress estimates. These hypothetical results never enable entries
+or establish Webull production approval. Older desks omit the comparison.
+
 ## Machine maintenance
 
 Daily and deferred scans can flag newly offered versions of eligible closed PA apps once per version. These notifications never issue an approval code. Send `maintenance` to recheck and preview a batch in owner HQ.

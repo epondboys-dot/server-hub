@@ -52,6 +52,28 @@ function simulation(s){
     v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason].filter(Boolean).join(' · ');
   return {text,warning:v.missing?'unpriced stock simulations '+v.missing:''};
 }
+// Never copy provider strings, account values or model output into the Brain.
+function audit(s,detail=false){
+  const a=s?.audit;
+  if(a==null)return '';
+  const incomplete='Simulation history incomplete · estimates withheld';
+  const money=n=>Number.isSafeInteger(n)&&Math.abs(n)<=100000000;
+  const usd=n=>'$'+(n/100).toFixed(2);
+  if(!['collecting','sample'].includes(a.state)||!count(a.days)||a.days>72||
+     !count(a.closed)||a.closed<a.days||a.closed>3*a.days||
+     !money(a.net)||!money(a.stress)||a.stress>a.net||
+     (!a.days&&(a.net!==0||a.stress!==0))||(a.days>=6)!==(a.state==='sample'))return incomplete;
+  const basics='Local simulation · '+a.closed+' exits over '+a.days+' prior days'+
+    (a.closed?' · net '+usd(a.net)+' · at double costs '+usd(a.stress):'');
+  if(a.state==='collecting')return basics+' · need 6 days with exits for comparisons';
+  if(!count(a.selected)||a.selected>a.days-3||![a.forward,a.p05,a.drawdown95].every(money)||
+     (!a.selected&&a.forward!==0)||a.drawdown95<0)return incomplete;
+  if(!detail)return basics+' · exploratory only';
+  return basics+'\nAfter 3 prior days profitable in aggregate at double costs · '+a.selected+'/'+(a.days-3)+
+    ' next days selected'+(a.selected?' · net '+usd(a.forward):'')+
+    '\n500 resamples at double costs · 5th percentile net '+usd(a.p05)+
+    ' · 95th percentile drawdown '+usd(a.drawdown95)+' · exploratory only';
+}
 function renewal(s){
   if(typeof s?.autoRenew!=='boolean')return '';
   const label={waiting:'awaiting verification',failed:'safety checks blocked renewal',
@@ -168,4 +190,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,audit,trials,summary,health,sources,concerns,sec,secReport,times};

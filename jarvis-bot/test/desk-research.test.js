@@ -81,6 +81,29 @@ test('only known SEC failure reasons appear and successful readings drop old err
   d.sec='fresh';d.secFailure='limited';
   assert.equal(watch.secReport(d),'fresh');
 });
+test('Brain and HQ report observed simulation evidence only and withhold inconsistent estimates',async()=>{
+  const {remote,research,d}=fixture();
+  d.entriesEnabled=false;
+  assert.equal(watch.audit(research),'');
+  research.audit={state:'collecting',days:0,closed:0,net:0,stress:0};
+  assert.match(await desk.brainRead({},'status',remote),/need 6 days/);
+  const valid={state:'sample',days:6,closed:9,net:500,stress:-125,selected:1,forward:-20,
+    p05:-450,drawdown95:500,extra:'private'};
+  research.audit=valid;
+  const status=await desk.brainRead({},'status',remote);
+  assert.match(status,/9 exits over 6 prior days.*5\.00.*-1\.25/);
+  assert.doesNotMatch(status,/private|resamples/);
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/entries off/);
+  assert.match(text,/1\/3 next days selected/);
+  assert.match(text,/500 resamples.*-4\.50.*5\.00/);
+  assert.doesNotMatch(text,/private/);
+  for(const patch of [{state:'private'},{days:3},{selected:4},{closed:19},{p05:'private'},{stress:501},
+    {selected:0},{drawdown95:-1},{days:null},{state:'incomplete'}]){
+    research.audit={...valid,...patch};
+    assert.equal(watch.audit(research,true),'Simulation history incomplete · estimates withheld');
+  }
+});
 test('simulation distinguishes gaps from exits and never forwards raw desk fields',async()=>{
   const {remote,research,d}=fixture();
   assert.equal(watch.simulation(research),null);
