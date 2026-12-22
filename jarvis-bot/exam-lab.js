@@ -70,6 +70,7 @@ async function evaluate(model,ask,record){
     record('lab-first',model,c.id,first.result.ok,seconds);
     let ok=first.result.ok;
     if(!ok){
+      console.log('lab retry');
       const feedback=first.result.hint?'Previous line: '+first.line+' '+first.result.hint:'The answer was incomplete or outside the required syntax.';
       ok=(await attempt('\n'+feedback+' Try again.')).result.ok;
       if(ok)recovered++;

@@ -175,6 +175,7 @@ async function main(){
   const usage=Object.fromEntries(models.map(m=>[m,{calls:0,limited:0,seconds:0}]));
   const ask=async(model,messages,num_predict,format)=>{
     await cool();const t0=Date.now();
+    if(lab)console.log('lab model call');
     const res=await chat.post(cfg,{model,stream:false,...(native?{}:{think:false}),keep_alive:'10m',messages,
       ...(format?{format}:{}),options:{temperature:0,num_ctx:8192,num_predict:native?4096:num_predict}},240000);
     if(!res.ok)throw Error('Local model unavailable');
@@ -367,6 +368,7 @@ async function main(){
     }
   }
   // Put the brain back in memory for normal use.
+  if(lab)console.log('lab finalizing');
   if(models.length>1 && await heat.currentLevel({cfg}).catch(()=>3)===0)await chat.post(cfg,{model:models[0],stream:false,keep_alive:'30m',messages:[{role:'user',content:'ok'}],options:{num_predict:1}},120000).catch(()=>{});
   const dir=path.join(os.homedir(),'hub','bakeoff');fs.mkdirSync(dir,{recursive:true});
   const day=process.env.JARVIS_EXAM_ID||result.at.slice(0,10),text=report(result);

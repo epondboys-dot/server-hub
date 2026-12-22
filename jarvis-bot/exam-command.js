@@ -82,7 +82,17 @@ function create({spawn=require('node:child_process').spawn,home=os.homedir(),fet
       const count=/^repo cases (\d+)$/m.exec(raw);
       phase=count?' · '+answered+'/'+(Number(count[1])*run.models.length)+' cases scored':' · preparing test cases';
     }
-    if(run.lab)phase=' - '+answered+'/'+(12*run.models.length)+' coding trials';
+    if(run.lab){
+      const total=12*run.models.length;
+      // Use only fixed milestones since the last score. Never echo free-form log text.
+      const tail=raw.slice(last?raw.lastIndexOf(last)+last.length:0).split(/\r?\n/)
+        .filter(l=>/^(?:lab (?:model call|retry|finalizing)|warm: waiting a minute)$/.test(l));
+      const activity=answered===total?'finishing report and restoring the main model':
+        tail.at(-1)==='warm: waiting a minute'?'waiting for the heat check':
+        tail.includes('lab retry')?'retrying the current trial':
+        tail.at(-1)==='lab model call'?'waiting for a local model answer':'preparing the next trial';
+      phase=' - '+answered+'/'+total+' coding trials · '+activity;
+    }
     if(run.research)phase=' - '+answered+'/'+(12*run.models.length)+' simulated lookups';
     if(run.budgets)return 'Review comparison · '+run.models[0]+' · '+Math.round((now()-run.at)/60000)+' min · '+(raw.match(/^review checkpoint$/gm)||[]).length+' of up to 40 decisions recorded.';
     if(run.baseline)phase=' · '+answered+' repair results · '+(raw.match(/^review checkpoint$/gm)||[]).length+' review decisions';

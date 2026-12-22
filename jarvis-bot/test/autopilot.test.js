@@ -976,6 +976,22 @@ test('agent selection and milestones stay within owner project boundaries',()=>{
   assert.equal(pilot.roadmap({...task,autopilot:'new'},rows),'');
 });
 
+test('T88 preflight explains why no reviewer ran without disclosing the diff or falling back',async()=>{
+  for(const [diff,reason,label] of [['+const fixture="token'+'=synthetic-fixture";','sensitive',/secret check/],
+    ['  ','empty',/No patch/],['+'.repeat(24001),'large',/24,000/]]){
+    let calls=0;
+    const run=async()=>{calls++;return 'CLEAR';};
+    const r=await pilot.review({doneBy:'claude'},{available:()=>true,diff:()=>diff,run,local:run,fallback:true});
+    assert.equal(calls,0);
+    assert.equal(r.result,'manual review required');
+    assert.equal(r.skipped,reason);
+    const line=pilot.reviewLine({...r,note:'private raw data'});
+    assert.match(line,/Reviewer did not run/);
+    assert.match(line,label);
+    assert.doesNotMatch(line,/private|synthetic-fixture|codex|claude/i);
+    assert.equal(require('../repair-evidence').verified({status:'done',review:r,reviewRequired:true}),false);
+  }
+});
 test('review fails closed on unavailable agents, sensitive diffs and ambiguous responses',async()=>{
   const opts={available:()=>true,diff:()=>'+value',run:async()=>'CLEAR except for one regression'};
   assert.equal((await pilot.review({},opts)).result,'concern');

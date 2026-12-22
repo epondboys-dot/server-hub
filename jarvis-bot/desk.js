@@ -199,7 +199,10 @@ async function brainRead(cfg,kind,runRead=remote){
     'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
   const week=weekSummary(s);
   if(week){
-    lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.secReport(d));
+    const pastMisses=researchWatch.sec(d)==='fresh'&&researchWatch.sources(s).find(r=>r.id==='filings')?.misses;
+    lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.secReport(d,et)+
+      (pastMisses>=3?' · last '+pastMisses+' AAPL samples missed fresh filings, awaiting next sample':''));
+    if(s.coreSeconds===180&&s.enabled===true)lines.push('Core stock checks scheduled every 3 min during market hours');
     const sim=researchWatch.simulation(s);
     if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);
@@ -225,7 +228,7 @@ async function brainRead(cfg,kind,runRead=remote){
   }
   if(Array.isArray(s.sessions)){
     const days=s.sessions.slice(-7).filter(x=>/^\d{4}-\d\d-\d\d$/.test(x?.date)&&
-      [x.attempts,x.bothRecent,x.failed,x.gaps].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=100)&&
+      [x.attempts,x.bothRecent,x.failed,x.gaps].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=390)&&
       x.attempts>0&&x.bothRecent+x.failed<=x.attempts&&x.gaps<x.attempts);
     if(days.length){
       lines.push('Scheduled checks · depth and bars both recent / attempts · observed intervals only');

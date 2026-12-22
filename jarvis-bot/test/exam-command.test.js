@@ -144,4 +144,14 @@ test('lab uses the configured specialist and rejects cloud tags before spawning'
   assert.deepEqual(s.spawned[0].args.slice(1),['--models='+cfg.OLLAMA_MODEL+',repair:local','--suites=lab']);
   fs.writeFileSync(path.join(s.home,'hub','bakeoff','exam-run.log'),'repair:local lab expiry ok\n');
   assert.match(s.r.status(),/1[/]24 coding trials/);
+  const log=path.join(s.home,'hub','bakeoff','exam-run.log');
+  for(const [marker,label] of [['lab model call',/waiting for a local model/],
+    ['lab retry',/retrying/],['warm: waiting a minute',/waiting for the heat check/],
+    ['lab model call',/retrying/],['repair:local lab page ok',/preparing the next trial/]]){
+    fs.appendFileSync(log,marker+'\nprivate log detail\n');
+    assert.match(s.r.status(),label);
+    assert.doesNotMatch(s.r.status(),/private/);
+  }
+  fs.appendFileSync(log,'repair:local lab score ok\n'.repeat(22)+'lab finalizing\n');
+  assert.match(s.r.status(),/24\/24 coding trials · finishing report/);
 });
