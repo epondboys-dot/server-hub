@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'jarvis-worker.ps1'),[ref]$null,[ref]$errors)
 if ($errors) { throw $errors[0] }
-foreach ($name in 'Get-JarvisDesktopRestart','Get-JarvisRestartState','Test-JarvisInstalledUpdate','Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
+foreach ($name in 'Get-JarvisIdleApps','Get-JarvisDesktopRestart','Get-JarvisRestartState','Test-JarvisInstalledUpdate','Get-JarvisAppResult','Test-JarvisPatch','Invoke-JarvisPatch','Install-JarvisUpdate','Start-JarvisPatch') {
   $fn = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
   . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -32,6 +32,25 @@ if ((Install-JarvisUpdate $item $scan) -ne 'blocked' -or $registered) { throw 's
 $scan.wu[0].rev=2
 if ((Install-JarvisUpdate $item $scan) -ne 'restart' -or !$registered -or !$removed) { throw 'task simulation' }
 $scan.apps=@(@{id='7zip.7zip';version='1.0';available='2.1';source='winget'})
+function Get-Process { @([pscustomobject]@{ProcessName='7zFM'},[pscustomobject]@{ProcessName='notepad++'}) }
+if ((@(Get-JarvisIdleApps) -join ',') -ne 'VideoLAN.VLC') { throw 'running apps' }
+$scan.idleApps=@('7zip.7zip')
+if ((Install-JarvisUpdate @{id='7zip.7zip';from='1.0';to='2.1'} $scan) -ne 'blocked') { throw 'app opened after preview' }
+function Get-Process { throw 'unavailable' }
+if (@(Get-JarvisIdleApps).Count) { throw 'missing process inventory' }
+function Get-Process { [pscustomobject]@{ProcessName='explorer'} }
+function Test-Path($LiteralPath) { throw 'blocked cases must not reach winget' }
+$batch = @{maintenance=@{id='7zip.7zip';from='1.0';to='2.1'};until=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+60000}
+if ((Install-JarvisUpdate $batch $scan) -ne 'blocked') { throw 'major version upgrade' }
+$batch.maintenance.from=$scan.apps[0].version='2.2'
+if ((Install-JarvisUpdate $batch $scan) -ne 'blocked') { throw 'downgrade' }
+$batch.maintenance.from=$scan.apps[0].version='2.0'
+$batch.until=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()-1
+if ((Install-JarvisUpdate $batch $scan) -ne 'blocked') { throw 'expired' }
+$batch.until=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+60000
+$script:reached=$false
+function Test-Path($LiteralPath) { $script:reached=$true; return $false }
+if ((Install-JarvisUpdate $batch $scan) -ne 'blocked' -or !$script:reached) { throw 'valid maintenance upgrade failed preflight' }
 if ((Install-JarvisUpdate @{id='7zip.7zip';from='1.0';to='2.0'} $scan) -ne 'blocked') { throw 'version changed' }
 'Simulated patch checks passed'
 

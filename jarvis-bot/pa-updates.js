@@ -75,4 +75,9 @@ function controller(now=Date.now){
     });
   };
 }
-module.exports={matches,controller,handle:controller()};
+function maintenanceApps(out){
+  const report=scan(out);
+  if(!Array.isArray(report?.idleApps))return [];
+  return apps.filter(id=>report.idleApps.includes(id)).map(id=>select(out,id)).filter(Boolean);
+}
+module.exports={matches,controller,handle:controller(),maintenanceApps};

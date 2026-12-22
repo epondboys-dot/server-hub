@@ -147,12 +147,13 @@ function summary(d){
   if(watch.length)rows.push('Check '+watch.join(', '));
   return rows.join(' · ');
 }
-async function health(cfg,remote) {
+async function health(cfg,remote,onMaintenance) {
   const reading=(level,value)=>({key:'ts.research',label:'Paper research',level,value});
   try {
     const r=await remote(cfg,'status',12000);
     if(!r.ok)throw Error();
     const j=JSON.parse(r.out),d=j.desk,s=d?.research;
+    if(j.maintenance)onMaintenance?.(j.maintenance);
     if(j.running!==true||!d)throw Error();
     if(!s?.weekUntil)return reading('info','no scheduled week');
     if(!s.enabled){

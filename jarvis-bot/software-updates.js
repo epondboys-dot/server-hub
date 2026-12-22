@@ -280,7 +280,8 @@ function windows(machine, w, { now = Date.now(), at = null } = {}) {
     machine === 'PA PC' && w.sevenZip && '7-Zip executable ' + w.sevenZip,
     w.bios ? 'BIOS ' + w.bios + ' ' + w.biosDate : 'BIOS unreported',
   ].filter(Boolean).join(' · ');
-  return { items, notes, summary, blockPaste: w.rebootPending !== false || !!w.appsError };
+  return { items, notes, summary, blockPaste: w.rebootPending !== false || !!w.appsError,
+    restart:w.rebootPending, incomplete:w.wuPartial || !!w.appsError };
 }
 // A legacy desk key can still read the desk summary. Keep the package inventory
 // explicitly partial and never suggest re-provisioning SSH or shutdown access.
@@ -290,8 +291,11 @@ async function ubuntuSummary(cfg,remote,now){
     const r=await remote(cfg,'status',12000);
     if(r.ok)m=JSON.parse(r.out)?.maintenance;
   }catch{}
+  return ubuntuFacts(m,now);
+}
+function ubuntuFacts(m,now=Date.now()){
   const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<100000;
-  const fresh=Number.isSafeInteger(m?.at)&&m.at<=now&&now-m.at<=86400000;
+  const fresh=Number.isSafeInteger(m?.at)&&m.at<=now&&now-m.at<=DAY;
   const known=fresh&&valid(m.packages)&&valid(m.security)&&m.security<=m.packages;
   const fromList=known&&m.source==='apt-list';
   const age=known?Math.floor((now-m.at)/60000):null;
@@ -299,6 +303,7 @@ async function ubuntuSummary(cfg,remote,now){
   const packages=known?(fromList?'Ubuntu package list ':'Ubuntu cached count ')+m.packages+' ('+m.security+label+') · '+age+' min ago':'package count unknown';
   const reboot=m?.reboot===true?'restart pending':m?.reboot===false?'no restart flag':'restart unknown';
   return { items:m?.reboot===true?[ubuntuRestart()]:[],summary:packages+' · '+reboot+' · partial',
+    counts:known ? {packages:m.packages, security:m.security, age, at:m.at, fromList} : null, restart:typeof m?.reboot==='boolean'?m.reboot:null,
     notes:[fromList?'tradingserver: counts from the last Ubuntu package check. Verify the list on the server before maintenance.':
       'tradingserver: cached counts can lag behind installs. Verify on the server with `apt list --upgradable`.'] };
 }
@@ -314,16 +319,19 @@ async function tradingserver(cfg, { remote, now=Date.now() } = {}) {
   const count = /^APT-COMPLETE (\d+)$/m.exec(r.out);
   const complete = a.os && count && Number(count[1]) === a.items.length && a.reboot !== null;
   return { items, summary: 'cached package lists · ' + (a.reboot == null ? 'restart unknown' : a.reboot ? 'restart pending' : 'no restart flag'),
-    notes: complete ? [] : ['tradingserver: incomplete package or restart readings. Refresh the desk helper.'] };
+    restart:a.reboot, notes: complete ? [] : ['tradingserver: incomplete package or restart readings. Refresh the desk helper.'] };
 }
 
-async function scanPa(cfg, { busy = () => null, workerOp, now = Date.now() }) {
+async function scanPa(cfg, { busy = () => null, workerOp, now = Date.now(), onPa }) {
   const task = busy();
   if (task) return { deferred: true, items: [], notes: ['PA PC: skipped while ' + (/^T\d+$/.test(task) ? task : 'another task') + ' runs.'] };
   try {
     const out = workerOp ? await workerOp('updates', cfg, 240000) : '';
     const w = parseWindowsLine(out);
-    if (w) return windows('PA PC', w, { now });
+    if (w) {
+      onPa?.(out);
+      return windows('PA PC', w, { now });
+    }
     return { items: [], notes: [/Not an allowed worker command/.test(out) ? 'PA PC: the worker updates itself tonight.' : 'PA PC: no update readings.'] };
   } catch { return { items: [], notes: ['PA PC: scan unavailable.'] }; }
 }
@@ -342,32 +350,45 @@ async function check(cfg, deps = {}) {
   const machines = ['Jarvis', 'PA PC', 'FL PC', 'tradingserver'].map((machine, i) => ({
     machine, summary: results[i].summary || (results[i].notes.length ? 'scan unavailable' : 'checked'),
     blockPaste: !!results[i].blockPaste,
+    ...facts(results[i]),
   }));
   const result = { at: now, deferred: !!results[1].deferred, items, machines, notes: results.flatMap(r => r.notes) };
   try { fs.mkdirSync(deps.dir || STATE_DIR(), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(deps.dir || STATE_DIR(), 'last.json'), JSON.stringify(result), { mode: 0o600 }); } catch {}
   return result;
+}
+function facts(row) {
+  return { partial:!!row.notes.length, incomplete:!!row.incomplete, restart:row.restart??null, counts:row.counts??null };
+}
+// Re-read skips at approval time. Never authorize from last.json or a scheduled scan.
+async function freshPa(cfg,deps){
+  const row=await scanPa(cfg,deps);
+  return {machine:'PA PC',...facts(row),items:applySkips(row.items,readState(deps.dir))};
 }
 function last(dir = STATE_DIR()) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'last.json'), 'utf8')); } catch { return null; } }
 // Urgent items not announced before (each version once).
 function newUrgent(result, dir = STATE_DIR(), delivered = true) {
   const st = readState(dir); st.alerted = st.alerted || {};
   const fresh = result.items.filter(i => i.level === 'urgent' && st.alerted[id(i)] !== (i.to || i.name));
-  if (!fresh.length) return null;
+  const counts=result.machines?.find(m=>m.machine==='tradingserver')?.counts;
+  const countKey='tradingserver|aggregate-security';
+  const announce=counts?.security>0 && st.alerted[countKey]!==counts.security;
+  const changed=counts && counts.security!==st.alerted[countKey];
+  if(changed)st.alerted[countKey]=counts.security;
   for (const i of fresh) st.alerted[id(i)] = i.to || i.name;
-  if (delivered) writeState(st, dir);
+  if (delivered && (changed||fresh.length)) writeState(st, dir);
+  if (!fresh.length && !announce) return null;
   return ['🔴 **Urgent updates**', ...fresh.map(i => `- ${i.machine} · ${label(i)}${ver(i)}: ${i.why}${i.when ? ` When: ${i.when}.` : ''}`),
+    ...(announce?['- tradingserver · '+counts.security+' security labels in cached counts. Confirm package names on the server.']:[]),
     'Full list: `software updates`.'].join('\n');
 }
 
 // If the PA worker was busy, finish just that part after work ends. Never replay an install.
-function scheduled(dir = STATE_DIR(), clock = Date.now) {
+function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
   let checking = false;
   async function publish(result, digest, post) {
-    const text = digest ? format(result) : newUrgent(result, dir, false);
-    if (text) {
-      await post(text);
-      newUrgent(result, dir);
-    }
+    const text = digest ? [briefing(result),format(result)].filter(Boolean).join('\n\n') : newUrgent(result, dir, false);
+    if (text) await post(text);
+    newUrgent(result, dir);
     return result.notes.length ? 'partial' : 'complete';
   }
   async function run(cfg, deps, digest, post) {
@@ -397,7 +418,7 @@ function scheduled(dir = STATE_DIR(), clock = Date.now) {
       const pa = await scanPa(cfg, deps);
       if (pa.deferred || !pa.summary) return;
       const result = { at: clock(), items: applySkips(pa.items, readState(dir)), notes: pa.notes,
-        machines: [{machine:'PA PC', summary:pa.summary, blockPaste:pa.blockPaste}] };
+        machines: [{machine:'PA PC', summary:pa.summary, blockPaste:pa.blockPaste,...facts(pa)}] };
       await publish(result, due.digest, post);
       const current = readState(dir);
       if (current.paDue?.until === due.until) {
@@ -408,4 +429,4 @@ function scheduled(dir = STATE_DIR(), clock = Date.now) {
   }
   return { run, tick };
 }
-module.exports = { scheduled, restartGaps, check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };
+module.exports = { ubuntuFacts, freshPa, scheduled, restartGaps, check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };

@@ -162,6 +162,16 @@ function Get-JarvisSevenZip {
     if ($v -match '^\d+(\.\d+){1,5}$') { return $v }
   } catch {}
 }
+function Get-JarvisIdleApps {
+  # Only advertise apps the existing installer permits. Never close processes.
+  try {
+    $names = @(Get-Process -ErrorAction Stop | ForEach-Object { $_.ProcessName })
+    if (!$names.Count) { return }
+    if (!($names -match '^7z')) { '7zip.7zip' }
+    if (!($names -match '^vlc')) { 'VideoLAN.VLC' }
+    if (!($names -match '^notepad\+\+')) { 'Notepad++.Notepad++' }
+  } catch { return }
+}
 function Get-JarvisUpdates {
   $u = [ordered]@{ wu = @(); apps = @(); gpu = @() }
   try { $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
@@ -177,7 +187,7 @@ function Get-JarvisUpdates {
     $w = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
     if (-not $w) { $w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe' }
     if (-not (Test-Path -LiteralPath $w)) { $u.appsError = 'winget not found' } else {
-      $lines = @(& $w upgrade --accept-source-agreements --disable-interactivity 2>&1 | ForEach-Object { "$_" })
+      $lines = @(& $w upgrade --disable-interactivity 2>&1 | ForEach-Object { "$_" })
       $hi = -1; for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'Name\s+Id\s+Version\s+Available') { $hi = $i; break } }
       if ($hi -lt 0 -or $LASTEXITCODE -ne 0) { $u.appsError = 'No verified winget table' } else {
         $h = $lines[$hi]; $h = $h.Substring($h.IndexOf('Name'))
@@ -202,6 +212,7 @@ function Get-JarvisUpdates {
   $u.rebootPending = Get-JarvisRestartState
   $u.restartSignals = $script:restartSignals
   $u.sevenZip = Get-JarvisSevenZip
+  $u.idleApps = @(Get-JarvisIdleApps)
   return $u
 }
 function Test-JarvisPatch($x) {
@@ -279,6 +290,22 @@ function Get-JarvisAppResult($item,$listed) {
   return 'unknown'
 }
 function Install-JarvisUpdate($item,$scan) {
+  if ($item.maintenance) {
+    # A batch is one closed app per call. Check the deadline again after the local scan.
+    $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($item.id -or $item.until -isnot [long] -or $item.until -le $ms -or $item.until -gt ($ms + 300000)) { return 'blocked' }
+    $item = $item.maintenance
+    if ($item.id -notin @('7zip.7zip','VideoLAN.VLC','Notepad++.Notepad++') -or
+        $scan.wu -isnot [array] -or $scan.wuPartial -or $scan.wu.error -or
+        $item.from -isnot [string] -or $item.to -isnot [string] -or
+        $item.from -notmatch '^\d{1,8}(\.\d{1,8}){1,5}$' -or $item.to -notmatch '^\d{1,8}(\.\d{1,8}){1,5}$') { return 'blocked' }
+    $old = @($item.from.Split('.') | ForEach-Object { [int]$_ })
+    $new = @($item.to.Split('.') | ForEach-Object { [int]$_ })
+    if ($old[0] -ne $new[0]) { return 'blocked' }
+    $delta = 0
+    for ($n=1; $n -lt 6 -and !$delta; $n++) { $delta = [int]$new[$n] - [int]$old[$n] }
+    if ($delta -le 0) { return 'blocked' }
+  }
   if ($scan.rebootPending -ne $false -or $item.id -isnot [string]) { return 'blocked' }
   if ($item.id -match '^KB[0-9]{6,8}$') {
     $rows = @($scan.wu | Where-Object { "KB$($_.kb)" -eq $item.id })
@@ -286,6 +313,7 @@ function Install-JarvisUpdate($item,$scan) {
     return Start-JarvisPatch $rows[0].uid $rows[0].rev
   }
   if ($item.id -notin @('7zip.7zip','VideoLAN.VLC','Notepad++.Notepad++')) { return 'blocked' }
+  if ($item.id -notin $scan.idleApps -or $item.id -notin @(Get-JarvisIdleApps)) { return 'blocked' }
   $apps = @($scan.apps | Where-Object { $_.id -eq $item.id })
   $a = $apps[0]
   if ($scan.appsError -or $apps.Count -ne 1 -or $a.source -ne 'winget' -or $a.version -ne $item.from -or
