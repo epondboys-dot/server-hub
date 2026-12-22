@@ -134,6 +134,7 @@ async function handle(text, author, cfg, reply, channel) {
   if (cmd === 'desk status') {
     let status;
     try {status=await brainRead(cfg,'status');}catch{status='Desk status unavailable. Verify on tradingserver.';}
+    if(status.length>1850)status=status.slice(0,1800).split('\n').slice(0,-1).join('\n')+'\nSee Trading → Desk status for the full leaderboard.';
     return reply('**Trading Desk:** '+status);
   }
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
@@ -181,7 +182,8 @@ async function brainRead(cfg,kind,runRead=remote){
   const checks=s?.enabled===false?'Scheduled research off':
     s?.enabled!==true||typeof s.active!=='boolean'?'Stock checks unverified':
     paused?'Stock checks paused':active?'Stock checks active':'Stock checks waiting for market hours';
-  if(kind==='status')return [summarize(r.out),reader,s&&checks,researchWatch.simulation(s)?.text,researchWatch.audit(s)].filter(Boolean).join('\n');
+  if(kind==='status')return [summarize(r.out),reader,s&&checks,researchWatch.simulation(s)?.text,
+    researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,checks+(s.enabled===true?' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown'):''),
     'Scheduled Nasdaq halt checks '+(s.halts===true?'on':s.halts===false?'off':'unknown')];
