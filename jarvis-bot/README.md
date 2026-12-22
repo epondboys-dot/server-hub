@@ -1,5 +1,12 @@
 # Jarvis Discord bot
 
+Desk status separates account positions from simulated holds and pending
+signals. A confirmed desk restart or update checks both the paper report
+and current study activity. The updater checks again after bundle transfer.
+Busy research, incomplete readings, open positions, pending orders or a
+study in progress require a fresh preview when idle. This is a point-in-time
+check. Stop and pause stay available. Old unpriced results remain locked.
+
 If Autopilot cannot send a patch for review, the completion message and
 `details T<n>` explain whether it was empty, too large, or flagged by the
 secret check. Inspect the local change before any publication. A skipped
