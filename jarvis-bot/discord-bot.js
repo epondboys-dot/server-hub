@@ -323,7 +323,7 @@ const HELP = [
   '- `models`: which model tier each project uses · `model <project> <top|mid|light>` to change one · `usage`: runs, time and tokens by project and model',
   '- `repair claude` / `repair codex` (asks first): reinstall a broken agent on Jarvis, then check it answers',
   '- `security station` shows Autopilot permissions, guarded routes, blocks and scheduled job issues. `pause autopilot` stops standing goals.',
-  '- `social` shows your X, Instagram and TikTok links. `social profile x @handle` saves a profile. `social save <URL>` bookmarks a post in `social inbox`. Owner HQ or DM only.',
+  '- `social` shows your X, Instagram and TikTok links. `social profile x @handle` saves a profile. `social save <URL>` bookmarks a post in `social inbox`. Use social save AAPL <URL> and social research AAPL for paper timing. Owner HQ or DM only.',
   '- `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle',
   '- anything else: just talk. Work and questions about a project go to Claude Code or Codex; other questions to the local AI',
 ].join('\n') + '\n\n' + desk.USAGE + '\n\n' + tasks.USAGE;
@@ -493,7 +493,8 @@ async function onMessage(msg) {
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
   const social=require('./social-inbox');
   if(social.matches(text)){
-    const response=social.handle(msg.content.trim(),{...meta,profile:policy.profile,home:channelId,brain:msg.brain});
+    const response=await social.handle(msg.content.trim(),{...meta,profile:policy.profile,home:channelId,brain:msg.brain},
+      undefined,()=>desk.remote(cfg,'status',15000));
     if(response)return send(msg.channel,response);
     return;
   }
