@@ -213,6 +213,21 @@ async function weeklyBrief(cfg,remote,now=Date.now(),dir=require('node:path').jo
   return {text:[performance(row),renewal(s)].filter(Boolean).join('\n'),
     delivered:()=>fs.writeFileSync(file,String(row.weekUntil),{mode:0o600})};
 }
+// Only scheduled attempts can advance a check. Never infer recovery just
+// because the original warning vanished (e.g. after a weekly rollover).
+function validation(s){
+  const end=s?.weekUntil;
+  if(!Number.isSafeInteger(end)||end<1e12||end>1e13)return [];
+  const rows=[];
+  for(const r of sources(s)){
+    const v=s.report?.validation?.[r.id];
+    if(!v||!count(v.streak)||v.streak>3||!Number.isSafeInteger(v.at)||
+       v.at<end-604800000||v.at>=end||v.streak>r.ok||v.streak&&r.misses||
+       r.checks-r.ok<3)continue;
+    rows.push({label:r.label,streak:v.streak,at:v.at});
+  }
+  return rows;
+}
 // Re-reading a status snapshot cannot increment a counter or initiate a job.
 function investigate(d){
   const s=d?.research;
@@ -232,10 +247,16 @@ function investigate(d){
   };
   if(repeated.length){
     const r=repeated.sort((a,b)=>b.misses-a.misses)[0];
+    if(validation(s).some(v=>v.label===r.label))
+      return 'Research check · '+r.label+' missed '+r.misses+' in a row. Watching for three successful checks in a row. Proposed test · '+trial[r.id]+'.';
     return 'Research check · '+r.label+' missed '+r.misses+' in a row. Proposed test · '+trial[r.id]+'.';
   }
   if(s.active===true){
-    const delayed=require('./desk-evidence').read(d).filter(row=>row.c?.gaps>=2);
+    const live=require('./desk-evidence').live(s);
+    const gaps=live.filter(r=>r.state==='gap'&&r.rechecks!=null&&r.rechecks<3);
+    if(gaps.length)return 'After a gap · timely intervals '+gaps.map(r=>r.symbol+' '+r.rechecks+'/3').join(', ')+'. Gap retained.';
+    const delayed=require('./desk-evidence').read(d).filter(row=>row.c?.gaps>=2&&
+      !live.some(r=>r.symbol===row.symbol&&r.rechecks===3));
     if(delayed.length)return 'Repeated quote gaps · '+delayed.map(r=>r.symbol).join('/')+
       '. Proposed test · compare receipt delays with repeated source times over the next hour.';
   }
@@ -254,17 +275,28 @@ function concerns(d){
     else if(s.parallel.rows.some(r=>r.missing))list.push('unpriced parallel holds');
   }
   if(!s.cryptoActive||d.stopped)return list;
-  const stale=require('./desk-evidence').stale(d);
+  const evidence=require('./desk-evidence');
+  const live=d.mode==='paper'&&d.reader==='webull'&&d.stockSource==='webull'&&d.stopped===false?evidence.live(s):[];
+  const stale=[...new Set([...evidence.stale(d),...live.filter(r=>r.state==='stale').map(r=>r.symbol)])];
   if(stale.length)list.push('paper quotes over 150s old on '+stale.join('/'));
+  const invalid=live.filter(r=>r.state==='invalid').map(r=>r.symbol);
+  if(invalid.length)list.push('invalid session evidence on '+invalid.join('/'));
   if(s.stockOverdue)list.push('stock checks overdue');
   if(s.cryptoOverdue)list.push('crypto checks overdue');
   if(s.overdue&&!s.stockOverdue&&!s.cryptoOverdue)list.push('research overdue');
+  const testing=validation(s).filter(v=>v.streak<3);
+  const progress=[];
   for(const row of sources(s)){
     // Filing coverage is sampled only on AAPL. The collector can recover
     // before the next AAPL rotation. Retain history without a stale outage.
     if(row.id==='filings'&&sec(d)==='fresh')continue;
     if(row.misses>=3)list.push(row.label+' missed '+row.misses+' in a row');
+    else{
+      const check=testing.find(v=>v.label===row.label);
+      if(check)progress.push(check.label+' '+check.streak+'/3');
+    }
   }
+  if(progress.length)list.push('rechecking '+progress.join(', '));
   if(['failed','stale'].includes(sec(d)))list.push('SEC '+sec(d));
   return list;
 }
@@ -325,4 +357,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={investigate,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={investigate,validation,ruleNames,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

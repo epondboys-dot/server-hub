@@ -1,5 +1,21 @@
 # Jarvis Discord bot
 
+### Research intelligence
+
+In Brain Home, open Trading and choose Research intelligence under the remote
+desk link. Quotes shows the current session and two completed sessions.
+Rules pairs the eight paper rules with No filter on shared exit days.
+Sources separates response rates from measured follow-up windows. Checks
+tracks the next three successful responses after repeated misses. It also
+reports gaps and simulation locks. Recovery counts describe observations
+only. They cannot diagnose the cause, change settings or release a lock.
+
+The panel uses the existing private research read once per refresh, every
+minute while visible. Closing or locking it cancels pending reads. Older
+desks may lack live timing, matched days or rechecks. The text views
+remain available. No broker credentials, provider payloads or new actions
+are required.
+
 ### Social links
 
 Use an owner DM for privacy. HQ replies are visible to anyone in HQ.

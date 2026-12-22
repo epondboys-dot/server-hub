@@ -56,11 +56,31 @@ function continuity(s){
   return 'Quote review · '+covered+'/2 completed sessions covered · '+(problems.size?
     [...problems].slice(0,3).join(', '):'inspect original gaps and Stop drills')+'. Locks unchanged.';
 }
+function live(s){
+  const rows=s?.continuity?.live;
+  if(s?.active!==true||!Array.isArray(rows)||rows.length!==core.length)return [];
+  const result=[];
+  for(const [i,r] of rows.entries()){
+    if(r?.symbol!==core[i])return [];
+    const {symbol,state,samples,age,longest,rechecks}=r;
+    if(state==='missing'){result.push({symbol,state});continue;}
+    if(!['tracking','gap','invalid','stale','partial'].includes(state)||
+       !count(samples,1000)||!samples||!count(age,23400)||!count(longest,23400)||
+       (samples===1)!==(longest===0)||state!=='invalid'&&(state==='stale')!==(age>150)||
+       ['tracking','partial'].includes(state)&&longest>150||state==='gap'&&longest<=150||
+       rechecks!==null&&(state!=='gap'||!count(rechecks,3)||rechecks>=samples))return [];
+    result.push({symbol,state,samples,age,longest,rechecks});
+  }
+  return result;
+}
 function research(d,active=true){
   const rows=read(d,active),lines=[];
   if(d?.mode==='paper'&&d.reader==='webull'&&d.stockSource==='webull'){
     const note=continuity(d.research);
     if(note)lines.push(note);
+    const current=active&&d.stopped===false?live(d.research):[];
+    if(current.length)lines.push('This session · distinct quotes / age · '+current.map(r=>r.symbol+' '+
+      (r.samples?r.samples+' / '+r.age+'s '+r.state:'missing')).join(' · '));
   }
   const issues=rows.filter(({c})=>c&&(!c.samples||c.age>90||c.gaps));
   if(issues.length)lines.push('Paper quotes · past hour · '+issues.map(({symbol,c})=>symbol+' '+
@@ -136,4 +156,4 @@ function compact(text){
   }
   return reply+footer;
 }
-module.exports={research,ticker,sizing,stale,compact,continuity,read};
+module.exports={research,ticker,sizing,stale,compact,continuity,read,live};

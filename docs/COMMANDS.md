@@ -827,6 +827,14 @@ Owner brain repair history. Retain aggregate counts and exercise fingerprints on
 Compare identical prompts and references under the same grading rules.
 ```
 
+### research-panel.js
+
+```text
+In Brain Home choose Trading, then Research intelligence. Check quote
+gaps, compare paper rules on shared exit days, review source coverage
+and track automatic rechecks. This private view can only read status.
+```
+
 ### research-role.js
 
 ```text

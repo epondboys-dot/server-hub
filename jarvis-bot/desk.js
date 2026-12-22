@@ -192,7 +192,7 @@ async function handle(text, author, cfg, reply, channel) {
 }
 
 // Only fixed read operations. Never relay raw command or SSH errors to the browser.
-async function brainRead(cfg,kind,runRead=remote){
+async function brainRead(cfg,kind,runRead=remote,includePanel=false){
   if(!['status','report','research'].includes(kind))throw Error('Unknown desk view');
   const r=await runRead(cfg,kind==='report'?'report':'status',30000);
   if(!r.ok)throw Error('Desk unavailable');
@@ -241,6 +241,8 @@ async function brainRead(cfg,kind,runRead=remote){
     const evidence=require('./desk-evidence');
     const experiment=!paused&&researchWatch.investigate(d);
     if(experiment)lines.push(experiment);
+    const progress=researchWatch.validation(s);
+    if(progress.length)lines.push('Source rechecks · consecutive successes · '+progress.map(x=>x.label+' '+x.streak+'/3').join(', '));
     lines.push(...evidence.research(d,!paused));
     if(s.parallel){
       const comparison=researchWatch.comparison(s);
@@ -298,7 +300,8 @@ async function brainRead(cfg,kind,runRead=remote){
     lines.push('Last stock check · '+x.symbol+' · '+et(x.at)+' ET'+reason);
     if(typeof x.news==='boolean')lines.push('News '+(x.news?'available':'unavailable')+' · discussion '+(x.discussion?'available':'unavailable')+' · Nasdaq halt matches '+(Number.isSafeInteger(x.halts)&&x.halts>=0?x.halts:x.halts==='off'?'off':'unknown'));
   }
-  return lines.join('\n');
+  const text=lines.join('\n');
+  return includePanel?{text,panel:require('./research-panel').snapshot(j)}:text;
 }
 const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status` · `desk research` for source coverage, timing and Stop drills\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
 
