@@ -65,4 +65,10 @@ function create(dir=path.join(os.homedir(),'hub','security-station')){
   }
   return {allow,destination,report,block};
 }
-module.exports={create,...create()};
+// Names-only summary for the owner: keep fixed schedule labels and drop anything else.
+function jobsLine(names){
+  const known=new Set(Object.values(require('./brain-jobs').schedule({})).map(([label])=>label));
+  const shown=[...new Set(Array.isArray(names)?names:[])].filter(n=>typeof n==='string' && known.has(n));
+  return 'Scheduled jobs needing attention: '+(shown.length?shown.length+' · '+shown.join(', '):'none');
+}
+module.exports={create,jobsLine,...create()};

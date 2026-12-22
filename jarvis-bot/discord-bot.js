@@ -758,7 +758,7 @@ async function onMessage(msg) {
       return send(msg.channel,response);
     }
     const response=tasks.autopilot.command(text,{user:msg.author.id,channel:msg.channelId,owner:true});
-    if (response!==null) return send(msg.channel,/^(security station|security status|police station)[?!.]*$/i.test(text.trim()) ? response+'\n'+station.report()+'\nScheduled jobs needing attention: '+jobs.issues().length : response);
+    if (response!==null) return send(msg.channel,/^(security station|security status|police station)[?!.]*$/i.test(text.trim()) ? response+'\n'+station.report()+'\n'+station.jobsLine(jobs.attention()) : response);
   }
   const audio = [...msg.attachments.values()].find(a => /^audio\//i.test(a.contentType || '') || /\.(ogg|opus|m4a|mp3|wav|webm)$/i.test(a.name || ''));
   const voiceCommand = /^(use|teach) voice (\d+)(?: as (look|work) (hub|crease|sixes|retro|trading))?$/i.exec(text);

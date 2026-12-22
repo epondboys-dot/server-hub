@@ -106,3 +106,21 @@ test('brain report restricts launchd output, distinguishes scheduled jobs and re
   db.close();
   assert.match(indexStatus(file,Date.parse('2026-12-14T12:00Z')),/96h ago · over 36h old/);
 });
+test('Security Station attention list carries fixed job labels only, never dates, states or record text',async t=>{
+  const dir=temp(t),logs=[];
+  const jobs=create(dir,{HUB_KNOWLEDGE_CHECK:'off',SOFTWARE_UPDATES:'off',X3_STAFF_REMINDER:'off',
+    X3_SCHEDULE_ALERT:'off',BRIDGES_DIGEST:'off'},m=>logs.push(m));
+  const slot={day:'2026-12-14',weekday:'Mon'};
+  await jobs.run('backup',{...slot,hm:'02:00'},()=>{});
+  await jobs.run('selfcheck',{...slot,hm:'04:15'},()=>{});
+  await jobs.run('update',{...slot,hm:'03:15'},()=>{throw Error('secret token=abc');});
+  fs.writeFileSync(path.join(dir,'brief.json'),JSON.stringify({day:'2099-01-01',state:'secret',note:'secret 123456789012345678'}));
+  fs.writeFileSync(path.join(dir,'drift.json'),JSON.stringify({day:'2099-01-01',state:'complete'}));
+  const now=new Date('2026-12-15T04:00Z'); // Mon 23:00 Eastern: the morning report was missed
+  const names=jobs.attention(now);
+  assert.deepEqual(names,['Update check','Morning report','X3 brief','X3 drift']);
+  assert.doesNotMatch(names.join('\n'),/\d{4}-\d\d|\d\d:\d\d|failed|unknown|secret|future|record|token|\d{17}/i);
+  assert.match(jobs.issues(now).join('\n'),/failed/);
+  assert.equal(names.length,jobs.issues(now).length);
+  for(const quiet of ['PC checkpoint','Hub self-test','Knowledge check','X3 weekly','Bridges digest'])assert.ok(!names.includes(quiet));
+});

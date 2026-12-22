@@ -99,6 +99,9 @@ function create(dir,cfg,log=console.error){
   }
   const report=now=>inspect(now).map(r=>r.line);
   const issues=now=>inspect(now).filter(r=>r.issue).map(r=>r.line);
-  return {run,report,issues};
+  // Security Station shows the fixed labels only: never dates, states or record text.
+  const labels=Object.values(jobs).map(([label])=>label);
+  const attention=now=>[...new Set(inspect(now).flatMap((r,i)=>r.issue?[labels[i]]:[]))];
+  return {run,report,issues,attention};
 }
 module.exports={clock,create,schedule};
