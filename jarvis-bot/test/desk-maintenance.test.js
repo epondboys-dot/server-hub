@@ -25,6 +25,13 @@ test('legacy summary reports only recent aggregate counts and explicit reboot fl
     assert.deepEqual(report.items,[]);
   }
 });
+test('timestamped owner inventory stays distinct from the Ubuntu login notice',async()=>{
+  const m={at:now-125000,source:'apt-list',packages:2,security:1,reboot:false};
+  const r=await fallback(m);
+  assert.match(r.summary,/package list 2 \(1 security label\).*2 min ago.*no restart flag/);
+  assert.match((await fallback({...m,source:'private'})).summary,/cached count/);
+  assert.match((await fallback({...m,at:now+1})).summary,/count unknown/);
+});
 test('dedicated Ubuntu inventory remains preferred',async()=>{
   const r=await tradingserver({},{remote:async(_,cmd)=>{
     assert.equal(cmd,'updates');

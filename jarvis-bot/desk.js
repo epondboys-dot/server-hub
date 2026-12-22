@@ -161,7 +161,7 @@ async function brainRead(cfg,kind,runRead=remote){
     'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
   const week=weekSummary(s);
   if(week){
-    lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.sec(d));
+    lines.push(week,...researchWatch.times(s,et),'SEC filings · '+researchWatch.secReport(d));
     const sim=researchWatch.simulation(s);
     if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);

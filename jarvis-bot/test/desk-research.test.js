@@ -3,6 +3,17 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('only known SEC failure reasons appear and successful readings drop old errors',async()=>{
+  const {remote,d}=fixture();
+  d.sec='failed';d.secFailure='limited';
+  assert.match(await desk.brainRead({},'research',remote),/SEC filings · failed · rate limited/);
+  for(const reason of ['private','__proto__','constructor',{},undefined]){
+    d.secFailure=reason;
+    assert.equal(watch.secReport(d),'failed');
+  }
+  d.sec='fresh';d.secFailure='limited';
+  assert.equal(watch.secReport(d),'fresh');
+});
 test('simulation distinguishes gaps from exits and never forwards raw desk fields',async()=>{
   const {remote,research,d}=fixture();
   assert.equal(watch.simulation(research),null);

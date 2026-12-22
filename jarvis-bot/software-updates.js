@@ -293,10 +293,14 @@ async function ubuntuSummary(cfg,remote,now){
   const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<100000;
   const fresh=Number.isSafeInteger(m?.at)&&m.at<=now&&now-m.at<=86400000;
   const known=fresh&&valid(m.packages)&&valid(m.security)&&m.security<=m.packages;
-  const packages=known?'Ubuntu cached count '+m.packages+' ('+m.security+' security)':'package count unknown';
+  const fromList=known&&m.source==='apt-list';
+  const age=known?Math.floor((now-m.at)/60000):null;
+  const label=fromList?' security label'+(m.security===1?'':'s'):' security';
+  const packages=known?(fromList?'Ubuntu package list ':'Ubuntu cached count ')+m.packages+' ('+m.security+label+') · '+age+' min ago':'package count unknown';
   const reboot=m?.reboot===true?'restart pending':m?.reboot===false?'no restart flag':'restart unknown';
   return { items:m?.reboot===true?[ubuntuRestart()]:[],summary:packages+' · '+reboot+' · partial',
-    notes:['tradingserver: older helper. Check package names on the server with `apt list --upgradable`. Check the restart flag with `ls /run/reboot-required`.'] };
+    notes:[fromList?'tradingserver: counts from the last Ubuntu package check. Verify the list on the server before maintenance.':
+      'tradingserver: cached counts can lag behind installs. Verify on the server with `apt list --upgradable`.'] };
 }
 function ubuntuRestart(){
   return { machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' };
