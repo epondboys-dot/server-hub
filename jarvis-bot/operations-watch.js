@@ -16,7 +16,7 @@ async function ping(cfg,name,send=fetch){
 async function readings(cfg,health,send=fetch){
   const ok=key=>health.machines.some(m=>m.online===true&&m.readings.some(r=>r.key===key&&r.level==='ok'));
   const signals={BOT:true,OLLAMA:['jarvis.ollama','jarvis.role.fast','jarvis.role.agent'].every(ok),
-    BACKUP:ok('jarvis.backup'),PA:ok('pa.codex'),DESK:ok('ts.desk')};
+    BACKUP:ok('jarvis.backup'),PA:ok('pa.codex'),DESK:ok('ts.desk')&&ok('ts.paper')};
   return Promise.all(Object.keys(signals).filter(k=>signals[k]).map(k=>ping(cfg,k,send)));
 }
 module.exports={configured,ping,readings};

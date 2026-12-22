@@ -32,7 +32,7 @@ function parseApt(text) {
   for (const l of lines) {
     if (/^OS /.test(l)) os = l.slice(3).trim();
     else if (/^REBOOT-REQUIRED (yes|no)$/.test(l)) reboot = l.endsWith('yes');
-    const m = /^([\w.+-]+)\/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]/.exec(l);
+    const m = /^([\w.+-]+(?::[\w-]+)?)\/(\S+) (\S+) \S+ \[upgradable from: ([^\]]+)\]/.exec(l);
     if (m) items.push({ name: m[1], source: m[2], available: m[3], version: m[4], security: /-security\b/.test(m[2]) });
   }
   return { os, reboot, items };
@@ -318,6 +318,15 @@ async function tradingserver(cfg, { remote, now=Date.now() } = {}) {
   if (a.reboot) items.push(ubuntuRestart());
   const count = /^APT-COMPLETE (\d+)$/m.exec(r.out);
   const complete = a.os && count && Number(count[1]) === a.items.length && a.reboot !== null;
+  // Older helpers can return just a restart flag or omit the end marker. Keep
+  // named offers. Otherwise reuse the existing aggregate reader without a write.
+  if (!complete && !items.some(i=>i.key!=='restart') && !count && a.os) {
+    const extra=await ubuntuSummary(cfg,remote||require('./desk').remote,now);
+    if(extra.counts){
+      const restart=a.reboot===true||extra.restart===true?true:a.reboot??extra.restart;
+      return ubuntuFacts({ ...extra.counts, source:extra.counts.fromList?'apt-list':'', reboot:restart },now);
+    }
+  }
   return { items, summary: 'cached package lists · ' + (a.reboot == null ? 'restart unknown' : a.reboot ? 'restart pending' : 'no restart flag'),
     restart:a.reboot, notes: complete ? [] : ['tradingserver: incomplete package or restart readings. Refresh the desk helper.'] };
 }
@@ -353,22 +362,72 @@ async function check(cfg, deps = {}) {
     ...facts(results[i]),
   }));
   const result = { at: now, deferred: !!results[1].deferred, items, machines, notes: results.flatMap(r => r.notes) };
-  try { fs.mkdirSync(deps.dir || STATE_DIR(), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(deps.dir || STATE_DIR(), 'last.json'), JSON.stringify(result), { mode: 0o600 }); } catch {}
+  try {
+    const prior=last(deps.dir);
+    if(Array.isArray(prior?.machines)){
+      // A long fleet check may finish after a post-boot scan or a new FL push.
+      // Keep the newer rows on disk, without changing this caller's preview.
+      const snapshot={...result,machines:[...machines]};
+      for(const old of prior.machines){
+        const index=machines.findIndex(m=>m.machine===old.machine);
+        const observed=old.observed??prior.at;
+        if(index<0||!Number.isSafeInteger(observed)||observed>Date.now()||
+          observed<=(machines[index].observed??now))continue;
+        snapshot.machines[index]={...old,observed};
+        snapshot.items=snapshot.items.filter(i=>i.machine!==old.machine).concat(prior.items.filter(i=>i.machine===old.machine));
+        snapshot.notes=snapshot.notes.filter(n=>!n.startsWith(old.machine+':')).concat(prior.notes.filter(n=>n.startsWith(old.machine+':')));
+        if(old.machine==='PA PC')snapshot.deferred=prior.deferred;
+      }
+      saveSnapshot(snapshot,deps.dir);
+    }else saveSnapshot(result,deps.dir);
+  } catch {}
   return result;
 }
 function facts(row) {
   return { partial:!!row.notes.length, incomplete:!!row.incomplete, restart:row.restart??null, counts:row.counts??null,
     observed:row.at??null };
 }
-// A delayed PA check must replace only PA's missing snapshot, never re-date the other machines.
-function rememberPa(result,dir){
+function saveSnapshot(result,dir=STATE_DIR()){
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const file=path.join(dir,'last.json');
+  fs.writeFileSync(file+'.tmp',JSON.stringify(result),{mode:0o600});
+  fs.renameSync(file+'.tmp',file);
+}
+// Always merge into the most recent snapshot after the remote call. A slower
+// check must never re-date a different host or replace a newer reading.
+function replaceMachine(result,dir,onlyDeferred=false){
+  const row=result.machines[0],name=row.machine;
   const prior=last(dir);
-  if(!prior?.deferred || prior.at>result.at || !Array.isArray(prior.machines) || !Array.isArray(prior.items))return;
-  prior.machines=prior.machines.map(m=>m.machine==='PA PC'?result.machines[0]:m);
-  prior.items=prior.items.filter(i=>i.machine!=='PA PC').concat(result.items);
-  prior.notes=prior.notes.filter(n=>!n.startsWith('PA PC:')).concat(result.notes);
-  prior.deferred=false;
-  fs.writeFileSync(path.join(dir,'last.json'),JSON.stringify(prior),{mode:0o600});
+  if(onlyDeferred&&!prior?.deferred)return false;
+  if(!prior){saveSnapshot(result,dir);return true;}
+  if(![prior.items,prior.machines,prior.notes].every(Array.isArray))return false;
+  const old=prior.machines.find(m=>m.machine===name);
+  if(old && (old.observed??prior.at)>(row.observed??result.at))return false;
+  if(!old)prior.machines.push(row);
+  else prior.machines=prior.machines.map(m=>m===old?row:m);
+  prior.items=prior.items.filter(i=>i.machine!==name).concat(result.items);
+  prior.notes=prior.notes.filter(n=>!n.startsWith(name+':')).concat(result.notes);
+  if(name==='PA PC')prior.deferred=false;
+  saveSnapshot(prior,dir);
+  return true;
+}
+function rememberPa(result,dir){
+  replaceMachine(result,dir,true);
+}
+async function refreshHost(name,cfg,deps){
+  const {dir,now=Date.now()}=deps;
+  let row;
+  if(name==='Jarvis')row=await (deps.jarvis||jarvis)(cfg,deps);
+  else if(name==='tradingserver')row=await (deps.tradingserver||tradingserver)(cfg,deps);
+  else if(name==='PA PC')row=await scanPa(cfg,deps);
+  else if(name==='FL PC'){
+    const report=deps.flPc?.();
+    row=windows(name,cleanWindows(report?.updates),{now,at:report?.at??null});
+  }else return null;
+  if(!row?.summary||row.deferred)return null;
+  const result={at:now,items:applySkips(row.items,readState(dir)),notes:row.notes,
+    machines:[{machine:name,summary:row.summary,blockPaste:!!row.blockPaste,...facts(row),observed:row.at??now}]};
+  return replaceMachine(result,dir)?result:null;
 }
 // Re-read skips at approval time. Never authorize from last.json or a scheduled scan.
 async function freshPa(cfg,deps){
@@ -396,21 +455,33 @@ function newUrgent(result, dir = STATE_DIR(), delivered = true) {
 // If the PA worker was busy, finish just that part after work ends. Never replay an install.
 function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
   let checking = false;
-  async function publish(result, digest, post) {
+  async function publish(result, digest, post, raw) {
     const text = digest ? [briefing(result),format(result)].filter(Boolean).join('\n\n') : newUrgent(result, dir, false);
-    if (text) await post(text);
+    const row=result.machines.find(m=>m.machine==='PA PC');
+    const prior=readState(dir).suggestedApps||{};
+    const fresh=raw?require('./machine-maintenance').candidates(row,result.items,raw)
+      .filter(i=>prior[i.id]!==i.to):[];
+    const hint=fresh.length?'PA PC · Closed apps with new offers · '+fresh.map(i=>i.id+' → '+i.to).join(', ')+
+      '. Send `maintenance` for current checks and a fresh approval. Nothing scheduled.':'';
+    if (text||hint) await post([text,hint].filter(Boolean).join('\n\n'));
+    if(fresh.length){
+      const state=readState(dir);
+      state.suggestedApps={...state.suggestedApps,...Object.fromEntries(fresh.map(i=>[i.id,i.to]))};
+      writeState(state,dir);
+    }
     newUrgent(result, dir);
     return result.notes.length ? 'partial' : 'complete';
   }
   async function run(cfg, deps, digest, post) {
-    const result = await check(cfg, { ...deps, dir });
+    let raw;
+    const result = await check(cfg, { ...deps, dir, onPa:out=>{raw=out;} });
     if (result.deferred) {
       const state = readState(dir);
       state.paDue = { until: clock() + DAY / 2, digest: digest || !!state.paDue?.digest };
       writeState(state, dir);
       result.notes.push('PA PC: I will check again when idle within 12 hours.');
     }
-    return publish(result, digest, post);
+    return publish(result, digest, post,raw);
   }
   async function tick(cfg, deps, post) {
     if (checking || cfg.SOFTWARE_UPDATES === 'off') return;
@@ -426,11 +497,12 @@ function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
     try {
       due.next = clock() + 15 * 60000;
       writeState(state, dir);
-      const pa = await scanPa(cfg, {...deps,now:clock()});
+      let raw;
+      const pa = await scanPa(cfg, {...deps,now:clock(),onPa:out=>{raw=out;}});
       if (pa.deferred || !pa.summary) return;
       const result = { at: clock(), items: applySkips(pa.items, readState(dir)), notes: pa.notes,
         machines: [{machine:'PA PC', summary:pa.summary, blockPaste:pa.blockPaste,...facts(pa)}] };
-      await publish(result, due.digest, post);
+      await publish(result, due.digest, post,raw);
       try{rememberPa(result,dir);}catch{/* A missing snapshot must not repeat an alert. */}
       const current = readState(dir);
       if (current.paDue?.until === due.until) {
@@ -441,4 +513,4 @@ function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
   }
   return { run, tick };
 }
-module.exports = { ubuntuFacts, freshPa, scheduled, restartGaps, check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };
+module.exports = { ubuntuFacts, freshPa, refreshHost, scheduled, restartGaps, check, format, last, newUrgent, skip, parseMac, parseApt, parseWindowsLine, cleanWindows, classifyApp, classifyWindowsUpdate, classifyMac, classifyApt, gpuAdvice, nvidiaVersion, change, windows, jarvis, tradingserver };

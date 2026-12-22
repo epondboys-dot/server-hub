@@ -9,6 +9,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - Owner HQ · `maintenance` or “check all my machines for updates” checks Jarvis, PA, FL and tradingserver. Save work and check the PA backup before confirming the listed closed PA apps together. `cancel maintenance` stops before the next app. OS updates, drivers, remote access and restarts stay separate.
 
+### recovery check
+
+- `recovery check` checks server startup, paper mode and order activity. When health and software checks are on, Jarvis follows up after observed reboots and flags new eligible PA apps for review.
+
 ### Owner HQ only. Use local research <model:tag> previews
 
 - Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.
@@ -646,6 +650,13 @@ No file, tool, URL or model-supplied command is ever opened.
 Runs one model-written function against hidden tests (model-exam.js). It is started with `node --permission`, so it
 cannot write files, start programs or workers, and the code runs in a vm context with no require, process or fetch.
 Arguments and results cross the boundary as JSON, so objects compare by value whatever their key order.
+```
+
+### fleet-recovery.js
+
+```text
+Compare successive boot readings, refresh only the affected machine and verify the paper desk.
+The health tick never authorizes installs, reboots, orders or changes to the saved pause.
 ```
 
 ### founder-mail.js

@@ -248,6 +248,7 @@ async function send(target, text, files = [], controls = {}) {
 
 const HELP = [
   '- Owner HQ · `maintenance` or “check all my machines for updates” checks Jarvis, PA, FL and tradingserver. Save work and check the PA backup before confirming the listed closed PA apps together. `cancel maintenance` stops before the next app. OS updates, drivers, remote access and restarts stay separate.',
+  '- `recovery check` checks server startup, paper mode and order activity. When health and software checks are on, Jarvis follows up after observed reboots and flags new eligible PA apps for review.',
   '- Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.',
   '- Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.',
   '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.',
@@ -346,6 +347,7 @@ async function homeChannel() {
 const heat=require('./heat-guard');
 // What the software updates scout reads from each machine (all read-only).
 const machineCare=require('./machine-maintenance');
+const fleetRecovery=require('./fleet-recovery').create();
 const maintenance=require('./software-updates').scheduled(undefined,Date.now,r=>machineCare.summary(r,lastHealth));
 const readPA=(op,...args)=>tasks.workerOp(station.allow('paRead',op),...args);
 const softwareUpdateDeps=()=>({workerOp:readPA,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
@@ -500,7 +502,10 @@ async function onMessage(msg) {
         busy:()=>tasks.busyLabel()||blocked(),blocked:()=>tasks.busyLabel()!==machineCare.LABEL||blocked(),
         exclusive:tasks.exclusive,worker:(op,ms,input)=>tasks.workerOp(station.allow(op==='installupdate'?'paInstall':'paRead',op),cfg,ms,input),
         desk:()=>machineCare.deskNote(require('./desk').remote,cfg),
-        health:()=>tasks.busyLabel()===machineCare.LABEL?health.maintenanceHealth(cfg,readPA):collectHealth(),
+        afterVerified:async()=>{
+          if(!await scout.refreshHost('PA PC',cfg,{workerOp:readPA}))throw Error('No fresh PA inventory');
+        },
+        health:async()=>tasks.busyLabel()===machineCare.LABEL?health.maintenanceHealth(cfg,readPA):(lastHealth=await collectHealth()),
         scan:async()=>{
           let raw;
           const report=await scout.check(cfg,{...softwareUpdateDeps(),onPa:out=>{raw=out;}});
@@ -1058,7 +1063,8 @@ async function onText(msg, text) {
     if (cmd === 'health help') return send(msg.channel, health.HELP);
     if (cmd === 'recovery check') {
       lastHealth = await collectHealth();
-      return send(msg.channel, health.format(lastHealth) + '\n\nRecovery check is read-only. These readings verify reachability and reported settings, not successful Codex file access, a direct FL/phone login, firmware power-on, or survival of a power cut. No restart was requested.');
+      const paper=await machineCare.deskNote(require('./desk').remote,cfg);
+      return send(msg.channel, health.format(lastHealth) + '\n\n'+paper+'\nRecovery check is read-only. These readings verify reachability and reported settings, not successful Codex file access, a direct FL/phone login, firmware power-on, or survival of a power cut. No restart was requested.');
     }
     if (cmd === 'health' || cmd === 'temps' || cmd === 'temperatures' || cmd === 'backup' || cmd === 'backups' || cmd === 'ups') {
       await msg.channel.sendTyping();
@@ -1276,6 +1282,9 @@ setInterval(async () => {
   if (!client.isReady() || cfg.HEALTH_CHECKS === 'off') return;
   try {
     lastHealth = await collectHealth();
+    fleetRecovery.tick(cfg,lastHealth,{...softwareUpdateDeps(),busy:()=>tasks.busyLabel()||busy||activeAudits||
+      examRunner?.running()||heat.blocks('background')||!require('./discord-work').updaterIdle(UPD_DIR,RESULT_FILE)},
+      async message=>send(await homeChannel(),message)).catch(()=>console.error('Post-boot check unavailable.'));
     await require('./operations-watch').readings(cfg,lastHealth);
     if(cfg.SOFTWARE_UPDATES!=='off')await machineCare.observe(lastHealth,async message=>send(await homeChannel(),message))
       .catch(()=>console.error('Maintenance receipt follow-up unavailable.'));

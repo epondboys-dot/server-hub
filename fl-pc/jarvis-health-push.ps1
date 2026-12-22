@@ -67,7 +67,8 @@ try { $h.cpuLoad = (Get-CimInstance Win32_Processor | Measure-Object LoadPercent
 $h.rebootPending = Get-JarvisRestartState
 $line = '@@health ' + ($h | ConvertTo-Json -Compress -Depth 4)
 $hub = Join-Path $env:USERPROFILE 'hub'; $stamp = Join-Path $hub 'jarvis-updates.stamp'
-if ($args -contains '-Updates' -or -not (Test-Path $stamp) -or ((Get-Date) - (Get-Item $stamp).LastWriteTime).TotalHours -ge 6) {
+$lastScan = if (Test-Path $stamp) { (Get-Item $stamp).LastWriteTime } else { [datetime]::MinValue }
+if ($args -contains '-Updates' -or ($os.LastBootUpTime -and $lastScan -lt $os.LastBootUpTime) -or ((Get-Date) - $lastScan).TotalHours -ge 6) {
   try { $line += "`n@@updates " + ((Get-JarvisUpdates) | ConvertTo-Json -Compress -Depth 5) } catch {}
 }
 if ($args -contains '-Print') { $line; exit 0 }

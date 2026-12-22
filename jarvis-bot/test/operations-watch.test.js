@@ -33,6 +33,10 @@ test('health signals send empty pings only for measured healthy services',async(
   const machines=[{online:true,readings:['jarvis.ollama','jarvis.role.fast','ts.desk','jarvis.backup'].map(key=>({key,level:'ok',value:'private'}))},
     {online:false,readings:[{key:'pa.codex',level:'ok'}]}];
   await readings(cfg,{machines},send);
+  assert.deepEqual(sent,[1,5].map(n=>'https://hc-ping.com/'+id(n)));
+  sent.length=0;
+  machines[0].readings.push({key:'ts.paper',level:'ok'});
+  await readings(cfg,{machines},send);
   assert.deepEqual(sent,[1,5,3].map(n=>'https://hc-ping.com/'+id(n)));
   assert.equal(await ping(cfg,'MORNING',send),true);
   assert.equal(configured({...cfg,HC_PA:id(1)}),-1);
