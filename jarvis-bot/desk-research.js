@@ -28,6 +28,14 @@ function sources(s){
 function sec(d){
   return ['unconfigured','paused','enabled','pending','fresh','stale','failed'].includes(d.sec)?d.sec:'unknown';
 }
+function secReport(d){
+  const state=sec(d);
+  const labels={network:'connection or timeout',limited:'rate limited',denied:'access denied',
+    provider:'SEC service error',http:'HTTP request rejected',body:'response incomplete or too large',
+    json:'unreadable response',metadata:'invalid filing metadata',storage:'local storage error'};
+  return state==='failed'&&typeof d.secFailure==='string'&&Object.hasOwn(labels,d.secFailure)
+    ? state+' · '+labels[d.secFailure] : state;
+}
 function simulation(s){
   const v=s?.shadow;
   if(v==null)return null; // No observation yet, or an older desk.
@@ -158,4 +166,4 @@ async function health(cfg,remote) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,times};
+module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,secReport,times};
