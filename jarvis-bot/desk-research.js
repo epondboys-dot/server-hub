@@ -4,6 +4,18 @@
 const labels={news:'News',discussion:'Discussion',Coinbase:'Coinbase',Bitstamp:'Bitstamp',
   comparison:'Aligned pairs',depth:'Recent Webull depth',bars:'Recent minute bars',halts:'Nasdaq halts',filings:'Fresh SEC checks'};
 function count(n){return Number.isSafeInteger(n)&&n>=0&&n<=1500;}
+const researchOnly=['MSFT','NVDA','IWM'];
+const stockNames=['AAPL','SPY','QQQ',...researchOnly];
+function expanded(report){
+  const rows=[];
+  for(const symbol of researchOnly){
+    const v=report?.expanded?.[symbol];
+    if(!v||![v.recent,v.checks,v.failed,v.halts,v.news,v.discussion].every(count)||!v.checks||
+      v.recent+v.failed>v.checks||[v.halts,v.news,v.discussion].some(n=>n>v.checks))continue;
+    rows.push(symbol+' '+v.recent+'/'+v.checks+' recent, '+v.failed+' failed');
+  }
+  return rows.length?'Extra research only · '+rows.join(' · '):'';
+}
 function sources(s){
   const rows=[];
   for(const [id,label] of Object.entries(labels)){
@@ -51,6 +63,8 @@ function performance(row){
     const sec=sources(row).find(r=>r.id==='filings');
     lines.push(sec?'SEC fresh '+sec.ok+'/'+sec.checks:'SEC coverage unmeasured');
   }else lines.push('Coverage totals unavailable');
+  const more=expanded(p);
+  if(more)lines.push(more);
   const sim=simulation(row);
   if(sim)lines.push(sim.text);
   if(sim&&sim.text!=='Stock simulation unavailable'&&v.exits&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<1e9)
@@ -144,4 +158,4 @@ async function health(cfg,remote) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,times};
+module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,times};
