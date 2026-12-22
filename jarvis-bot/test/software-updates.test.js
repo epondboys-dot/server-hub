@@ -42,7 +42,7 @@ test('the rules: security urgent, timing for hub tools, big jumps held, feature 
   assert.equal(by('Google.Chrome').level,'auto');assert.equal(by('ElectronicArts.EADesktop').level,'auto');
   assert.equal(by('Microsoft.WindowsInstallationAssistant').level,'skip');
   assert.match(by('Microsoft.VisualStudio.Community').when,/between Sixes builds/);
-  assert.equal(by('Python.Launcher').level,'recommended','unknown "< x" versions are not treated as big jumps');
+  assert.equal(by('Python.Launcher').level,'later','bounds are not installed versions');
   assert.equal(S.classifyApp(app('Microsoft.VisualStudio.Community','17.1','18.0'),'FL PC').level,'hold');
   assert.equal(S.classifyMac({name:'macOS 28.0',available:'28.0',restart:true},27).level,'hold');
   assert.match(S.classifyMac({name:'macOS 27.3',available:'27.3',restart:true},27).when,/overnight/);
@@ -89,7 +89,10 @@ test('check: all four machines, busy and missing readings explained, skips remem
   assert.match(S.format(r),/FL PC · 360 min ago/);
   const text=S.format(r,{now:NOW});
   assert.match(text,/🔴 Urgent/);assert.match(text,/tradingserver · openssl/);assert.match(text,/Line: Game Ready/);
-  assert.match(text,/Paste at the PC \(PowerShell\): `'Git\.Git','Microsoft\.VCRedist\.2015\+\.x64','Python\.Launcher' \| % \{ winget upgrade --id \$_ -e --silent --accept-package-agreements \}`/);
+  assert.ok(text.includes("'Git.Git@2.56.1.2','Microsoft.VCRedist.2015+.x64@14.52.37029.0'"));
+  assert.ok(text.includes('winget upgrade --source winget --exact --id $id --version $version --silent --disable-interactivity'));
+  assert.ok(text.includes('if ($LASTEXITCODE -ne 0)'));
+  assert.doesNotMatch(text,/accept-package-agreements|allow-reboot|Python\.Launcher@/);
   assert.doesNotMatch(text.split('Paste at the PC')[1].split('\n')[0],/WSL|Tailscale|VisualStudio/,'held and timed items are never in the paste line');
   const alert=S.newUrgent(r,dir);
   assert.match(alert,/Urgent updates/);assert.match(alert,/Cumulative Update/);
@@ -155,6 +158,12 @@ test('stale, partial and unavailable scans never clear a machine or expose diagn
   assert.doesNotMatch(JSON.stringify(w),/private detail/);
 });
 
+test('no install line for malformed, unbounded or cross-major versions',()=>{
+  for(const [from,to] of [['2.1','2.2;restart'],['1.2','2.0'],['< 2.0','2.3'],['2.4','2.5\nexit']]){
+    const text=S.format({items:[{machine:'PA PC',kind:'app',name:'Tool',key:'Tool.Id',level:'recommended',from,to}]});
+    assert.doesNotMatch(text,/winget upgrade/);
+  }
+});
 test('pending restarts and package scan completeness are distinct from update offers',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pending-'));
   const r=await S.check({},{dir,now:NOW,workerOp:async()=>winLine({...sample,rebootPending:true,bios:'3.M2',sevenZip:'26.06'}),

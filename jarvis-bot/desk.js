@@ -155,7 +155,7 @@ async function brainRead(cfg,kind,runRead=remote){
     provider ? 'Paper reader · '+provider+' · '+status : 'Reader verification needs the latest desk update.';
   if(kind==='status')return summarize(r.out)+'\n'+reader;
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
-  const lines=[reader,s.enabled ? 'Stock checks '+(s.active?'active':s.weekUntil&&!s.cryptoActive?'paused':'waiting for market hours')+' · next '+(['SPY','QQQ','AAPL'].includes(s.next)?s.next:'unknown') : 'Scheduled research off',
+  const lines=[reader,s.enabled ? 'Stock checks '+(s.active?'active':s.weekUntil&&!s.cryptoActive?'paused':'waiting for market hours')+' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown') : 'Scheduled research off',
     'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
   if(d.reader==='webull')lines.push(d.stockSource==='webull'?
     'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
@@ -169,9 +169,11 @@ async function brainRead(cfg,kind,runRead=remote){
     const coverage=researchWatch.sources(s);
     if(coverage.length)lines.push('Source checks since monitoring began · '+coverage.map(x=>x.label+' '+x.ok+'/'+x.checks).join(' · '));
     const count=k=>Number.isSafeInteger(s.report?.[k])&&s.report[k]>=0&&s.report[k]<=1500?s.report[k]:'?';
-    lines.push('Stock checks '+count('stocks')+' · recent depth and bars '+count('recent')+' · delayed '+count('delayed')+' · halt checks '+count('haltChecks'),
+    lines.push('Core · Stock checks '+count('stocks')+' · recent depth and bars '+count('recent')+' · delayed '+count('delayed')+' · halt checks '+count('haltChecks'),
       'Crypto comparisons '+count('crypto')+' · aligned '+count('aligned')+' · news '+count('news')+' · discussion '+count('discussion')+' · failed attempts '+count('failures'),
       'Stop drills '+(s.selfTest?.passed===true?'passed':s.selfTest?.passed===false?'failed':'pending')+' · coverage only, no profitability claim');
+    const more=researchWatch.expanded(s.report);
+    if(more)lines.push(more);
     if(s.report?.sources?.bars)lines.push('Fresh regime labels '+count('classified')+' · halt matches '+count('haltMatches')+' · checks with access denied '+count('denied'));
   }
   lines.push(...researchWatch.trials(d.trials));
@@ -192,8 +194,10 @@ async function brainRead(cfg,kind,runRead=remote){
     }else lines.push('No scheduled stock observations yet.');
   }
   if(Array.isArray(s.feeds)){
-    for(const entry of s.feeds.slice(0,3)){
-      if(!['SPY','QQQ','AAPL'].includes(entry?.symbol))continue;
+    const seen=new Set();
+    for(const entry of s.feeds.slice(0,researchWatch.stockNames.length)){
+      if(!researchWatch.stockNames.includes(entry?.symbol)||seen.has(entry.symbol))continue;
+      seen.add(entry.symbol);
       const f=entry.evidence;
       if(!f){lines.push(entry.symbol+' · no paper timing checks yet');continue;}
       const label=v=>['recent','delayed','missing','unknown','future','denied'].includes(v)?v:'unknown';
@@ -204,9 +208,9 @@ async function brainRead(cfg,kind,runRead=remote){
     }
     lines.push('Recent = dated within 2 min at collection. Sandbox only. Live access unverified.');
   }
-  if(['AAPL','SPY','QQQ'].includes(s.last?.symbol)&&Number.isSafeInteger(s.last.at)){
+  if(researchWatch.stockNames.includes(s.last?.symbol)&&Number.isSafeInteger(s.last.at)){
     const x=s.last;
-    const reason=['Check failed','No new trial','Insufficient regular session remaining','Check Nasdaq notices first',
+    const reason=['Check failed','Research only, no headline trial','No new trial','Insufficient regular session remaining','Check Nasdaq notices first',
       'Halt check unavailable','Overlapping trial skipped','Missing recent local market observation','Tracking the next 15 minutes'].includes(x.reason)?' · '+x.reason:'';
     lines.push('Last stock check · '+x.symbol+' · '+et(x.at)+' ET'+reason);
     if(typeof x.news==='boolean')lines.push('News '+(x.news?'available':'unavailable')+' · discussion '+(x.discussion?'available':'unavailable')+' · Nasdaq halt matches '+(Number.isSafeInteger(x.halts)&&x.halts>=0?x.halts:x.halts==='off'?'off':'unknown'));

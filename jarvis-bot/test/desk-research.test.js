@@ -56,6 +56,21 @@ test('blocked renewals alert without exposing raw failure details',async()=>{
   research.renewal='private';
   assert.doesNotMatch(watch.renewal(research),/private/);
 });
+test('research-only coverage is separate, bounded and shown in the weekly brief',async()=>{
+  const {remote,research,report}=fixture();
+  const sample={checks:4,recent:2,failed:1,news:4,discussion:2,halts:3};
+  report.expanded={MSFT:sample,IWM:{...sample,news:5},NVDA:{...sample,failed:4},private:sample};
+  research.next='IWM';
+  research.feeds=['AAPL','SPY','QQQ','IWM','MSFT','NVDA','private'].map(symbol=>({symbol}));
+  research.last={symbol:'NVDA',at:start,reason:'Research only, no headline trial'};
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/next IWM/);
+  assert.match(text,/Last stock check · NVDA/);
+  assert.match(text,/NVDA · no paper timing/);
+  assert.match(text,/Extra research only · MSFT 2\/4 recent, 1 failed/);
+  assert.doesNotMatch(text,/private|IWM 2\/4|NVDA 2\/4/);
+  assert.match(watch.performance({weekUntil:start,report,complete:true}),/MSFT 2\/4/);
+});
 function fixture(){
   const report={crypto:5,aligned:3,stocks:3,recent:0,attempts:8,news:4,discussion:2,failures:0,
     sources:{news:{checks:3,misses:0,ok:3},depth:{checks:3,misses:3,ok:0}}};

@@ -108,7 +108,9 @@ function classifyApp(a, machine) {
   if (k === 'devbig') return c === 'major' ? { ...item, level: 'hold', why: 'new major Visual Studio; Unreal may not support it yet.' }
     : { ...item, level: 'recommended', when: machine === 'PA PC' ? 'between Sixes builds, after `checkpoint sixes`' : 'when you have 20 minutes', why: 'large update' + (machine === 'PA PC' ? '; Unreal builds use Visual Studio' : '') + '.' };
   if (c === 'major') return { ...item, level: 'hold', why: 'big version jump; read what changed first.' };
-  if (k === 'runtime') return { ...item, level: 'recommended', why: 'runtime fix; safe.' };
+  if (!/^\d+(?:\.\d+){1,5}$/.test(a.version) || !/^\d+(?:\.\d+){1,5}$/.test(a.available))
+    return { ...item, level: 'later', why: 'verify the installed and offered versions at this PC first.' };
+  if (k === 'runtime') return { ...item, level: 'recommended', why: 'runtime update. Close dependent apps first.' };
   return { ...item, level: 'recommended', why: k === 'tool' ? 'dev tool, small update.' : 'small update.' };
 }
 function classifyWindowsUpdate(u, machine) {
@@ -186,7 +188,16 @@ function label(i) {
 const ver = i => i.from && i.to ? ` ${i.from} → ${i.to}` : i.to && !String(i.name).includes(i.to) ? ` ${i.to}` : '';
 const plain = i => !i.when && !i.restart && i.kind === 'app';
 // A line the owner can paste in PowerShell at that PC: only plain recommended apps, one winget call each.
-const paste = list => list.length && list.every(i => /^[a-z0-9][a-z0-9.+_-]{0,79}$/i.test(i.key)) ? `Paste at the PC (PowerShell): \`${list.map(i => `'${i.key}'`).join(',')} | % { winget upgrade --id $_ -e --silent --accept-package-agreements }\`` : '';
+function paste(list) {
+  const numeric=v=>/^\d+(?:\.\d+){1,5}$/.test(v);
+  const valid=i=>/^[a-z0-9][a-z0-9.+_-]{0,79}$/i.test(i.key) && numeric(i.from) && numeric(i.to) &&
+    i.from.split('.')[0]===i.to.split('.')[0];
+  if(!list.length||!list.every(valid))return '';
+  const packages=list.map(i=>"'"+i.key+"@"+i.to+"'").join(',');
+  if(packages.length>1100)return '';
+  return 'Close affected apps first. Paste at the PC (PowerShell): `foreach ($item in @('+packages+
+    ')) { $id,$version=$item.Split("@"); winget upgrade --source winget --exact --id $id --version $version --silent --disable-interactivity; if ($LASTEXITCODE -ne 0) { Write-Warning "Stopped at $id ($LASTEXITCODE). Rescan before continuing."; break } }`';
+}
 function format(result, { now = Date.now() } = {}) {
   const { items = [], notes = [] } = result;
   const when = new Date(result.at ?? now).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
