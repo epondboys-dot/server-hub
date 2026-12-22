@@ -15,6 +15,14 @@ previews. Use `social inbox` or `social inbox 2` for the next page. Up to
 and fragments. Short links require the full URL. This does not fetch posts,
 grant account access, call paid APIs, train models or affect the trading desk.
 
+Use `social save AAPL <URL>` to tag a new or existing post. Saving the same URL
+with another symbol replaces its tag. `social research` counts bookmarks per
+symbol. `social research AAPL` lists the latest five links for that symbol and
+checks timing and halt coverage from the existing read-only desk status. The
+supported symbols are AAPL, SPY, QQQ, MSFT, NVDA and IWM. No link or owner data
+goes to the desk. Counts describe links, which can repeat the same claim.
+Check original sources before relying on a post.
+
 If Autopilot cannot send a patch for review, the completion message and
 `details T<n>` explain whether it was empty, too large, or flagged by the
 secret check. Inspect the local change before any publication. A skipped

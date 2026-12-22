@@ -308,7 +308,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### social
 
-- `social` shows your X, Instagram and TikTok links. `social profile x @handle` saves a profile. `social save <URL>` bookmarks a post in `social inbox`. Owner HQ or DM only.
+- `social` shows your X, Instagram and TikTok links. `social profile x @handle` saves a profile. `social save <URL>` bookmarks a post in `social inbox`. Use social save AAPL <URL> and social research AAPL for paper timing. Owner HQ or DM only.
 
 ### update status
 

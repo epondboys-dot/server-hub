@@ -54,6 +54,14 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.match(messages.pop(),/Saved profile link/);
   await merge('social save <https://x.com/example/status/123?query=private>');
   assert.match(messages.pop(),/Link saved/);
+  await merge('social save AAPL https://x.com/example/status/123');
+  assert.match(messages.pop(),/tagged AAPL/);
+  const status=t.mock.method(require('../desk'),'remote',async()=>({ok:false}));
+  await merge('social research AAPL');
+  assert.equal(status.mock.callCount(),1);
+  assert.deepEqual(status.mock.calls[0].arguments.slice(1),['status',15000]);
+  assert.match(messages.pop(),/Paper evidence unavailable/);
+  status.mock.restore();
   await merge('social inbox');
   assert.match(messages.pop(),/example\/status\/123>/);
   assert.equal(requests.length,0);

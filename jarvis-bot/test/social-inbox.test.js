@@ -37,3 +37,44 @@ test('owner storage is private, bounded and isolated from scoped channels and ag
   assert.match(run('social save https://x.com/example/status/123'),/unavailable/);
   assert.match(fs.readFileSync(file,'utf8'),/everyone/);
 });
+
+test('research uses only a fixed read for saved symbols, never post URLs or owner details', async()=>{
+  const dir=path.join(os.homedir(),'research');
+  fs.mkdirSync(dir);
+  const file=path.join(dir,owner.author+'.json'),url='https://x.com/example/status/42';
+  fs.writeFileSync(file,JSON.stringify({profiles:{},links:[url]}));
+  let calls=0;
+  const f={lastAt:Date.now()-21*60000,depth:'recent',bars:'private',halt:'match'};
+  const desk={mode:'paper',reader:'webull',stockSource:'webull',research:{feeds:[{symbol:'AAPL',evidence:f}]}};
+  const read=async(...args)=>{
+    calls++;
+    assert.deepEqual(args,[]);
+    return {ok:true,out:JSON.stringify({running:true,desk})};
+  };
+  const run=(cmd,patch={})=>handle(cmd,{...owner,...patch},dir,read);
+  assert.match(run('social research'),/1 untagged/);
+  assert.match(run('social save $aapl '+url+'?private'),/Existing link tagged AAPL/);
+  assert.match(run('social save AAPL https://instagram.com/p/abc-12/'),/Link saved/);
+  assert.match(run('social save SPY https://www.tiktok.com/@test/video/44'),/Link saved/);
+  assert.match(run('social research'),/AAPL 2.*SPY 1/);
+  assert.match(run('social research MSFT'),/No saved/);
+  assert.match(run('social research XYZ'),/Supported/);
+  for(const change of [{owner:false},{profile:'bridges-founders'},{channel:'other'},{brain:true},{bot:true},{attachments:1}])
+    assert.equal(await run('social research AAPL',change),null);
+  assert.equal(calls,0);
+  const r=await run('social research AAPL');
+  assert.match(r,/x 1.*instagram 1/);
+  assert.match(r,/stale.*depth recent.*bars unknown.*halt check match/);
+  assert.doesNotMatch(r,/private|tiktok/);
+  assert.equal(calls,1);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/private|depth|halt/);
+  f.lastAt=Date.now()+60000;
+  assert.match(await run('social research AAPL'),/No usable/);
+  desk.mode='live';
+  assert.match(await run('social research AAPL'),/unavailable/);
+  assert.match(await handle('social research AAPL',owner,dir,async()=>{throw Error('private');}),/Paper evidence unavailable/);
+  const data=JSON.parse(fs.readFileSync(file));
+  data.tags[url]='@everyone';
+  fs.writeFileSync(file,JSON.stringify(data));
+  assert.match(await run('social research AAPL'),/inbox unavailable/);
+});
