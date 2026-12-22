@@ -32,8 +32,36 @@ function read(d,active=true){
   }
   return rows;
 }
+function continuity(s){
+  const v=s?.continuity;
+  if(!Array.isArray(v?.sessions)||v.sessions.length!==2||!count(v.covered,2))return '';
+  let previous=Infinity,covered=0;
+  const problems=new Set();
+  for(const day of v.sessions){
+    if(typeof day?.date!=='string'||!/^202[67]-\d\d-\d\d$/.test(day.date)||
+       !Array.isArray(day.checks)||day.checks.length!==3)return '';
+    const at=Date.parse(day.date);
+    if(!Number.isFinite(at)||at>=previous||new Date(at).toISOString().slice(0,10)!==day.date)return '';
+    previous=at;
+    let clear=true;
+    for(const [i,c] of day.checks.entries()){
+      if(c?.symbol!==core[i]||!['covered','partial','gap','missing','invalid'].includes(c.state))return '';
+      if(c.state!=='missing'&&(!count(c.longest,23400)||!c.longest||
+        c.state!=='invalid'&&(c.state==='gap')!==(c.longest>150)))return '';
+      if(c.state!=='covered'){clear=false;problems.add(c.symbol+' '+c.state);}
+    }
+    if(clear)covered++;
+  }
+  if(covered!==v.covered)return '';
+  return 'Quote review · '+covered+'/2 completed sessions covered · '+(problems.size?
+    [...problems].slice(0,3).join(', '):'inspect original gaps and Stop drills')+'. Locks unchanged.';
+}
 function research(d,active=true){
   const rows=read(d,active),lines=[];
+  if(d?.mode==='paper'&&d.reader==='webull'&&d.stockSource==='webull'){
+    const note=continuity(d.research);
+    if(note)lines.push(note);
+  }
   const issues=rows.filter(({c})=>c&&(!c.samples||c.age>90||c.gaps));
   if(issues.length)lines.push('Paper quotes · past hour · '+issues.map(({symbol,c})=>symbol+' '+
     (c.samples?c.age+'s old'+(c.gaps?', '+c.gaps+' gap'+(c.gaps===1?'':'s')+' over 150s':''):'no samples')).join(' · '));
@@ -108,4 +136,4 @@ function compact(text){
   }
   return reply+footer;
 }
-module.exports={research,ticker,sizing,stale,compact};
+module.exports={research,ticker,sizing,stale,compact,continuity,read};

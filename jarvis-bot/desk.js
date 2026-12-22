@@ -239,6 +239,8 @@ async function brainRead(cfg,kind,runRead=remote){
     const alerts=researchWatch.concerns(d);
     if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
     const evidence=require('./desk-evidence');
+    const experiment=!paused&&researchWatch.investigate(d);
+    if(experiment)lines.push(experiment);
     lines.push(...evidence.research(d,!paused));
     if(s.parallel){
       const comparison=researchWatch.comparison(s);

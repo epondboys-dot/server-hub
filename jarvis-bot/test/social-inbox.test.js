@@ -4,6 +4,34 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {handle,canonical}=require('../social-inbox');
 const owner={author:'1'.repeat(18),owner:true,profile:'owner',channel:'hq',home:'hq'};
+test('private tag times survive duplicate saves and change when retagged',()=>{
+  const dir=path.join(os.homedir(),'tag-times'),url='https://x.com/example/status/113';
+  const run=symbol=>handle('social save '+symbol+' '+url,owner,dir);
+  run('SPY');
+  const file=path.join(dir,owner.author+'.json'),data=JSON.parse(fs.readFileSync(file));
+  assert.ok(data.tagged[url]>0);
+  data.tagged[url]=1;
+  fs.writeFileSync(file,JSON.stringify(data));
+  run('SPY');
+  assert.equal(JSON.parse(fs.readFileSync(file)).tagged[url],1);
+  run('AAPL');
+  assert.ok(JSON.parse(fs.readFileSync(file)).tagged[url]>1);
+});
+test('first window after tagging counts once, never skips a gap, and rejects mismatched evidence',()=>{
+  const {followup}=require('../social-inbox');
+  const now=Date.now(),minute=60000,t=now-90*minute;
+  const f={symbol:'AAPL',windows:{graded:2,pending:1,skipped:1,missingStart:1,missingEnd:0,invalid:0,
+    matched:{news:0,discussion:0,filings:0}},timeline:[[t,'skipped'],[t+minute,'missingStart'],
+      [t+22*minute,'up'],[t+42*minute,'down'],[now-minute,'pending']]};
+  const desk={mode:'paper',stopped:false,reader:'webull',stockSource:'webull',research:{feeds:[f]}};
+  const j={running:true,hardOff:false,desk};
+  const run=()=>followup(j,'AAPL',[t-minute,t,t+1,t+minute,t+22*minute,now-2*minute,undefined,now-40*minute],now);
+  assert.match(run(),/1 up \/ 1 down \/ 0 flat · 1 pending · 2 unavailable · 1 shared · 2 unmatched/);
+  j.hardOff=true;assert.equal(run(),'');j.hardOff=false;
+  f.windows.graded++;assert.equal(run(),'');f.windows.graded--;
+  f.timeline[3][0]=t+23*minute;assert.equal(run(),'');
+  f.timeline[3]=[t+42*minute,'private'];assert.equal(run(),'');
+});
 test('only direct post links survive and shared query parameters never reach storage',()=>{
   assert.equal(canonical('https://twitter.com/Example/status/42?s=9'),'https://x.com/example/status/42');
   assert.equal(canonical('https://instagram.com/reel/ABC-1/?igsh=1'),'https://www.instagram.com/reel/ABC-1/');

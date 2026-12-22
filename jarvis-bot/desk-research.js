@@ -213,6 +213,34 @@ async function weeklyBrief(cfg,remote,now=Date.now(),dir=require('node:path').jo
   return {text:[performance(row),renewal(s)].filter(Boolean).join('\n'),
     delivered:()=>fs.writeFileSync(file,String(row.weekUntil),{mode:0o600})};
 }
+// Re-reading a status snapshot cannot increment a counter or initiate a job.
+function investigate(d){
+  const s=d?.research;
+  if(d?.mode!=='paper'||d.reader!=='webull'||d.stockSource!=='webull'||
+     s?.enabled!==true||s.cryptoActive!==true||d.stopped!==false)return '';
+  const repeated=sources(s).filter(r=>r.misses>=3&&!(r.id==='filings'&&sec(d)==='fresh'));
+  const trial={
+    filings:'compare SEC refresh times with the next three AAPL checks',
+    depth:'compare quote age with receipt delay on the next three checks',
+    bars:'compare minute close times with quote times on the next three checks',
+    halts:'verify three consecutive halt feed responses before interpreting empty matches',
+    comparison:'compare source timestamps before measuring price differences',
+    news:'separate empty news searches from failed requests over the next three checks',
+    discussion:'compare discussion timeouts with successful empty searches',
+    Coinbase:'compare Coinbase availability with simultaneous Bitstamp checks',
+    Bitstamp:'compare Bitstamp availability with simultaneous Coinbase checks'
+  };
+  if(repeated.length){
+    const r=repeated.sort((a,b)=>b.misses-a.misses)[0];
+    return 'Research check · '+r.label+' missed '+r.misses+' in a row. Proposed test · '+trial[r.id]+'.';
+  }
+  if(s.active===true){
+    const delayed=require('./desk-evidence').read(d).filter(row=>row.c?.gaps>=2);
+    if(delayed.length)return 'Repeated quote gaps · '+delayed.map(r=>r.symbol).join('/')+
+      '. Proposed test · compare receipt delays with repeated source times over the next hour.';
+  }
+  return '';
+}
 function concerns(d){
   const s=d.research;
   if(!s?.weekUntil||!s.enabled)return [];
@@ -290,10 +318,11 @@ async function health(cfg,remote,onMaintenance,onDesk) {
       return reading('info','week ended');
     }
     const watch=concerns(d);
-    if(watch.length)return reading(s.selfTest?.passed===false?'bad':'warn',watch.join(', '));
+    const test=investigate(d);
+    if(watch.length||test)return reading(s.selfTest?.passed===false?'bad':'warn',[watch.join(', '),test].filter(Boolean).join(' · '));
     if(!s.cryptoActive||d.stopped)return reading('info','paused');
     if(!s.report?.attempts)return reading('info','awaiting first observation');
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={investigate,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
