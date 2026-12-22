@@ -10,6 +10,9 @@ model calls, heat checks, retries and report preparation.
 
 Desk 0.4.183 reports the three-minute core rotation during halt-enabled Webull
 paper weeks. HQ shows the last successful SEC fetch and next due time when known.
+The SEC collector and AAPL sampling run separately. A fresh receipt resolves
+the outage warning while the previous AAPL miss count remains visible until
+the next sample. The cumulative coverage still includes those misses.
 If the closing week contains an unpriced hold, only observations can renew,
 subject to fresh verification. All studies stay locked for review. Paper account
 controls remain separate. Earlier desks still report a blocked rollover.
