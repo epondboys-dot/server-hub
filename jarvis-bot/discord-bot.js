@@ -1150,6 +1150,8 @@ async function onText(msg, text) {
       }
       if (cmd === 'confirm update desk') {
         if (!desk.consume('update',msg.author.id,msg.channelId)) return send(msg.channel, 'Nothing to confirm. Type `update desk` first.');
+        const reason=await desk.restartBlocker(cfg);
+        if(reason)return send(msg.channel,reason);
         requestUpdate(['desk']);
         return send(msg.channel, 'Updating the desk now. I\'ll post the result here (about a minute).');
       }

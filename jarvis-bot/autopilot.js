@@ -275,7 +275,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   function summary() {
     const lines=jobs().map(j=>{
       const t=state.tasks[j.task];
-      const progress=[j.name,status(j),!authorized(j)?'Security hold: request a new goal':j.drafts?'Reviewed draft allowed':canEdit(j.name,j.goal,j.isolated)?'Local branch only':'Plan only',j.count+'/3',j.task,t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
+      const progress=[j.name,status(j),!authorized(j)?'Security hold: request a new goal':j.drafts?'Reviewed draft allowed':canEdit(j.name,j.goal,j.isolated)?'Local branch only':'Plan only',j.count+'/3',j.task,t?.merged?'merged':t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
       if(t?.repair?.finished && evidence.verified(t)) progress.push('retest passed');
       if(t?.merged && status(j)==='ready') progress.push('next step queued');
       return progress.filter(Boolean).join(' · ');
@@ -758,7 +758,21 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     }
     return {goals,used:attempts().length,limit};
   }
-  return {dashboard,command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserveTeacher,reserve,budget,available,active:()=>active};
+  // Only look up the exact published head of a current owner goal. The usual
+  // tick still decides whether another cycle is eligible, on a later pass.
+  function pendingPushes(channel,owners){
+    if(active)return [];
+    return jobs().filter(j=>j.channel===channel && owners.includes(j.user) &&
+      Object.hasOwn(projects,j.name) && projects[j.name]===j.repo && !j.inFlight && live(j))
+      .map(j=>{
+        const t=state.tasks[j.task];
+        return t && t.id===j.task && /^T\d+$/.test(t.id) && t.repo===j.repo &&
+          t.autopilot===j.key && t.channel===channel && t.profile==='owner' &&
+          t.status==='done' && t.pushed && !t.merged && !t.dismissed && !t.cancelRequested &&
+          /^[a-f0-9]{40}$/.test(t.pushedHead) ? t : null;
+      }).filter(Boolean);
+  }
+  return {pendingPushes,dashboard,command,tick,summary,decisions,waitingForIdle,projectReport,prioritiesReport,configureBudget,reserveTeacher,reserve,budget,available,active:()=>active};
 }
 
 async function repair(t,{allowed,fix,verify,save,reviewRepair,history=[]}) {

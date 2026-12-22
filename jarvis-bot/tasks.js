@@ -359,7 +359,22 @@ function heatRelease() {
   exclusive(next.label,next.reply,next.fn,next.onDrop).catch(e=>next.reply(`Queued job failed: ${plainError(e)}`));
   return next.label;
 }
-function backgroundWork(cfg,channel,owners,notify) {
+let checkingPush=false;
+const pushChecks=new WeakMap();
+async function backgroundWork(cfg,channel,owners,notify) {
+  if(checkingPush)return;
+  const due=pilotIdle() && autopilot.pendingPushes(channel,owners).find(t=>{
+    const last=pushChecks.get(t);
+    return !last || last.head!==t.pushedHead || Date.now()-last.at>=600000;
+  });
+  if(due){
+    checkingPush=true;
+    pushChecks.set(due,{head:due.pushedHead,at:Date.now()});
+    try{
+      await reconcileMerged(cfg,true,{only:due,stillEligible:()=>autopilot.pendingPushes(channel,owners).includes(due)});
+    }finally{checkingPush=false;}
+    return;
+  }
   return autopilot.tick({channel,owners,notify,idle:pilotIdle,
     publish:(job,task,live)=>exclusive('draft '+task.id,async()=>{},async()=>{
       const wt=path.join(WORK_DIR,task.id);
@@ -612,14 +627,14 @@ function plainError(e, where = '') {
 // showing "to merge" (Nov 29: T11, T28, T29, T31). Ask GitHub, at most every 10 minutes: a merged PR for the branch,
 // or a branch with nothing that isn't on main, means it's merged.
 let lastReconcile = 0;
-async function reconcileMerged(cfg, force = false, {reportGaps=false}={}) {
+async function reconcileMerged(cfg, force = false, {reportGaps=false,only,stillEligible=()=>true}={}) {
   if (!force && Date.now() - lastReconcile < 10 * 60000) return 0;
-  lastReconcile = Date.now();
+  if(!only)lastReconcile = Date.now();
   let found = 0,unavailable=false;
-  for (const t of Object.values(state.tasks).filter(x => x.pushed && !x.merged).slice(-40)) {
+  for (const t of Object.values(state.tasks).filter(x => (!only||x===only)&&x.pushed && !x.merged).slice(-40)) {
     const slug = repoSlug(t.repo, cfg), branch = `jarvis/${t.id}`, owner = slug.split('/')[0];
     const pushed=t.pushed, revision=t.pushedHead;
-    const current=()=>state.tasks[t.id]===t && !t.merged && t.pushed===pushed && t.pushedHead===revision;
+    const current=()=>state.tasks[t.id]===t && !t.merged && t.pushed===pushed && t.pushedHead===revision && stillEligible();
     try {
       if(revision && !/^[a-f0-9]{40}$/.test(revision)){unavailable=true;continue;}
       const target=t.isolatedCrease&&t.repo===PROJECTS.crease?'master':'main';

@@ -45,6 +45,8 @@ function gapReason(v){
   if(!v.missing)return '';
   const labels={coverage:'quote gap over 150s',deadline:'exit deadline exceeded',inactive:'eligibility or day changed',
     clock:'clock moved backward',calculation:'invalid calculation',interrupted:'study interrupted'};
+  if(v.gap==='coverage'&&Number.isSafeInteger(v.gapSeconds)&&v.gapSeconds>150&&v.gapSeconds<=604800)
+    return 'quote gap '+v.gapSeconds+'s (limit 150s)';
   return typeof v.gap==='string'&&Object.hasOwn(labels,v.gap)?labels[v.gap]:'cause unrecorded';
 }
 function simulation(s,includeNet=true){
@@ -67,6 +69,19 @@ function simulation(s,includeNet=true){
 }
 const ruleNames={trend:'Trend',pullback:'Pullback',breakout:'Opening breakout',vwap:'VWAP reclaim',
   reversion:'Mean reversion',news:'News momentum',adaptive:'Regime switch',agreement:'Agreement',control:'No filter'};
+function studyActivity(s){
+  if(typeof s?.busy!=='boolean')return null;
+  const rows=[];
+  if(s.shadow!==null)rows.push(s.shadow);
+  if(s.parallel!==null){
+    const v=s.parallel,ids=Object.keys(ruleNames);
+    if(v?.unavailable||!Array.isArray(v?.rows)||v.rows.length!==ids.length||
+       ids.some((id,i)=>v.rows[i]?.id!==id))return null;
+    rows.push(...v.rows);
+  }
+  if(rows.some(r=>!r||r.unavailable||typeof r.pending!=='boolean'||typeof r.holding!=='boolean'))return null;
+  return {busy:s.busy,holds:rows.filter(r=>r.holding).length,signals:rows.filter(r=>r.pending).length};
+}
 // Independently verify all ranks and differences before displaying any.
 function leaderboard(s){
   const v=s?.standings;
@@ -279,4 +294,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

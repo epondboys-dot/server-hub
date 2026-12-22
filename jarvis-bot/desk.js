@@ -17,9 +17,10 @@ const CONFIRM = {
   restart: '**Restart** the desk program. Saved paper entries and pending orders may resume. Verify desk status afterward.',
   start: '**Start** the desk service. It resumes its saved state. Refused while hard-off is latched.',
 };
-let pending = null;
+let pending = null, generation=0;
 function preview(action,by,channel,at=Date.now()) {
   if (!by || !channel || !['stop','start','restart','update'].includes(action)) throw Error('Missing desk approval context');
+  generation++;
   pending={action,by,channel,at};
 }
 function consume(action,by,channel,now=Date.now()) {
@@ -87,6 +88,33 @@ function weekSummary(s) {
   const renewal=researchWatch.renewal(s);
   return 'Paper research week '+state+' · end '+date(s.weekUntil)+(last>0?' · last attempt '+date(last):' · awaiting first check')+(renewal?' · '+renewal:'');
 }
+function activityText(a){
+  return a?'Simulations · '+a.holds+' holding · '+a.signals+' pending'+(a.busy?' · research busy':''):
+    'Simulation activity unverified';
+}
+async function restartBlocker(cfg,read=remote){
+  const unknown='Desk restart withheld. Check desk status, desk report and desk research before retrying.';
+  const before=generation;
+  try{
+    const load=async cmd=>{
+      const r=await read(cfg,cmd,15000);
+      if(!r.ok)throw Error();
+      return JSON.parse(r.out);
+    };
+    const account=await load('report');
+    if(account.report!==true||account.mode!=='paper'||account.stopped!==false||
+       account.valuationMissing!==false||account.lossLatched!==false||
+       ![account.positions,account.pendingOrders].every(a=>Array.isArray(a)&&a.length===0))return unknown;
+    const status=await load('status'), d=status.desk;
+    if(before!==generation||![account,status].every(x=>x.running===true&&x.hardOff===false&&x.savedStop===false)||
+       status.mode!=='paper'||d?.mode!=='paper'||d.stopped!==false||d.openVirtualPositions!==0||
+       d.version!==account.version||versionLabel(d.version)==='version unknown'||
+       typeof d.entriesEnabled!=='boolean'||d.entriesEnabled!==account.entriesEnabled)return unknown;
+    const a=researchWatch.studyActivity(d.research);
+    if(!a||a.holds||a.signals||a.busy)return activityText(a)+'. Wait for idle studies, then request a new preview.';
+    return null;
+  }catch{return unknown;}
+}
 function summarize(text) {
   try {
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
@@ -97,7 +125,7 @@ function summarize(text) {
         j.hardOff===false&&d.stopped===false?'active':'Stop or hard-off unverified';
       const count=Number.isSafeInteger(d.openVirtualPositions)&&d.openVirtualPositions>=0?d.openVirtualPositions:'?';
       return [`desk running (${versionLabel(d.version)})`, 'mode '+modeLabel(d.mode),state,
-        entriesLabel(d.entriesEnabled),count+' open position(s)'].join(' · ')+[weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
+        entriesLabel(d.entriesEnabled),count+' open position(s)'].join(' · ')+[activityText(researchWatch.studyActivity(d.research)),weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
     }
   } catch {}
   return 'No verified desk response. Check desk status before retrying.';
@@ -139,7 +167,7 @@ async function handle(text, author, cfg, reply, channel) {
   }
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
   if (cmd === 'desk link' || cmd === 'desk page') return reply(`Phone desk page (Tailscale on, paired device): ${PHONE_URL}\nIt shows status and the market map and has Stop and hard-off. Full controls stay on the desk page at tradingserver.`);
-  if (cmd === 'pause desk' || cmd === 'resume desk') pending=null;
+  if (cmd === 'pause desk' || cmd === 'resume desk') {pending=null;generation++;}
   if (cmd === 'pause desk') return run(cfg, 'pause', reply);
   if (cmd === 'resume desk') return run(cfg, 'resume', reply);
   const ask = /^(stop|restart|start) desk$/.exec(cmd);
@@ -149,12 +177,15 @@ async function handle(text, author, cfg, reply, channel) {
     return reply(`${CONFIRM[ask[1]]}\nType \`confirm ${target}\` within 5 minutes, or \`cancel desk\`.`);
   }
   if (cmd === 'cancel' || cmd === 'cancel desk') { if (pending && (pending.by!==author || pending.channel!==channel)) return reply('Nothing to cancel here.');
-    const had = pending; pending = null; return reply(had ? `${had.action} cancelled.` : 'Nothing to cancel.'); }
+    const had = pending; pending = null; generation++; return reply(had ? `${had.action} cancelled.` : 'Nothing to cancel.'); }
   const confirm = /^confirm (restart|stop|start) desk$/.exec(cmd);
   if (confirm) {
     const action=confirm[1];
     if (!consume(action,author,channel)) return reply(`Nothing to confirm. Type \`${action} desk\` first.`);
-    await reply(`Working on it: ${action} desk…`);
+    if(action==='restart'){
+      const reason=await restartBlocker(cfg);
+      if(reason)return reply(reason);
+    }else await reply(`Working on it: ${action} desk…`);
     return run(cfg, action, reply, 180000);
   }
   return null;
@@ -262,4 +293,4 @@ async function brainRead(cfg,kind,runRead=remote){
 }
 const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status` · `desk research` for source coverage, timing and Stop drills\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
 
-module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote };
+module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote, restartBlocker };

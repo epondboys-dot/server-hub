@@ -249,6 +249,29 @@ test('only the original owner can release an ordered dependency on a planner cla
   assert.match(f.actions[0],/^plan x3/);
 });
 
+test('only an exact, scoped published task is polled for an external merge',async()=>{
+  const f=fixture();
+  f.enable('hub');
+  await f.tick();
+  const t=f.state.tasks.T1;
+  const poll=()=>f.p.pendingPushes('hq',['1']);
+  assert.deepEqual(poll(),[]);
+  Object.assign(t,{pushed:true,pushedHead:'a'.repeat(40),review:{result:'manual review required'}});
+  assert.deepEqual(poll(),[t]);
+  assert.deepEqual(f.p.pendingPushes('other',['1']),[]);
+  assert.deepEqual(f.p.pendingPushes('hq',['2']),[]);
+  for(const [k,v] of Object.entries({dismissed:true,cancelRequested:true,pushedHead:'bad',repo:'other',profile:'founder',autopilot:'other'})){
+    const old=t[k];t[k]=v;assert.deepEqual(poll(),[]);t[k]=old;
+  }
+  t.merged=true;
+  assert.deepEqual(poll(),[]);
+  assert.match(f.p.summary(),/T1 · merged/);
+  assert.doesNotMatch(f.p.summary(),/manual review required/);
+  t.merged=false;
+  f.say('pause autopilot');
+  assert.deepEqual(poll(),[]);
+});
+
 test('an incomplete retest is never reported as a success',()=>{
   const f=fixture();
   f.enable('hub');

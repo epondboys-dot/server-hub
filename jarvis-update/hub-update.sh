@@ -363,6 +363,11 @@ update_desk() {
   g -C "$R" bundle create "$BUN" main >/dev/null 2>&1 || { bad "can't bundle the desk code"; return; }
   chown "$ADMIN_USER" "$BUN"
   sudo -u "$ADMIN_USER" -H scp -q -o BatchMode=yes "$BUN" "epondboys@$TRADING_HOST:/tmp/desk-update.bundle" || { bad "can't reach tradingserver"; return; }
+  # Recheck after transfer. A hold could have opened since HQ confirmation.
+  if ! sudo -u "$J" -H "$NODE" -e 'require("/opt/jarvis-bot/desk").restartBlocker({DESK_SSH_HOST:process.argv[1]}).then(reason=>{if(reason)process.exitCode=1})' "$TRADING_HOST"; then
+    bad "Desk update withheld. Check account and study activity in HQ and request a fresh preview when idle."
+    return
+  fi
   local out
   out=$(sudo -u "$ADMIN_USER" -H ssh -o BatchMode=yes "epondboys@$TRADING_HOST" 'bash -s' <<'EOS'
 set -u; export XDG_RUNTIME_DIR=/run/user/$(id -u)
