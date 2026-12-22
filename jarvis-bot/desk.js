@@ -78,7 +78,8 @@ function weekSummary(s) {
   const date=n=>new Date(n).toISOString().slice(0,16).replace('T',' ')+' UTC';
   const state=!s.enabled?'ended':!s.cryptoActive?'paused':s.overdue?'overdue':'scheduled';
   const last=Math.max(...[s.last?.at,s.lastCrypto?.at].filter(v=>Number.isSafeInteger(v)&&v>=s.weekUntil-604800000&&v<=s.weekUntil));
-  return 'Paper research week '+state+' · end '+date(s.weekUntil)+(last>0?' · last attempt '+date(last):' · awaiting first check');
+  const renewal=researchWatch.renewal(s);
+  return 'Paper research week '+state+' · end '+date(s.weekUntil)+(last>0?' · last attempt '+date(last):' · awaiting first check')+(renewal?' · '+renewal:'');
 }
 function summarize(text) {
   try {
@@ -174,7 +175,8 @@ async function brainRead(cfg,kind,runRead=remote){
     if(s.report?.sources?.bars)lines.push('Fresh regime labels '+count('classified')+' · halt matches '+count('haltMatches')+' · checks with access denied '+count('denied'));
   }
   lines.push(...researchWatch.trials(d.trials));
-  if(s.previous?.report){
+  if(typeof s.previous?.complete==='boolean')lines.push(researchWatch.performance(s.previous));
+  else if(s.previous?.report){
     const p=s.previous.report;
     if([p.attempts,p.failures,p.aligned,p.crypto,p.recent,p.stocks].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1500))
       lines.push('Previous run · '+p.attempts+' attempts · '+p.failures+' failed · '+p.aligned+'/'+p.crypto+' aligned crypto · '+p.recent+'/'+p.stocks+' recent stock pairs');
