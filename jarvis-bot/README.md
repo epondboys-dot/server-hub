@@ -2,7 +2,7 @@
 
 ## Machine maintenance
 
-Open **Machines** in the Brain overview or Hub project, or ask the Brain “check my machines” for the last saved checks. The view labels partial, deferred and expired scans and shows restart flags separately. It flags scans older than the latest observed startup when uptime is available. A new server package count can arrive before the next scheduled scan. Use HQ for fresh checks and approvals.
+Open **Machines** in the Brain overview or Hub project, or ask the Brain “check my machines” for the last saved checks. The view labels partial, deferred and expired scans and shows restart flags separately. It flags scans older than the latest observed startup when uptime is available. If the server returns an incomplete list without package names, HQ and the Brain can show a recent Ubuntu package count from the health check. Counts alone cannot verify an install or clear a restart. Use HQ for fresh checks and approvals.
 
 Type **maintenance** or **check all my machines for updates** in owner HQ. Jarvis checks for urgent offers and separates work that could interrupt remote access, OS changes, hardware, and routine apps. It checks Time Machine on Jarvis, the PA desktop and SSH service, the latest FL report, and paper desk activity. Check the affected machine's own backup before approving work. SSH startup settings cannot prove recovery after a reboot.
 

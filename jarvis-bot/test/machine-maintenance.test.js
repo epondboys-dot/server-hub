@@ -89,6 +89,35 @@ test('newer Ubuntu receipts replace stale counts without fabricating an all-clea
   assert.match(ts().notes.join(' '),/17 packages.*counts only.*No restart flag/);
   assert.equal(agent.dashboard(null,report,now+86400000)[3].state,'unknown');
 });
+test('partial server scans use dated health counts without clearing a restart or hiding named offers',async t=>{
+  const f=fixture(t),h=f.health,host=h.machines[2];
+  const source={key:'ts.packages',restart:null,counts:{at:now-120000,packages:17,security:0,fromList:true}};
+  host.readings.push(source);
+  const report=await scout.check({},{...f.deps,remote:async(_,op)=>{
+    assert.equal(op,'updates');
+    return {ok:true,out:'OS Ubuntu\nREBOOT-REQUIRED yes'};
+  }});
+  const summary=()=>agent.summary(report,h,now);
+  const card=()=>agent.dashboard(h,report,now)[3];
+  assert.match(summary(),/17 packages, 0 security labels.*2 min ago, names unknown.*restart pending/);
+  assert.match(card().notes.join(' '),/17 packages.*counts only.*Restart pending/);
+  assert.equal(card().state,'attention');
+  for(const bad of [{fromList:false},{security:18},{at:now+1},{at:now-86400000}]){
+    const saved=source.counts;
+    source.counts={...saved,...bad};
+    assert.match(summary(),/incomplete scan.*restart pending/);
+    assert.doesNotMatch(card().notes.join(' '),/counts only/);
+    source.counts=saved;
+  }
+  host.bootEstimate=now-60000;
+  assert.doesNotMatch(summary(),/17 packages/);
+  assert.doesNotMatch(card().notes.join(' '),/17 packages/);
+  host.bootEstimate=now-180000;
+  report.items.push({machine:'tradingserver',key:'tailscale',kind:'apt',level:'urgent'});
+  assert.match(summary(),/incomplete scan.*1 urgent.*1 access sensitive/);
+  assert.match(card().notes.join(' '),/Partial scan.*1 urgent.*remote access/);
+  assert.equal(card().minutes,0);
+});
 test('queued, unknown progress and unreadable updater state block maintenance',t=>{
   const {dir}=fixture(t),result=path.join(dir,'result');
   const idle=()=>require('../discord-work').updaterIdle(dir,result);
