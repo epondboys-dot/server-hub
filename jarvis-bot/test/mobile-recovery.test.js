@@ -27,6 +27,55 @@ test('Machines opens from overview and Hub, displays one read-only card per host
   assert.match(html,/p.key==='hub'&&data.maintenance/);
   assert.match(html,/data.maintenance\?\.length\?\[machineLink\(\)\]/);
 });
+test('Brain Home opens the paired dashboards and keeps Machines reachable before the first scan',()=>{
+  const nodes={},target=[],ctx={focus:{kind:'all'},data:{projects:[{key:'all',name:'Overview'}]},
+    layout:'tall',converse:false,go:f=>target.push(f.key||f.kind),fullBrain:()=>target.push('home'),
+    $:id=>nodes[id]||={setAttribute(key,value){this[key]=value;}}};
+  vm.runInNewContext(block('function dashboardTarget(', 'function closeCatalog('),ctx);
+  ctx.renderDashboards();
+  assert.equal(nodes['#dashboards'].hidden,false);
+  assert.equal(nodes['#homeTrading'].hidden,true);
+  assert.equal(nodes['#machineAlerts'].hidden,true);
+  nodes['#homeTrading'].onclick();
+  nodes['#homeMachines'].onclick();
+  ctx.data.projects.push({key:'trading',name:'Trading'});
+  ctx.data.maintenance=[{state:'attention'},{state:'unknown'},{state:'attention'}];
+  ctx.renderDashboards();
+  assert.equal(nodes['#homeTrading'].hidden,false);
+  assert.equal(nodes['#machineAlerts'].textContent,'2');
+  assert.match(nodes['#homeMachines']['aria-label'],/2 needing attention/);
+  for(const id of ['Trading','Agents','Library'])nodes['#home'+id].onclick();
+  ctx.focus.kind='machines';
+  ctx.renderDashboards();
+  assert.equal(nodes['#dashboards'].hidden,true);
+  ctx.openDashboard(ctx.dashboardTarget('Go home',ctx.data.projects));
+  ctx.data=null;
+  nodes['#homeMachines'].onclick();
+  assert.deepEqual(target,['machines','trading','agents','library','home']);
+});
+test('navigation matches only exact dashboard requests and available projects',()=>{
+  const ctx={};
+  vm.runInNewContext(block('function dashboardTarget(', 'function openDashboard('),ctx);
+  const projects=[{key:'trading',name:'Trading'},{key:'x3',name:'X3'},{key:'bridges-test',name:'Bridges Test'}];
+  for(const [q,destination] of [['Open the machines dashboard.','machines'],['Show me the trading desk','trading'],
+    ['go to X3','x3'],['Open Bridges Test','bridges-test'],['Open Brain Home','all'],['show agents','agents']]){
+    const f=ctx.dashboardTarget(q,projects);
+    assert.equal(f.key||f.kind,destination);
+  }
+  for(const q of ['open bridges','open machines and restart PA','pause desk','show trading losses','go to https://example.org','confirm update desk'])
+    assert.equal(ctx.dashboardTarget(q,projects),undefined,q);
+});
+test('dashboard shortcuts stay out of chat and speech, with private projects text only',async()=>{
+  const nodes={},opened=[],ctx={data:{projects:[{name:'X3',key:'x3'},{name:'Bridges',key:'bridges'}]},
+    $:id=>nodes[id]||={classList:{remove(){}}},unlockAudio(){},notice(){},openDashboard:f=>opened.push(f.key||f.kind)};
+  vm.runInNewContext(block('function dashboardTarget(', 'function openDashboard(')+block('async function askJarvis(', "$('#question').onfocus"),ctx);
+  await ctx.askJarvis('open machines',true);
+  await ctx.askJarvis('open X3',true);
+  await ctx.askJarvis('open Bridges',true);
+  await ctx.askJarvis('open X3');
+  await ctx.askJarvis('open Bridges');
+  assert.deepEqual(opened,['machines','x3','bridges']);
+});
 test('a missed poll keeps the view only within the active session and never replays messages',async()=>{
   const calls=[],nodes={},before={now:1};
   const ctx={token:'fixture',loading:false,remote:true,generation:1,deadline:Date.now()+60000,
@@ -86,7 +135,7 @@ test('a phone app switch keeps one pending answer silent, preserves the next dra
       document:{hidden:false},questionView:()=>null,headers:noop,go:noop,notice:noop,caption:noop,
       ackFor:()=> 'Working',md:(el,text)=>{el.textContent=text;},mentioned:()=>[],renderPanel:noop,
       unlockAudio:noop,AbortSignal,say:()=>spoken++,fetch:()=>{calls++;return new Promise(r=>{complete=r;});}};
-    vm.runInNewContext(block('async function askJarvis(', "$('#question').onfocus"),ctx);
+    vm.runInNewContext(block('function dashboardTarget(', 'function openDashboard(')+block('async function askJarvis(', "$('#question').onfocus"),ctx);
     const input=ctx.$('#question');
     const pending=ctx.askJarvis('first');
     input.value='next';

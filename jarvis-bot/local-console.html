@@ -109,6 +109,12 @@ body[data-layout=tall] #crumbs{display:none}
 .turn .full{margin-top:6px;font-size:13px;color:#b7cde3;white-space:pre-line}
 .muted{color:#7f97b4;font-size:12px}
 #grip{display:none}
+#dashboards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-bottom:12px}
+#dashboards button{position:relative;display:grid;justify-items:center;align-content:center;gap:5px;min-height:58px;padding:5px 0;
+  font:600 12px/1.2 system-ui;color:#e3f0ff;border:1px solid #24476f;border-radius:10px;background:#0a1d36;cursor:pointer}
+#dashboards svg{width:21px;height:21px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#dashboards button:is(:hover,:focus-visible){border-color:var(--accent);background:#113254}
+#machineAlerts{position:absolute;right:4px;top:3px;min-width:16px;padding:1px 3px;border-radius:9px;background:#ff9daf;color:#20091a;font-size:11px}
 #sheet h1{font-size:22px;line-height:1.2;margin:8px 0;letter-spacing:-.3px}
 #sheet h2{display:flex;align-items:center;gap:10px;font:600 10.5px/1.5 ui-monospace,monospace;letter-spacing:1.6px;text-transform:uppercase;color:#7fe4ff;margin:20px 0 4px}
 #sheet h2:after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#2a5a85,transparent)}
@@ -204,7 +210,15 @@ body[data-focus=all] #ring{opacity:1}
 body[data-layout=tall] #sheet{left:0;right:0;width:auto;top:auto;bottom:var(--dock-h,76px);max-height:min(58dvh,calc(100dvh - var(--dock-h,76px) - 130px));
   border-radius:16px 16px 0 0;border-bottom:0;padding:2px 16px 12px;transition:max-height .35s ease;background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631f2,#030a18f7)}
 body[data-layout=tall] #sheet.min{max-height:130px;overflow:hidden}
-body[data-layout=tall][data-focus=machines] #sheet:not(.min){max-height:min(76dvh,calc(100dvh - var(--dock-h,76px) - 120px))}
+body[data-layout=tall][data-focus=all] #sheet.min{max-height:160px}
+body[data-layout=tall] #sheet.min #dashboards{margin-bottom:6px}
+body[data-layout=tall] #sheet.min #dashboards:not([hidden]) ~ #phase{display:none}
+@media(max-width:350px){#dashboards button{font-size:11px}}
+@media(max-width:660px){
+  body[data-layout=wide] #dashboards{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body[data-layout=wide] #dashboards button{min-height:44px}
+}
+body[data-layout=tall][data-focus=machines] #sheet:not(.min){max-height:min(76dvh,calc(100dvh - var(--dock-h,76px) - var(--stage-t,56px) - 76px))}
 body[data-layout=tall][data-focus=machines] .machine{padding:9px 11px;margin:7px 0}
 body[data-layout=tall][data-focus=machines] .machine p{margin:3px 0}
 body[data-layout=tall] #sheet.min :is(#answer,#sections,#viewer,#budget){display:none}
@@ -228,6 +242,7 @@ body[data-layout=tall] .brand b{letter-spacing:3px;font-size:13px}
 body[data-layout=tall] #level{width:72px}
 body[data-layout=tall] #login{place-items:end center;padding-bottom:calc(env(safe-area-inset-bottom) + 20px)}
 body[data-layout=tall] #tools button{width:34px;height:34px}
+body[data-layout=tall]:not([data-focus=all]) #tools{flex-direction:row;align-items:center;bottom:calc(var(--tools-b,0px) + 12px)}
 /* Phone on its side: brain on the left, panel and chat in one column on the right. */
 body[data-layout=wide]{--col:min(46vw,430px)}
 body[data-layout=wide] header{padding-top:calc(env(safe-area-inset-top) + 4px);padding-bottom:4px}
@@ -244,8 +259,8 @@ body[data-layout=wide] #tools{flex-direction:row}
 body[data-layout=wide] #tools button{width:34px;height:34px}
 body[data-layout=wide] #login{place-items:center end;padding-right:calc(env(safe-area-inset-right) + 16px)}
 @media (prefers-reduced-motion:reduce){.lab{transition:none}#sheet{transition:none}#ring i,#ring b{animation:none}#work i{animation:none}}
-#tools #fullBrain{width:auto;padding:0 9px;min-height:36px;font:600 12px system-ui;background:#10324b}
-body[data-focus=all] #fullBrain{display:none}
+#tools #fullBrain{width:auto;padding:0 9px;min-height:44px;font:600 12px system-ui;background:#10324b}
+body[data-focus=all]:not(.bare) #fullBrain,body[data-focus=all][data-layout=tall] #fullBrain{display:none}
 #catalog{color:#e3f5ff;border:1px solid #34628a;border-radius:20px;width:min(850px,96vw);max-height:89dvh;height:89dvh;background:#061327;padding:0;overflow:hidden}
 #catalog::backdrop{background:#010613d9}
 #catalog[open]{display:flex;flex-direction:column}
@@ -302,7 +317,7 @@ body[data-focus=all] #fullBrain{display:none}
 </form>
 <dialog id="catalog" aria-labelledby="catalogTitle">
   <div id="catalogTop">
-    <div><button class="btn" id="catalogBack">‹ Back</button><h2 id="catalogTitle">Library</h2><button class="btn" id="catalogHome">Full Brain</button></div>
+    <div><button class="btn" id="catalogBack">‹ Back</button><h2 id="catalogTitle">Library</h2><button class="btn" id="catalogHome">Home</button></div>
     <input maxlength="80" id="catalogSearch" type="search" autocomplete="off" aria-label="Search files and links" placeholder="Search names, types, task IDs and links">
     <div><select id="catalogProject" aria-label="Project"></select><select id="catalogType" aria-label="File type"></select></div>
     <div><button type="button" class="btn" id="insideDocs" hidden>Search inside documents</button><small id="insideStatus" role="status"></small></div>
@@ -312,6 +327,12 @@ body[data-focus=all] #fullBrain{display:none}
 </dialog>
 <aside id="sheet" hidden>
   <button id="grip" aria-label="Expand details"></button>
+  <nav id="dashboards" aria-label="Brain Home dashboards" hidden>
+    <button id="homeMachines" style="--accent:#72e4ff"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.1M7 17h.1M12 7h5M12 17h5"/></svg>Machines<span id="machineAlerts" hidden></span></button>
+    <button id="homeTrading" style="--accent:#63efac"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M6 15l5-6 4 3 6-7M15 5h6v6"/></svg>Trading</button>
+    <button id="homeAgents" style="--accent:#bba5ff"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 4a4 4 0 0 1 0 8M18 14q4 1 4 6"/></svg>Agents</button>
+    <button id="homeLibrary" style="--accent:#ffd27a"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h4v16H3zM7 4h5v16H7zM14 5l4-1 4 15-4 1zM3 8h9M3 16h9"/></svg>Library</button>
+  </nav>
   <span id="phase" class="tag"></span>
   <h1 id="title"></h1>
   <p id="answer"></p>
@@ -340,7 +361,7 @@ body[data-focus=all] #fullBrain{display:none}
 <div id="caption" aria-live="polite"><small id="capYou"></small><p id="capJarvis"></p><span class="tip">Tap the orb to talk</span></div>
 <button id="converseX" class="hbtn" aria-label="Leave the conversation" title="Leave (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <div id="tools" hidden role="toolbar" aria-label="Brain view">
-  <button id="fullBrain" title="Return to the overview">Full Brain</button>
+  <button id="fullBrain" title="Return to Brain Home">Home</button>
   <button id="zin" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button id="recenter" aria-label="Recenter the view" title="Recenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
@@ -440,6 +461,9 @@ function lock(reason='',revoke=true){
   $('#work').hidden=true;$('#work').title='';$('#work').removeAttribute('aria-label');$('#workText').textContent='';$('#network').hidden=true;document.body.classList.remove('working');
   document.body.dataset.focus='all';
   deskLoading=false;deskResult='';
+  $('#dashboards').hidden=true;
+  $('#machineAlerts').textContent='';
+  $('#homeMachines').removeAttribute('aria-label');
   generation++;token='';data=null;selected='all';mode='status';loading=false;paired=false;
   focus={kind:'all'};labelsFor=null;nodes=[];childDirty=true;flyHome();
   $('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#back').hidden=$('#tools').hidden=$('#panelBtn').hidden=true;$('#login').hidden=false;
@@ -811,6 +835,8 @@ function measureStage(){
   if(layout==='desk'){if(sh)r=sh.left-10;if(dk)b=dk.top-6;}
   else if(layout==='tall'){b=Math.min(sh&&sh.height>6?sh.top:H,dk?dk.top:H)-4;}
   else{if(!bare&&!conv)r=Math.min(sh?sh.left:W,dk?dk.left:W)-8;b=conv&&dk?dk.top-6:H-4;}
+  // The camera needs a minimum stage. The toolbar must fit the actual gap above the sheet.
+  body.style.setProperty('--tools-b',Math.round(H-b)+'px');
   if(r-l<120)r=l+120;if(b-t<120)b=t+120;
   const moved=Math.abs(r-stage.r)+Math.abs(b-stage.b)+Math.abs(t-stage.t)>2;
   stage={l,t,r,b};
@@ -988,7 +1014,7 @@ $('#back').onclick=back;
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#catalog').open&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
-  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep',machines:'Machines'}[f.kind]||'';
+  return {all:'Home',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep',machines:'Machines'}[f.kind]||'';
 }
 function renderCrumbs(){
   const trail=[{kind:'all'}];
@@ -996,7 +1022,7 @@ function renderCrumbs(){
   else if(focus.kind!=='all')trail.push(focus);
   $('#crumbs').replaceChildren(...trail.map(f=>{
     const b=element('button',f.kind==='node'?f.node.name.split(' · ')[0]:nameOf(f));
-    b.onclick=()=>{if(f!==focus)go(f);};return b;
+    b.onclick=()=>{if(f.kind==='all')fullBrain();else if(f!==focus)go(f);};return b;
   }));
 }
 // ── labels: project the anchors to the screen every frame ──
@@ -1413,6 +1439,42 @@ function fullBrain(){
 }
 $('#fullBrain').onclick=fullBrain;
 $('#catalogHome').onclick=fullBrain;
+// Navigate within the paired snapshot. No remote URLs, desk commands or refreshes.
+function dashboardTarget(text,projects){
+  const q=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.?!]+$/,'');
+  const match=/^(?:open|show(?: me)?|go to) (?:the )?(.+?)(?: dashboard)?$/.exec(q);
+  if(q==='go home')return {kind:'all'};
+  if(!match)return;
+  const name=match[1];
+  if(name==='home'||name==='brain home')return {kind:'all'};
+  if(['machines','library','agents','sweep'].includes(name))return {kind:name};
+  const key=name==='trading desk'?'trading':name;
+  const p=projects.find(p=>p.key!=='all'&&(p.key===key||p.name.toLowerCase()===key));
+  if(p)return {kind:'project',key:p.key};
+}
+function openDashboard(next){
+  if(!data||!next)return;
+  if(next.kind==='project'&&!data.projects.some(p=>p.key===next.key))return;
+  if(converse)setConverse(false);
+  if(next.kind==='all')return fullBrain();
+  if(layout!=='tall'&&document.body.classList.contains('bare'))setBare(false);
+  go(next);
+}
+function renderDashboards(){
+  const nav=$('#dashboards');
+  nav.hidden=focus.kind!=='all';
+  if(nav.hidden)return;
+  $('#homeTrading').hidden=!data.projects.some(p=>p.key==='trading');
+  const count=(data.maintenance||[]).filter(m=>m.state==='attention').length;
+  const badge=$('#machineAlerts');
+  badge.hidden=!count;
+  badge.textContent=count?String(count):'';
+  $('#homeMachines').setAttribute('aria-label',count?'Machines, '+count+' needing attention':'Machines');
+}
+$('#homeMachines').onclick=()=>openDashboard({kind:'machines'});
+$('#homeTrading').onclick=()=>openDashboard({kind:'project',key:'trading'});
+$('#homeAgents').onclick=()=>openDashboard({kind:'agents'});
+$('#homeLibrary').onclick=()=>openDashboard({kind:'library'});
 function closeCatalog(){
   const dlg=$('#catalog');
   if(dlg.open){clearAsset();dlg.close();}
@@ -1550,6 +1612,7 @@ function machinePanel(rows){
 }
 function renderPanel(){
   if(!data)return;
+  renderDashboards();
   const out=[],f=focus;
   const page=data.projects.find(p=>p.key===(f.kind==='project'?f.key:f.kind==='node'&&f.parent.kind==='project'?f.parent.key:'all'))||data.projects[0];
   const [phase,title,brief,...items]=page.view;
@@ -1662,7 +1725,7 @@ function renderPanel(){
     $('#title').textContent='Machine maintenance';
     const machines=data.maintenance||[];
     const alerts=machines.filter(m=>m.state==='attention').map(m=>m.name);
-    $('#answer').textContent=alerts.length?'Needs attention · '+alerts.join(', '):'Latest saved checks. A partial scan can miss updates.';
+    $('#answer').textContent=!machines.length?'No saved checks yet.':alerts.length?'Needs attention · '+alerts.join(', '):'Latest saved checks. A partial scan can miss updates.';
     out.push(...machinePanel(data.maintenance||[]));
   }else if(f.kind==='sweep'){
     // Dec 16 (owner): the file sweep. Listed only; the owner helps sort before anything is copied.
@@ -1856,6 +1919,13 @@ function mentioned(text){
 async function askJarvis(q,spoken=false){
   unlockAudio();
   $('#micline').classList.remove('keep');$('#micline').hidden=true;
+  const next=dashboardTarget(q,data.projects);
+  if(next){
+    // Like a tap, navigation adds no chat history and never speaks the project name.
+    $('#bubble').classList.remove('thinking');$('#bubble').textContent=$('#heard').textContent='';
+    if(spoken&&['x3','bridges','bridges-test'].includes(next.key))return notice('Type this project name to open it.');
+    openDashboard(next);return;
+  }
   $('#heard').textContent=(spoken?'You said: ':'You: ')+'“'+q+'”';
   chat.push({who:'you',text:q});
   const local=questionView(q,data.projects,selected);
