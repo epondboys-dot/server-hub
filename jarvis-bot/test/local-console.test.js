@@ -253,6 +253,7 @@ test('Brain desk only runs three approved reads and checks scope before releasin
   const {origin,key,close}=await start({read:async()=>active?read():{projects:[]},deskRead:async view=>{
     calls.push(view);
     if(view==='report')active=false;
+    if(view==='research')return {text:'**Paper only**',panel:{rules:[]}};
     return '**Paper only**';
   }});
   t.after(close);
@@ -262,9 +263,10 @@ test('Brain desk only runs three approved reads and checks scope before releasin
   assert.equal((await post({view:'report',command:'start'})).status,400);
   const response=await post({view:'research'});
   assert.equal(response.status,200);
-  assert.equal((await response.json()).text,'Paper only');
+  assert.deepEqual(await response.json(),{text:'Paper only',panel:{rules:[]}});
+  assert.deepEqual(await (await post({view:'status'})).json(),{text:'Paper only'});
   assert.equal((await post({view:'report'})).status,403);
-  assert.deepEqual(calls,['research','report']);
+  assert.deepEqual(calls,['research','status','report']);
 });
 test('research view uses status only, excludes raw output and handles older versions',async()=>{
   const {brainRead}=require('../desk');

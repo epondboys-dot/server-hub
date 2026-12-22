@@ -155,9 +155,11 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       try{
         const inScope=async()=> (await read()).projects?.some(p=>p.key==='trading')&&live();
         if(!await inScope())return send(403);
-        const text=await (deskRead?deskRead(body.view):require('./desk').brainRead(loadEnv(path.join(home,'.jarvis-bot.env'),{required:true}),body.view));
+        const result=await (deskRead?deskRead(body.view):require('./desk').brainRead(loadEnv(path.join(home,'.jarvis-bot.env'),{required:true}),body.view,undefined,body.view==='research'));
         if(!await inScope())return send(403);
-        return send(200,JSON.stringify({text:text.replaceAll('**','').slice(0,4000)}),'application/json');
+        const text=typeof result==='string'?result:result.text;
+        const panel=body.view==='research'&&result.panel;
+        return send(200,JSON.stringify({text:text.replaceAll('**','').slice(0,4000),...(panel?{panel}:{})}),'application/json');
       }catch{return send(503);}
       finally{deskBusy=false;}
     }

@@ -1,0 +1,92 @@
+'use strict';
+require('./isolate-home');
+const test=require('node:test'),assert=require('node:assert/strict');
+const watch=require('../desk-research'),{snapshot}=require('../research-panel');
+const {brainRead}=require('../desk');
+function sample(){
+  const ids=Object.keys(watch.ruleNames),symbols=['AAPL','SPY','QQQ'];
+  const start=Date.parse('2026-12-21T22:35Z');
+  const research={weekUntil:start+604800000,enabled:true,cryptoActive:true,active:true,halts:true,selfTest:{passed:true},
+    report:{sources:{news:{checks:6,ok:3,misses:0}},validation:{news:{streak:3,at:start+1000}}},
+    continuity:{live:symbols.map(symbol=>({symbol,state:'gap',samples:11,age:1,longest:162,rechecks:2})),
+      sessions:['2026-12-22','2026-12-21'].map(date=>({date,checks:symbols.map(symbol=>({symbol,state:'covered',longest:60}))})),covered:2},
+    feeds:[],parallel:{from:start,rows:ids.map(id=>({id,checks:10,evaluated:7,signals:3,entries:2,exits:2,stops:0,expired:1,
+      missing:0,pending:false,holding:false,blocked:false,wins:1,net:-20,stress:-60,drawdown:26}))},
+    standings:{state:'observed',from:start,before:Date.parse('2026-12-30T00:00Z'),windows:2,minDays:6,minExits:10,
+      rows:ids.map((id,i)=>({id,days:6,exits:10,missing:0,drawdown:10,net:100,stress:i===8?10:30,rank:i===8?null:1,delta:i===8?null:20})),
+      paired:ids.slice(0,8).map(id=>({id,state:'observed',days:6,exits:10,baseline:10,delta:20,withoutBest:12,ahead:4,behind:2}))}};
+  return {running:true,hardOff:false,desk:{mode:'paper',reader:'webull',stockSource:'webull',stopped:false,research}};
+}
+
+test('one paper status read provides the panel and preserves the plain-text reader',async()=>{
+  const j=sample(),calls=[];
+  const read=async(_,kind)=>{calls.push(kind);return {ok:true,out:JSON.stringify(j)};};
+  const {text,panel}=await brainRead({},'research',read,true);
+  assert.deepEqual(calls,['status']);
+  assert.equal(await brainRead({},'research',read),text);
+  assert.equal(panel.rules.length,9);
+  assert.equal(panel.matched.length,8);
+  assert.equal(panel.matched[0].withoutBest,12);
+  assert.equal(panel.quotes.length,3);
+  assert.equal(panel.sessions.length,2);
+  assert.match(panel.investigation,/AAPL 2\/3/);
+  assert.equal(panel.validation[0].streak,3);
+  j.desk.stopped=true;
+  assert.deepEqual(snapshot(j).quotes,[]);
+  assert.equal(snapshot(j).investigation,'');
+  j.desk.mode='live';
+  assert.equal(snapshot(j),null);
+});
+
+test('malformed sessions, rules, counters and non-public fields never reach the tiles',()=>{
+  const j=sample(),s=j.desk.research;
+  s.continuity.sessions[0].date='2026-02-31';
+  s.continuity.live[0].rechecks=4;
+  s.report.sources.news.checks=2;
+  s.report.sources.private={ok:2,checks:3,misses:1};
+  s.parallel.rows[1].id='private';
+  s.standings.paired[1].delta=999;
+  Object.assign(s,{private:'private',url:'https://private.invalid'});
+  const p=snapshot(j);
+  for(const k of ['quotes','sessions','matched','rules','sources','validation'])assert.deepEqual(p[k],[]);
+  assert.doesNotMatch(JSON.stringify(p),/private/);
+});
+
+test('rechecks remain visible after a relapse and cannot transfer to another week',()=>{
+  const j=sample(),s=j.desk.research;
+  s.observationOnly=true;
+  Object.assign(s.report.sources.news,{misses:1,checks:7});
+  s.report.validation.news.streak=0;
+  const p=snapshot(j);
+  assert.match(p.alerts.join(' '),/entries locked/);
+  assert.match(p.alerts.join(' '),/News 0\/3/);
+  s.weekUntil+=604800000;
+  assert.deepEqual(snapshot(j).validation,[]);
+  s.active=false;
+  assert.deepEqual(snapshot(j).quotes,[]);
+  assert.equal(snapshot(j).sessions.length,2);
+});
+
+test('three timely intervals end the alert without removing original gap evidence or missing prices',()=>{
+  const j=sample(),s=j.desk.research;
+  for(const r of s.continuity.live)r.rechecks=3;
+  s.observationOnly=true;
+  const p=snapshot(j);
+  assert.equal(p.investigation,'');
+  assert.match(p.alerts.join(' '),/entries locked/);
+  assert.ok(p.quotes.every(r=>r.state==='gap'&&r.rechecks===3));
+  Object.assign(s.continuity.live[0],{state:'stale',age:151,rechecks:null});
+  assert.match(snapshot(j).alerts.join(' '),/150s old on AAPL/);
+});
+
+test('unpriced examples suppress money and a missing comparator withholds all matched deltas',()=>{
+  const j=sample(),s=j.desk.research;
+  Object.assign(s.parallel.rows[0],{exits:1,missing:1,blocked:true});
+  s.standings.rows.at(-1).missing=1;
+  for(const r of s.standings.rows)Object.assign(r,{rank:null,delta:null});
+  for(const r of s.standings.paired)Object.assign(r,{state:'gap',days:0,exits:0,baseline:0});
+  const p=snapshot(j);
+  assert.equal(p.rules[0].stress,null);
+  assert.equal(p.matched.length,8);
+  assert.ok(p.matched.every(r=>r.state==='gap'&&!('delta' in r)));
+});

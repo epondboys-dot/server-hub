@@ -282,6 +282,39 @@ body[data-focus=all]:not(.bare) #fullBrain,body[data-focus=all][data-layout=tall
 #catalogTop .btn,.exploreFiles{min-height:44px}
 .exploreFiles{width:100%;margin:10px 0;color:#97efff}
 @media(max-width:600px){#catalog{max-width:100vw;width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}}
+#researchLab{width:min(820px,96vw);height:min(840px,90dvh);max-height:90dvh;max-width:100vw;padding:0;border:1px solid #28536b;border-radius:20px;background:#061222;color:#e8f4ff;overflow:hidden}
+#researchLab[open]{display:flex;flex-direction:column}
+#researchLab::backdrop{background:#010610df}
+#researchLab button,.files .researchLaunch{min-height:44px;cursor:pointer;color:#a5f5db;border:1px solid #295b60;background:#0b2c36;border-radius:10px;font:600 13px system-ui;padding:8px 12px}
+.files .researchLaunch{display:flex;justify-content:space-between;align-items:center}
+#researchLab button:disabled{opacity:.55}
+#researchLab button:focus-visible{outline:2px solid white;outline-offset:-3px}
+.labHead{padding:16px 20px 0;background:linear-gradient(115deg,#0c2638,#071527);border-bottom:1px solid #23415b}
+.labBar,.labLine{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.labBar>span{font:600 11px ui-monospace,monospace;letter-spacing:1.2px;color:#79dfbe}
+#labTitle{font-size:clamp(20px,4vw,27px);margin:12px 0 3px;letter-spacing:-.6px}
+#labTime,.labNote,.labLine small{font:13px/1.5 system-ui;color:#a9bfd7}
+#labTabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:14px}
+#labTabs button{font-size:13px;background:none;border:none;border-bottom:3px solid transparent;color:#a6bbd1;padding:0 2px;border-radius:0}
+#labTabs button[aria-pressed=true]{color:#92f5d0;border-color:#66e6b8}
+#labContent{padding:16px 20px 36px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-width:thin}
+.labGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px}
+.labTile{background:#0a1c32;padding:14px;border-radius:12px;border:1px solid #1b3852}
+.labTile b{font-size:14px}
+.labTile p{margin:6px 0 0}
+.labLine strong{color:#81ecd0;font:600 13px/1.45 ui-monospace,monospace;text-align:right}
+.labTile.warn{border-color:#634938;background:#261f22}
+.labTile.warn strong{color:#ffcb8c}
+.labMeter{height:5px;border-radius:6px;background:#193851;margin-top:12px;overflow:hidden}
+.labMeter i{display:block;height:100%;background:#5adabb}
+.warn .labMeter i{background:#ffc177}
+#labContent h3{font-size:15px;margin:18px 0 9px}
+#labContent h3:first-child{margin-top:0}
+@media(max-width:600px),(max-height:540px){
+ #researchLab{width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+ .labHead{padding:8px 12px 0}#labContent{padding:12px 12px 30px}
+}
+@media(max-height:540px){#labTitle{display:none}.labHead{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center}#labTabs{margin:0;grid-row:2;grid-column:1/-1}}
 </style>
 <canvas id="gl" aria-hidden="true"></canvas>
 <div id="veil"></div>
@@ -315,6 +348,15 @@ body[data-focus=all]:not(.bare) #fullBrain,body[data-focus=all][data-layout=tall
   <div id="error" role="alert"></div>
 </div>
 </form>
+<dialog id="researchLab" aria-labelledby="labTitle">
+  <div class="labHead">
+    <div class="labBar"><button id="labBack">‹ Trading</button><span>PAPER ONLY</span><button id="labRefresh">Refresh</button></div>
+    <h2 id="labTitle">Research intelligence</h2>
+    <div id="labTime" role="status"></div>
+    <div id="labTabs" role="group" aria-label="Research sections"></div>
+  </div>
+  <div id="labContent" tabindex="0"></div>
+</dialog>
 <dialog id="catalog" aria-labelledby="catalogTitle">
   <div id="catalogTop">
     <div><button class="btn" id="catalogBack">‹ Back</button><h2 id="catalogTitle">Library</h2><button class="btn" id="catalogHome">Home</button></div>
@@ -455,6 +497,7 @@ function stopVoice(){
   stopAudio();
 }
 function lock(reason='',revoke=true){
+  closeLab();
   closeCatalog();release(revoke);clearAsset();stopVoice();
   if(converse)setConverse(false);
   pendingAsk=null;chat.length=0;caption('','');thinking=0;$('#bubble').classList.remove('thinking');
@@ -986,6 +1029,7 @@ function focusIndex(){
   return -1;
 }
 function go(next,{fly=true,keepMode=false}={}){
+  closeLab();
   closeCatalog();clearAsset();
   if(!keepMode&&next.kind!=='node')mode='status';
   focus=next;childDirty=true;labelsFor=null;
@@ -1011,7 +1055,7 @@ function back(){
   else if(focus.kind!=='all'){mode='status';go({kind:'all'});}
 }
 $('#back').onclick=back;
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#catalog').open&&document.activeElement!==$('#question'))back();});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#catalog').open&&!$('#researchLab').open&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
   return {all:'Home',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep',machines:'Machines'}[f.kind]||'';
@@ -1399,6 +1443,156 @@ function timeline(events){
   return events.length?events.map(([at,name,id,label])=>row(name+' · '+id,new Date(at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),label,/issue|failed|interrupted/i.test(label)))
     :[element('p','No recent dated milestones.')];
 }
+let labData=null,labPage='Quotes',labTimer,labRequest;
+function labButton(){
+  const box=element('div','','files'),button=element('button','Research intelligence','researchLaunch');
+  button.append(element('span','↗'));button.disabled=deskLoading;
+  button.onclick=()=>{
+    if(!token||deskLoading||!data?.projects.some(p=>p.key==='trading'))return;
+    labPage='Quotes';
+    $('#researchLab').showModal();
+    $('#labBack').focus();
+    loadLab();
+  };
+  box.append(button);return box;
+}
+function closeLab(){
+  clearTimeout(labTimer);
+  labRequest?.abort();labRequest=null;labData=null;
+  const dlg=$('#researchLab');
+  if(!dlg.open)return;
+  dlg.close();
+  $('#labTime').textContent='';
+  $('#labContent').replaceChildren();
+  $('#labTabs').replaceChildren();
+  $('.researchLaunch')?.focus({preventScroll:true});
+}
+function renderLab(){
+  const target=$('#labContent'),p=labData;
+  if(!p)return;
+  const scroll=target.scrollTop;
+  target.replaceChildren();
+  const note=t=>target.append(element('p',t,'labNote'));
+  function group(title){
+    const grid=element('div','','labGrid');
+    target.append(element('h3',title),grid);
+    return (label,value,detail='',warn=false,ratio=null)=>{
+      const tile=element('div','','labTile'+(warn?' warn':'')),line=element('div','','labLine');
+      line.append(element('b',label),element('strong',value));
+      tile.append(line);
+      if(detail)tile.append(element('p',detail,'labNote'));
+      if(ratio!=null){
+        const bar=element('div','','labMeter'),fill=element('i','');
+        fill.style.width=Math.min(100,Math.max(0,100*ratio))+'%';
+        bar.append(fill);tile.append(bar);
+      }
+      grid.append(tile);
+    };
+  }
+  const usd=n=>(n<0?'−':'')+'$'+(Math.abs(n)/100).toFixed(2);
+  if(labPage==='Quotes'){
+    const current=group('Current session');
+    if(!p.quotes.length)note('Current quote timing is unavailable outside an active session or on an older desk.');
+    for(const r of p.quotes)current(r.symbol,r.state,r.samples?r.samples+' distinct · '+r.age+'s old · longest wait '+r.longest+'s'+
+      (r.rechecks!=null?' · '+r.rechecks+'/3 timely intervals after gap':''):'Waiting for a usable quote',r.state!=='tracking');
+    if(p.sessions.length){
+      const n=p.sessions.filter(day=>day.checks.every(c=>c.state==='covered')).length;
+      const sessions=group('Completed sessions · '+n+'/2 covered');
+      for(const day of p.sessions){
+        const covered=day.checks.filter(c=>c.state==='covered').length;
+        sessions(day.date,covered+'/3 symbols',day.checks.map(c=>c.symbol+' '+c.state+(c.longest?' ('+c.longest+'s)':'')).join(' · '),covered<3,covered/3);
+      }
+    }else note('No verified session history.');
+    note('A wait over 150 seconds leaves a gap. Later quotes cannot replace missing exits or release a lock.');
+    const safety=group('Safety checks');
+    safety('Last Stop drills',p.drills,p.alerts.join(' · '),p.drills!=='Passed'||!!p.alerts.length);
+  }else if(labPage==='Rules'){
+    const rules=group('Current paper study · '+p.rules.length+' rules');
+    if(!p.rules.length)note('No verified comparison records yet.');
+    for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · totals withheld':
+      r.exits?'Wins / exits · '+r.wins+' / '+r.exits+' · '+usd(r.stress)+' at double costs':'No closed examples',
+      r.missing>0||r.state==='Locked');
+    const pairs=group('Shared exit days vs No filter');
+    if(!p.matched.length)note('Matched evidence unavailable. Check the desk version and study records.');
+    for(const r of p.matched)pairs(r.name,r.state==='gap'?'Withheld':r.days+' days',
+      r.state==='gap'?'Incomplete rule or baseline':r.state==='observed'?
+        r.ahead+' ahead · '+r.behind+' behind · '+(r.days-r.ahead-r.behind)+' tied · '+usd(r.delta)+' difference · '+usd(r.withoutBest)+' without best day':
+        r.exits+' rule exits · '+r.baseline+' baseline exits',r.state==='gap');
+    note('Prior days only. Six shared days and ten exits each required. Daily differences include double costs. Entries can differ.');
+  }else if(labPage==='Sources'){
+    const sources=group('Scheduled checks this week');
+    if(!p.sources.length)note('Waiting for source counters.');
+    for(const r of p.sources)sources(r.label,r.ok+'/'+r.checks,r.misses?r.misses+' consecutive misses':'Latest check passed',r.misses>0,r.ok/r.checks);
+    note('A valid empty search counts as a response. Source coverage cannot verify a claim.');
+    const windows=group('Follow-up windows · last seven days');
+    if(!p.windows.length)note('Waiting for scheduled observations.');
+    for(const w of p.windows)windows(w.symbol,w.graded+' measured',w.pending+' pending · '+w.missing+' missing · '+w.skipped+' skipped · '+w.invalid+' invalid',!!(w.invalid+w.missing));
+  }else{
+    const checks=group('Automatic rechecks');
+    if(p.investigation)checks('Investigation','Monitoring',p.investigation,true);
+    for(const v of p.validation)checks(v.label,v.streak+'/3',v.streak===3?'Three successful checks in a row':'Waiting for fresh scheduled evidence',v.streak<3,v.streak/3);
+    if(!p.validation.length&&!p.investigation)note('No recorded rechecks this week.');
+    note('Jarvis checks whether the source responds again after repeated misses. A pass does not establish the cause or authorize changes.');
+    const alerts=group('Needs review');
+    for(const a of p.alerts)alerts(a,'Check','',true);
+    if(!p.alerts.length)note('No reported warnings in this snapshot.');
+  }
+  target.scrollTop=scroll;
+}
+async function loadLab(){
+  const dlg=$('#researchLab'),time=$('#labTime'),body=$('#labContent');
+  if(!dlg.open||!token||labRequest||document.hidden)return;
+  clearTimeout(labTimer);
+  const gen=generation,controller=labRequest=new AbortController();
+  const valid=()=>controller===labRequest&&gen===generation&&dlg.open;
+  const timeout=setTimeout(()=>controller.abort(),35000);
+  $('#labRefresh').disabled=true;
+  time.textContent=labData?'Refreshing snapshot…':'Checking the paper desk…';
+  try{
+    const res=await fetch('/desk',{method:'POST',headers:headers({'Content-Type':'application/json'}),
+      body:JSON.stringify({view:'research'}),signal:controller.signal});
+    if(!res.ok)throw Error();
+    const {panel}=await res.json();
+    if(!valid())return;
+    if(!panel)throw Error();
+    labData=panel;
+    time.textContent=panel.state+' · read '+new Date().toLocaleTimeString();
+    if(!$('#labTabs').children.length){
+      for(const name of ['Quotes','Rules','Sources','Checks']){
+        const b=element('button',name);
+        b.setAttribute('aria-pressed',String(name===labPage));
+        b.onclick=()=>{
+          labPage=name;
+          for(const other of $('#labTabs').children)other.setAttribute('aria-pressed',String(other===b));
+          body.scrollTop=0;renderLab();
+        };
+        $('#labTabs').append(b);
+      }
+    }
+    renderLab();
+  }catch{
+    if(!valid())return;
+    labData=null;
+    body.replaceChildren(element('p','No verified paper snapshot. Try Refresh or check Research status in Trading.'));
+    time.textContent='Research unavailable';
+  }finally{
+    clearTimeout(timeout);
+    if(valid()){
+      labRequest=null;$('#labRefresh').disabled=false;
+      labTimer=setTimeout(loadLab,60000);
+    }
+  }
+}
+$('#labBack').onclick=closeLab;
+$('#researchLab').oncancel=e=>{e.preventDefault();closeLab();};
+$('#labRefresh').onclick=loadLab;
+document.addEventListener('visibilitychange',()=>{
+  if(!$('#researchLab').open)return;
+  if(!document.hidden)return loadLab();
+  clearTimeout(labTimer);labRequest?.abort();labRequest=null;labData=null;
+  $('#labTime').textContent='Refresh paused';
+  $('#labContent').replaceChildren();
+});
 let deskResult='',deskLoading=false;
 function deskControls(){
   const box=element('div','','files'),out=element('p',deskResult);
@@ -1652,7 +1846,7 @@ function renderPanel(){
       const waiting=rows.filter(([,b,c])=>/ready to merge|needs? (?:your )?review|awaiting|approve|decide|confirm|waiting on you/i.test(b+' '+c));
       const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
       const desk=deskCard(p.key,data.deskUrl);
-      if(p.key==='trading')out.push(desk||element('p','Remote desk link unavailable.'),deskControls());
+      if(p.key==='trading')out.push(desk||element('p','Remote desk link unavailable.'),labButton(),deskControls());
       if(p.key==='hub'&&data.maintenance?.length)out.push(machineLink());
       add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
@@ -2198,6 +2392,7 @@ async function refresh(retried=false){
     const first=!data;
     next.receivedAt=Date.now();
     data=next;
+    if($('#researchLab').open&&!next.projects?.some(p=>p.key==='trading'))closeLab();
     if(first){$('#login').hidden=true;$('#sheet').hidden=$('#dock').hidden=$('#lock').hidden=$('#tools').hidden=$('#panelBtn').hidden=false;measureSoon();$('#hint').style.opacity='1';setTimeout(()=>$('#hint').style.opacity='0',6000);
       go(focus.kind==='all'?{kind:'all'}:focus,{fly:true,keepMode:true});if(paired)rememberDevice();}
     else{noteChanges();childDirty=true;labelsFor=null;if(focus.kind!=='chat')renderPanel();}
