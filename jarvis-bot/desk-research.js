@@ -32,6 +32,47 @@ function simulation(s){
     v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason].filter(Boolean).join(' · ');
   return {text,warning:v.missing?'unpriced stock simulations '+v.missing:''};
 }
+function renewal(s){
+  if(typeof s?.autoRenew!=='boolean')return '';
+  const label={waiting:'awaiting verification',failed:'safety checks blocked renewal',
+    renewed:'renewed',finished:'finished'};
+  const state=Object.hasOwn(label,s.renewal)?' · '+label[s.renewal]:'';
+  return 'Weekly renewal '+(s.autoRenew?'on':'off')+state;
+}
+function performance(row){
+  const p=row?.report, v=row?.shadow;
+  if(!Number.isSafeInteger(row?.weekUntil)||row.weekUntil<=0||row.weekUntil>8640000000000000)return '';
+  const end=new Date(row.weekUntil).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const lines=[(row.complete?'Paper week':'Paper run')+' ending '+end+' ET'];
+  if(!p)lines.push('No scheduled observations');
+  else if([p.attempts,p.failures,p.recent,p.stocks,p.aligned,p.crypto].every(count)&&
+    p.stocks+p.crypto===p.attempts&&p.failures<=p.attempts&&p.recent<=p.stocks&&p.aligned<=p.crypto){
+    lines.push(p.failures+'/'+p.attempts+' failed · stock data recent '+p.recent+'/'+p.stocks+' · crypto aligned '+p.aligned+'/'+p.crypto);
+    const sec=sources(row).find(r=>r.id==='filings');
+    lines.push(sec?'SEC fresh '+sec.ok+'/'+sec.checks:'SEC coverage unmeasured');
+  }else lines.push('Coverage totals unavailable');
+  const sim=simulation(row);
+  if(sim)lines.push(sim.text);
+  if(sim&&sim.text!=='Stock simulation unavailable'&&v.exits&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<1e9)
+    lines.push('Simulated net on closed examples $'+(v.netCents/100).toFixed(2)+' · excludes unpriced holds');
+  else lines.push('No verified closed result');
+  return lines.join('\n');
+}
+async function weeklyBrief(cfg,remote,now=Date.now(),dir=require('node:path').join(require('node:os').homedir(),'hub')){
+  const fs=require('node:fs'),path=require('node:path');
+  const file=path.join(dir,'paper-week-reported.txt');
+  let last=0;
+  try{last=Number(fs.readFileSync(file,'utf8'))||0;}catch(e){if(e.code!=='ENOENT')throw e;}
+  const reply=await remote(cfg,'status',12000);
+  if(!reply.ok)return null;
+  const j=JSON.parse(reply.out),s=j.desk?.research;
+  if(j.running!==true||j.desk?.mode!=='paper'||!Array.isArray(s?.history))return null;
+  const row=s.history.slice(-8).filter(r=>r?.complete===true&&Number.isSafeInteger(r.weekUntil)&&
+    r.weekUntil>last&&r.weekUntil<=now&&now-r.weekUntil<7*86400000).sort((a,b)=>b.weekUntil-a.weekUntil)[0];
+  if(!row)return null;
+  return {text:[performance(row),renewal(s)].filter(Boolean).join('\n'),
+    delivered:()=>fs.writeFileSync(file,String(row.weekUntil),{mode:0o600})};
+}
 function concerns(d){
   const s=d.research;
   if(!s?.weekUntil||!s.enabled)return [];
@@ -92,7 +133,10 @@ async function health(cfg,remote) {
     const j=JSON.parse(r.out),d=j.desk,s=d?.research;
     if(j.running!==true||!d)throw Error();
     if(!s?.weekUntil)return reading('info','no scheduled week');
-    if(!s.enabled)return reading('info','week ended');
+    if(!s.enabled){
+      if(['failed','waiting'].includes(s.renewal)&&renewal(s))return reading('warn',renewal(s));
+      return reading('info','week ended');
+    }
     const watch=concerns(d);
     if(watch.length)return reading(s.selfTest?.passed===false?'bad':'warn',watch.join(', '));
     if(!s.cryptoActive||d.stopped)return reading('info','paused');
@@ -100,4 +144,4 @@ async function health(cfg,remote) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={simulation,trials,summary,health,sources,concerns,sec,times};
+module.exports={performance,renewal,weeklyBrief,simulation,trials,summary,health,sources,concerns,sec,times};

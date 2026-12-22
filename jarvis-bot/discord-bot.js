@@ -1343,7 +1343,9 @@ async function morning(day) {
     health:async()=>{lastHealth=await collectHealth();return lastHealth;}
   });
   const home=await homeChannel();
-  await send(home,text,[],pocket.launcher(home.id));
+  const paper=await require('./desk-research').weeklyBrief(cfg,desk.remote).catch(()=>null);
+  await send(home,paper?text+'\n\n'+paper.text:text,[],pocket.launcher(home.id));
+  if(paper)paper.delivered();
   if(partial)return 'partial';
   await require('./operations-watch').ping(cfg,'MORNING');
 }

@@ -20,6 +20,42 @@ test('simulation distinguishes gaps from exits and never forwards raw desk field
   research.shadow={unavailable:true};
   assert.ok(watch.concerns(d).includes('stock simulation unavailable'));
 });
+test('weekly reports stay pending until delivered, reject stale data and never include provider text',async t=>{
+  const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'weekly-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const {research,remote,d,report}=fixture();
+  const row={complete:true,weekUntil:start,report,shadow:{checks:3,signals:2,entries:2,
+    exits:1,stops:0,expired:0,missing:1,holding:false,pending:false,blocked:true,netCents:-21,last:'private'}};
+  research.history=[row];
+  research.autoRenew=true;research.renewal='renewed';
+  const brief=()=>watch.weeklyBrief({},remote,start+1,dir);
+  assert.equal(await brief(),null);
+  d.mode='paper';
+  const first=await brief();
+  assert.match(first.text,/Paper week ending.*ET\n0\/8 failed/);
+  assert.match(first.text,/Simulated net on closed examples \$-0.21 .* excludes unpriced/);
+  assert.match(first.text,/Weekly renewal on/);
+  assert.doesNotMatch(first.text,/private/);
+  assert.equal(await watch.weeklyBrief({},remote,start+604800000,dir),null);
+  const retry=await brief();
+  assert.equal(retry.text,first.text);
+  retry.delivered();
+  assert.equal(await brief(),null);
+  row.shadow.entries=10;
+  assert.doesNotMatch(watch.performance(row),/closed examples/);
+  row.report.failures=100;
+  assert.match(watch.performance(row),/Coverage totals unavailable/);
+});
+test('blocked renewals alert without exposing raw failure details',async()=>{
+  const {research,remote}=fixture();
+  Object.assign(research,{autoRenew:true,enabled:false,renewal:'failed'});
+  const h=await watch.health({},remote);
+  assert.equal(h.level,'warn');
+  assert.match(h.value,/safety checks blocked/);
+  research.renewal='private';
+  assert.doesNotMatch(watch.renewal(research),/private/);
+});
 function fixture(){
   const report={crypto:5,aligned:3,stocks:3,recent:0,attempts:8,news:4,discussion:2,failures:0,
     sources:{news:{checks:3,misses:0,ok:3},depth:{checks:3,misses:3,ok:0}}};
