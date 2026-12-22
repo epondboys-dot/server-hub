@@ -50,6 +50,13 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   });
   const merge=content=>message({guild:{},channelId:hq,author:{id:owner,username:'tester'},mentions:{has:()=>false},
     attachments:new Map(),content,channel:{sendTyping:async()=>{},send:async m=>messages.push(m.content)}});
+  await merge('social profile x @example');
+  assert.match(messages.pop(),/Saved profile link/);
+  await merge('social save <https://x.com/example/status/123?query=private>');
+  assert.match(messages.pop(),/Link saved/);
+  await merge('social inbox');
+  assert.match(messages.pop(),/example\/status\/123>/);
+  assert.equal(requests.length,0);
   const worker=t.mock.method(require('../tasks'),'workerOp',async op=>{
     assert.equal(op,'updates');
     return '@@updates {"rebootPending":true}';
