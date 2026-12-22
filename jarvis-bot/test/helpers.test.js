@@ -245,6 +245,21 @@ test('reconciliation follows the exact push across deleted or reused branches an
   s.tasks={};
 });
 
+test('background merge check is scoped to one task and revalidates authority before saving',async t=>{
+  const s=state(),cfg={JARVIS_PUSH_TOKEN:'fixture'},sha='b'.repeat(40);
+  const task={id:'T88',repo:'server-hub',pushed:true,pushedHead:sha};
+  s.tasks={T87:{...task,id:'T87'},T88:task};
+  const mock=t.mock.method(global,'fetch',async()=>({ok:true,json:async()=>({ahead_by:0,merge_base_commit:{sha}})}));
+  for(const allowed of [false,true]){
+    await tasks.reconcileMerged(cfg,true,{only:task,stillEligible:()=>allowed});
+    assert.equal(!!task.merged,allowed);
+    assert.equal(s.tasks.T87.merged,undefined);
+  }
+  assert.equal(mock.mock.callCount(),2);
+  assert.equal(task.mergedHead,sha);
+  s.tasks={};
+});
+
 test('a changed remote branch cannot get a task merge confirmation',async t=>{
   const s=state(),cfg={JARVIS_PUSH_TOKEN:'fixture'},requests=[],answers=[];
   s.tasks={T83:{id:'T83',repo:'server-hub',status:'done',channel:'hq',pushed:true,pushedHead:'a'.repeat(40)}};

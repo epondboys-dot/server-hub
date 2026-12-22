@@ -1,17 +1,22 @@
 # Jarvis Discord bot
 
+If Autopilot cannot send a patch for review, the completion message and
+`details T<n>` explain whether it was empty, too large, or flagged by the
+secret check. Inspect the local change before any publication. A skipped
+review cannot qualify for a draft. During `exam lab`, `exam status` distinguishes
+model calls, heat checks, retries and report preparation.
+
+When idle, Autopilot checks a pushed task for an external merge using its
+exact commit. It checks at most one task per tick and each unchanged head
+at most once per ten minutes. A merge never supplies missing reviewer
+evidence. The next tick still applies the existing goal, budget and safety checks.
+
 Desk status separates account positions from simulated holds and pending
 signals. A confirmed desk restart or update checks both the paper report
 and current study activity. The updater checks again after bundle transfer.
 Busy research, incomplete readings, open positions, pending orders or a
 study in progress require a fresh preview when idle. This is a point-in-time
 check. Stop and pause stay available. Old unpriced results remain locked.
-
-If Autopilot cannot send a patch for review, the completion message and
-`details T<n>` explain whether it was empty, too large, or flagged by the
-secret check. Inspect the local change before any publication. A skipped
-review cannot qualify for a draft. During `exam lab`, `exam status` distinguishes
-model calls, heat checks, retries and report preparation.
 
 ## Paper study in Brain and HQ
 
