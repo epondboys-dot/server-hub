@@ -60,3 +60,23 @@ test('night checks catch up once, never run disabled or outside their slots',asy
   }
   assert.deepEqual(calls,['04:24','04:44']);
 });
+
+test('knowledge checks recover one transport error, preserve misses and stop on contention',async()=>{
+  const qs=questions(cfg),transport=()=>{throw Object.assign(Error('private'),{cause:{code:'ECONNRESET'}});};
+  let calls=0;
+  const run=await quiz(cfg,async q=>{
+    if(++calls===1)transport();
+    const i=qs.findIndex(row=>q.startsWith(row[1]));
+    if(i===0)return 'unverified';
+    return (i===1?'private':qs[i][2])+' [1]\n\n_Sources:_\n- [1] server-hub · '+
+      (i===2?'private':i<14?'docs/COMMANDS.md':'Jarvis settings');
+  },()=>true);
+  assert.equal(calls,19);
+  assert.deepEqual(run.reasons,{source:1,value:1,unverified:1});
+  assert.equal(run.passed,15);
+  assert.doesNotMatch(JSON.stringify(run),/private/);
+  calls=0;
+  await assert.rejects(quiz(cfg,()=>{calls++;transport();},()=>true));
+  assert.equal(calls,2);
+  assert.equal(await quiz(cfg,transport,()=>calls++===2),null);
+});

@@ -164,7 +164,7 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 ### mission
 
-- `mission`: what Jarvis is for, what you asked for and the known gaps (MISSION.md)
+- `mission`: the purpose of Jarvis, your goals and the known gaps (MISSION.md)
 
 ### exam research <model>
 
