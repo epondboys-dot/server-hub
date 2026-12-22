@@ -38,3 +38,12 @@ test('research panel distinguishes paper quote and bar evidence',async()=>{
   const out=await require('../desk').brainRead({},'research',async()=>({ok:true,out:JSON.stringify({running:true,desk:{research:{feeds}}})}));
   assert.match(out,/SPY .*depth unknown 0\/4 .*bars recent 3\/4 .*halt feed missing/);
 });
+test('Security Station job line shows allowlisted schedule labels only',()=>{
+  const {jobsLine}=require('../security-station');
+  assert.equal(jobsLine(['Update check','X3 brief','Update check']),'Scheduled jobs needing attention: 2 · Update check, X3 brief');
+  assert.equal(jobsLine([]),'Scheduled jobs needing attention: none');
+  assert.equal(jobsLine(undefined),'Scheduled jobs needing attention: none');
+  const line=jobsLine(['token=abc','posted to 123456789012345678','Morning report · 2026-12-14 failed',{toString:()=>'X3 brief'},'X3 drift']);
+  assert.equal(line,'Scheduled jobs needing attention: 1 · X3 drift');
+  assert.doesNotMatch(line,/token|\d{17}|failed|2026/);
+});
