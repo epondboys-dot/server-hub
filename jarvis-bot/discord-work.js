@@ -13,6 +13,17 @@ function queueUpdate(dir, modes) {
   } finally { fs.rmSync(staging, { force: true }); }
 }
 
+// An unreadable queue or a progress marker (including an unfamiliar phase) blocks installs.
+function updaterIdle(dir,resultFile) {
+  for(const [file,probe] of [
+    [path.join(dir,'queue'),p=>fs.readdirSync(p).length],
+    [path.join(path.dirname(resultFile),'update-progress.txt'),p=>fs.statSync(p)]
+  ]){
+    try{if(probe(file))return false;}
+    catch(e){if(e.code!=='ENOENT')return false;}
+  }
+  return true;
+}
 function updateStatus(dir, resultFile, now = Date.now()) {
   const lines = [];
   try {
@@ -101,4 +112,4 @@ function learningCommand(exclusive, learn) {
   return request;
 }
 
-module.exports = { resultPoller, withTyping, learningCommand, queueUpdate, updateStatus };
+module.exports = { resultPoller, withTyping, learningCommand, queueUpdate, updateStatus, updaterIdle };

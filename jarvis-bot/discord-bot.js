@@ -247,6 +247,7 @@ async function send(target, text, files = [], controls = {}) {
 }
 
 const HELP = [
+  '- Owner HQ · `maintenance` or “check all my machines for updates” checks Jarvis, PA, FL and tradingserver. Save work and check the PA backup before confirming the listed closed PA apps together. `cancel maintenance` stops before the next app. OS updates, drivers, remote access and restarts stay separate.',
   '- Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.',
   '- Owner HQ only. Preview an installed repair specialist with use local repair <model:tag>, check use local repair status or disable with use local repair off. Confirm changes in HQ.',
   '- Owner HQ · Type “Show my X3 dashboard” or say “Show my mobile dashboard”. Tap Review for outstanding decisions or What changed? for milestones. Watch changes for five minutes, hear a briefing or save a copy.',
@@ -344,7 +345,8 @@ async function homeChannel() {
 // Autopilot builds and tells HQ, emergency stops local AI, voice and builds on the Mac until the owner resumes.
 const heat=require('./heat-guard');
 // What the software updates scout reads from each machine (all read-only).
-const maintenance=require('./software-updates').scheduled();
+const machineCare=require('./machine-maintenance');
+const maintenance=require('./software-updates').scheduled(undefined,Date.now,r=>machineCare.summary(r,lastHealth));
 const readPA=(op,...args)=>tasks.workerOp(station.allow('paRead',op),...args);
 const softwareUpdateDeps=()=>({workerOp:readPA,busy:()=>tasks.busyLabel(),flPc:()=>require('./health-intake').latestUpdates('fl-pc'),remote:require('./desk').remote});
 async function heatChanged({from,to,level,hold,why,reading}){
@@ -486,6 +488,32 @@ async function onMessage(msg) {
   const policy = rules.gate(registry,owners,channelId,meta);
   if (!policy) return;
   let text = msg.content.replace(/<@!?\d+>/g, '').trim();
+  if(machineCare.matches(text)){
+    if(policy.profile!=='owner'||!meta.owner||msg.channelId!==channelId||meta.attachments||msg.brain||!msg.guild)return;
+    const scout=require('./software-updates');
+    const blocked=()=>busy||activeAudits||examRunner?.running()||heat.blocks('background')||heat.blocks('builds')||
+      !require('./discord-work').updaterIdle(UPD_DIR,RESULT_FILE);
+    const reply=t=>send(msg.channel,t);
+    try{
+      return await withTyping(msg.channel,()=>machineCare.handle(msg.content,{
+        ...meta,user:meta.author,home:channelId,guild:msg.guild,reply,verification:require('./pa-verification'),
+        busy:()=>tasks.busyLabel()||blocked(),blocked:()=>tasks.busyLabel()!==machineCare.LABEL||blocked(),
+        exclusive:tasks.exclusive,worker:(op,ms,input)=>tasks.workerOp(station.allow(op==='installupdate'?'paInstall':'paRead',op),cfg,ms,input),
+        desk:()=>machineCare.deskNote(require('./desk').remote,cfg),
+        health:()=>tasks.busyLabel()===machineCare.LABEL?health.maintenanceHealth(cfg,readPA):collectHealth(),
+        scan:async()=>{
+          let raw;
+          const report=await scout.check(cfg,{...softwareUpdateDeps(),onPa:out=>{raw=out;}});
+          return {report,raw};
+        },
+        rescan:async()=>{
+          let raw;
+          const row=await scout.freshPa(cfg,{workerOp:readPA,onPa:out=>{raw=out;}});
+          return {row,raw};
+        }
+      }));
+    }catch{return reply('Maintenance stopped. Check health and software updates before retrying. No automatic install retry.');}
+  }
   if (policy.profile !== 'owner') {
     const reply = t => send(msg.channel,t);
     // Dec 8: Bridges Google for founders in their channel (opt-in: "google" in the channel's registry commands).
@@ -1249,6 +1277,8 @@ setInterval(async () => {
   try {
     lastHealth = await collectHealth();
     await require('./operations-watch').readings(cfg,lastHealth);
+    if(cfg.SOFTWARE_UPDATES!=='off')await machineCare.observe(lastHealth,async message=>send(await homeChannel(),message))
+      .catch(()=>console.error('Maintenance receipt follow-up unavailable.'));
     await publishHealth(lastHealth, async a=>send(await homeChannel(), `**Heads-up: machine health**\n${a.join('\n')}\n\`health\` for all readings.`)).catch(()=>console.error("Health alert delivery failed. Will retry next check."));
   } catch (e) { console.error('health:', e.message); }
   // Dec 16: Drive files for the brain (every 10 minutes at most) and backend state, posted only when it changes.

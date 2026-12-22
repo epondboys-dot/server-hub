@@ -5,6 +5,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 ## Discord and HQ
 
 
+### maintenance
+
+- Owner HQ · `maintenance` or “check all my machines for updates” checks Jarvis, PA, FL and tradingserver. Save work and check the PA backup before confirming the listed closed PA apps together. `cancel maintenance` stops before the next app. OS updates, drivers, remote access and restarts stay separate.
+
 ### Owner HQ only. Use local research <model:tag> previews
 
 - Owner HQ only. Use local research <model:tag> previews a read-only project researcher. Confirm in HQ, then run local research check. Use local research status or use local research off.
@@ -747,6 +751,13 @@ redirect from the loopback server. Repeat verification on every retry.
 Stage 3 of the Autopilot review: Jarvis's local model as a first-pass bug finder. Free, informational only.
 Measured Dec 16 (review-eval.js, 11 real hub commits + one injected bug each): it cleared 10/11 clean
 commits and flagged 4/11 bugs, 3 at the right line. A local BUG is worth reading; a local CLEAR proves little.
+```
+
+### machine-maintenance.js
+
+```text
+Machine maintenance combines the update scout and health readings. Only a direct owner
+confirmation in HQ can run the exact PA app batch. Scheduling never creates approvals.
 ```
 
 ### mission.js

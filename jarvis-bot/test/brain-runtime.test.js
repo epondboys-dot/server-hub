@@ -60,6 +60,19 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.match(messages.pop(),/No matching/);
   assert.equal(worker.mock.callCount(),1);
   worker.mock.restore();
+  {
+    const scout=t.mock.method(require('../software-updates'),'check',async()=>({machines:[],items:[]}));
+    const h=t.mock.method(require('../health'),'collect',async()=>null);
+    const desk=t.mock.method(require('../desk'),'remote',async(_,op)=>{assert.equal(op,'report');return {ok:false};});
+    await merge('check all my machines for updates');
+    assert.match(messages.pop(),/Machine maintenance.*[\s\S]*No batch offered/);
+    await merge('confirm maintenance 12345678 backup checked');
+    assert.match(messages.pop(),/No matching maintenance approval/);
+    await merge('cancel maintenance');
+    assert.match(messages.pop(),/No outstanding maintenance/);
+    assert.equal(scout.mock.callCount(),1);
+    for(const fn of [scout,h,desk])fn.mock.restore();
+  }
   await merge('Merge116');
   assert.equal(messages.length,1);
   assert.match(messages[0],/PR #116.*confirm merge pr 116/s);
@@ -101,7 +114,7 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   assert.equal(sent.at(-1).embeds,undefined);
   assert.equal(probes.length,5);
   await merge('learning');
-  assert.match(messages.at(-1),/Command checks 53\/53/);
+  assert.match(messages.at(-1),/Command checks 57\/57/);
   const phrase={text:'read the energy meter',source:'correction',profile:'owner',route:{intent:'action',action:'machine_health',project:'hub'}};
   require('../tasks').savePhrases([phrase]);
   const verify='verify phrase '+require('../tasks').phraseId(phrase);

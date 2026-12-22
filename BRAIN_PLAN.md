@@ -2,6 +2,10 @@
 
 Draft started October 29, 2026. The Brain is named **Jarvis**, after the Mac mini it lives on (hostname `jarvis`, standard macOS user `jarvis`). The dated implementation notes and the operational checks below supersede the original phase estimates. See `jarvis-bot/README.md` for operating instructions.
 
+## Machine maintenance
+
+The owner HQ maintenance plan combines the four-machine update scout with fresh health and paper desk checks. Scheduled reports have no install authority. Jarvis can verify a single approved batch of small PA app upgrades one at a time. It stops on drift or uncertainty. The health tick compares timestamped Ubuntu package counts without retaining trading details. See [the operating instructions](jarvis-bot/README.md#machine-maintenance).
+
 ## December 15, 2026 · Automatic research helpers
 
 Repeated failures on approved HQ builds can now produce reusable read-only research profiles for Hub, X3 and Retro. The local planner receives a bounded focus and selects from existing filenames. The planner and builder share one assignment. Compare verified outcomes with the previous 14 days in HQ or on the visual brain. Keep model training separate and require existing goal approval, tests and independent review.

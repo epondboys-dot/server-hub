@@ -37,7 +37,7 @@ const tempLevel = (v, warn, bad) => (v == null ? INFO : v >= bad ? BAD : v >= wa
 const diskLevel = (freePct, t) => (freePct == null ? INFO : freePct < t.diskFreeBadPct ? BAD : freePct < t.diskFreeWarnPct ? WARN : OK);
 
 // ---------- Jarvis (this Mac) ----------
-async function jarvisReadings(cfg, t) {
+async function jarvisReadings(cfg, t, maintenanceOnly=false) {
   const r = [];
   const cores = os.cpus().length, load = os.loadavg()[0];
   r.push({ key: 'jarvis.load', label: 'CPU load', value: `${load.toFixed(2)} (${cores} cores)`, level: load > cores * 1.5 ? WARN : OK });
@@ -75,6 +75,7 @@ async function jarvisReadings(cfg, t) {
     r.push({ key: 'jarvis.ups', label: 'UPS', value: `${onBatt ? 'ON BATTERY (power is out)' : 'on wall power'}${pc ? `, ${pc[1]}% charged` : ''}`, level: onBatt ? BAD : OK });
   }
   r.push(await backupReading(t));
+  if(maintenanceOnly)return {name:'Jarvis',online:true,readings:r};
   r.push(...await agentReadings(cfg));
   const disk = await run('/usr/bin/du', ['-sk', '/Users/Shared/ollama/models']);
   if (disk.ok) {
@@ -185,7 +186,8 @@ function pcReadings(j, t, P) {
     ? { key: P + '.codexRunner', label: 'Codex runner', value: j.codexRunnerState === 'Disabled' ? 'DISABLED' : 'registered (file access not tested)', level: j.codexRunnerState === 'Disabled' ? BAD : INFO }
     : { key: P + '.codexRunner', label: 'Codex runner', value: 'MISSING: Codex plans on Sixes and Crease run blind (the sandbox fails over SSH). Register the JarvisCodexRunner task from the PA PC desktop', level: BAD });
   if (P === 'pa') r.push({ key: P + '.autologon', label: 'Automatic sign-in', value: j.autoLogonEnabled === true ? 'enabled (next boot not tested)' : j.autoLogonEnabled === false ? 'disabled' : 'not reported by this worker', level: j.autoLogonEnabled === false ? WARN : INFO });
-  if (P === 'pa') r.push({ key: P + '.sshStartup', label: 'SSH startup', value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
+  if (P === 'pa') r.push({ key: P + '.sshStartup', label: 'SSH startup', ready:j.sshStartMode==='Auto' && j.sshState==='Running',
+    value: j.sshStartMode ? `${j.sshStartMode}; ${j.sshState || 'state unknown'}` : 'not reported by this worker', level: j.sshStartMode && j.sshStartMode !== 'Auto' ? WARN : INFO });
   const missing=require('./software-updates').restartGaps(j);
   const flagsClear=j.restartSignals?.wu===false&&j.restartSignals?.cbs===false;
   const desktop=j.restartSignals?.desktop;
@@ -226,8 +228,18 @@ async function tradingReadings(cfg, t) {
   if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
   if (j.desk) r.push({ key: 'ts.desk', label: 'Desk service', value: j.desk, level: j.desk === 'active' ? OK : WARN });
   if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
-  if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote));
+  if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote,m=>{
+    const {summary,counts,restart}=require('./software-updates').ubuntuFacts(m);
+    r.push({key:'ts.packages',label:'Ubuntu',level:INFO,value:summary,counts,restart});
+  }));
   return { name: 'tradingserver', online: true, readings: r };
+}
+
+// Check just the two hosts involved in an app batch. No model probes, desk calls or cached PA results.
+async function maintenanceHealth(cfg,workerOp){
+  const t=T(cfg);
+  const machines=await Promise.all([jarvisReadings(cfg,t,true),paPcReadings(cfg,t,workerOp)]);
+  return {at:new Date().toISOString(),machines};
 }
 
 // ---------- Tailscale: who is online (covers the FL PC and phones too) ----------
@@ -346,4 +358,4 @@ const HELP = [
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { alertPublisher, collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { maintenanceHealth, alertPublisher, collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };

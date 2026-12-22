@@ -12,10 +12,10 @@ const active=pool.find(p=>!held(p));
 test('permanent command checks catch overlapping handlers without dispatch or network calls',t=>{
   t.mock.method(global,'fetch',assert.fail);
   t.mock.method(tasks,'handle',assert.fail);
-  assert.deepEqual(benchmark.audit(tasks),{total:53,misses:[]});
+  assert.deepEqual(benchmark.audit(tasks),{total:57,misses:[]});
   const broken={isTaskCommand:s=>s==='confirm restart desk'||tasks.isTaskCommand(s)};
   assert.deepEqual(benchmark.audit(broken).misses,['confirm restart desk']);
-  assert.match(bench.routeSummary({BAKEOFF_BACKGROUND:'off'},[]),/53\/53.*\nBackground practice disabled/);
+  assert.match(bench.routeSummary({BAKEOFF_BACKGROUND:'off'},[]),/57\/57.*\nBackground practice disabled/);
 });
 test('project exam covers every router project with live schema and no action execution',async()=>{
   const cases=benchmark.synthetic(),scores=[];

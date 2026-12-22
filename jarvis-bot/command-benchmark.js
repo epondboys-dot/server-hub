@@ -11,10 +11,12 @@ function audit(tasks){
     ['confirm restart','reject'],['confirm restart pc','reject'],['confirm restart desk and update','reject'],
     ['confirm tasks reset','task'],['confirm kill switch','task'],['confirm merge T23','task'],
     ['confirm build sixes','task'],['confirm push crease','task'],['confirm commit sixes','task'],
-    ['confirm push sixes and restart','reject'],['confirm install pa update 7zip.7zip 12345678','pa-update']
+    ['confirm push sixes and restart','reject'],['confirm install pa update 7zip.7zip 12345678','pa-update'],
+    ['check all my machines for updates','maintenance'],['confirm maintenance 12345678 backup checked','maintenance'],
+    ['cancel maintenance','maintenance']
   ]){
     const hits=[tasks.isTaskCommand(text)&&'task',desk.isDeskCommand(text)&&'desk',
-      batch.parse(text)&&'batch',updates.matches(text)&&'pa-update'].filter(Boolean);
+      batch.parse(text)&&'batch',updates.matches(text)&&'pa-update',require('./machine-maintenance').matches(text)&&'maintenance'].filter(Boolean);
     check(text,(hits.join(',')||'reject')===destination);
   }
   for(const text of ['Merge116','Merger pr116','merge 116','merge #116','confirm merge pr116']){
@@ -25,7 +27,7 @@ function audit(tasks){
     const b=batch.parse(text);
     check(text,b?.first===76&&b.last===84&&b.update&&b.confirm===text.startsWith('confirm'));
   }
-  for(const text of ['confirm restart pa pc','confirm restart desk','confirm merge116','please confirm merge 76-84 and update','confirm push crease',
+  for(const text of ['confirm maintenance 12345678 backup checked','confirm restart pa pc','confirm restart desk','confirm merge116','please confirm merge 76-84 and update','confirm push crease',
     'install pa update 7zip.7zip','reboot pa pc','build sixes','test crease','checkpoint sixes','tasks reset','approve T4'])
     check('brain '+text,Boolean(brain.held(text)));
   for(const profile of Object.keys(channels.profiles)){
