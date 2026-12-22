@@ -120,6 +120,11 @@ body[data-layout=tall] #crumbs{display:none}
 .row b{font-size:14px}.row small{color:#9fb6cf;font-size:12px;text-align:right}
 .row p{font-size:13px;color:#b5c9e2;margin:3px 0 0;overflow-wrap:anywhere}
 .row.issue small{color:#ff8fa5}
+.machineLink{display:block;background:transparent;width:100%;color:inherit;text-align:left;white-space:normal;border:0;border-top:1px solid #20385b;padding:12px 0;margin:0;min-height:48px}
+.machine{border-left:3px solid var(--signal);background:#101f36a6;padding:12px;margin:10px 0;border-radius:0 9px 9px 0}
+.machine .line{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px}
+.machine small{color:#94adc8;font-size:12px}.machine p{color:#d0def1;font-size:13px;line-height:1.45;margin:6px 0}
+.machine .chip{--tint:var(--signal)}
 .row.go{cursor:pointer;transition:background .15s}.row.go:hover{background:#0b1d3a99}.row.go b:after{content:'  ›';color:#6fe7ff}
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;font:600 10.5px/1.6 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.5px;color:var(--tint);border:1px solid color-mix(in srgb,var(--tint) 50%,transparent)}
 .files button,.files a{display:block;width:100%;text-align:left;background:#0b1b36;border:1px solid #23406b;border-radius:11px;color:#9ff1ff;padding:9px 12px;margin:6px 0 0;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
@@ -199,6 +204,9 @@ body[data-focus=all] #ring{opacity:1}
 body[data-layout=tall] #sheet{left:0;right:0;width:auto;top:auto;bottom:var(--dock-h,76px);max-height:min(58dvh,calc(100dvh - var(--dock-h,76px) - 130px));
   border-radius:16px 16px 0 0;border-bottom:0;padding:2px 16px 12px;transition:max-height .35s ease;background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631f2,#030a18f7)}
 body[data-layout=tall] #sheet.min{max-height:130px;overflow:hidden}
+body[data-layout=tall][data-focus=machines] #sheet:not(.min){max-height:min(76dvh,calc(100dvh - var(--dock-h,76px) - 120px))}
+body[data-layout=tall][data-focus=machines] .machine{padding:9px 11px;margin:7px 0}
+body[data-layout=tall][data-focus=machines] .machine p{margin:3px 0}
 body[data-layout=tall] #sheet.min :is(#answer,#sections,#viewer,#budget){display:none}
 body[data-layout=tall] #sheet.min #title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body[data-layout=tall] #sheet.min #grip{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:44px;color:#9edcff;font:600 13px/1 system-ui}
@@ -945,6 +953,7 @@ function buildChildren(){
   childLineBufs={pos:buffer(L.pos),line:buffer(L.line),kind:buffer(L.kind),count:L.count};
 }
 function focusIndex(){
+  if(focus.kind==='machines')return regionOf('hub')?.i??-1;
   if(focus.kind==='project')return regionOf(focus.key)?.i??-1;
   if(focus.kind==='library')return LIB;if(focus.kind==='agents')return AGENTS;if(focus.kind==='chat')return CORE;
   if(focus.kind==='node')return focus.parent.kind==='project'?regionOf(focus.parent.key)?.i??-1:focus.parent.kind==='library'?LIB:AGENTS;
@@ -969,7 +978,7 @@ function flyFocus(next){
   if(next.kind==='all')flyHome();
   else if(next.kind==='chat')flyTo([0,.02,0],null,fitDist()*(converse?.5:.6));
   else if(next.kind==='node')flyTo(next.node.pos,next.node.normal,.48);
-  else{const r=regionOf(next.kind==='project'?next.key:next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
+  else{const r=regionOf(next.kind==='project'?next.key:next.kind==='machines'?'hub':next.kind==='sweep'?'library':next.kind);if(r)flyTo(r.anchor,r.normal,r.key==='agents'?1.35:1.18);}
 }
 function back(){
   if(focus.kind==='node')go(focus.parent);
@@ -979,7 +988,7 @@ $('#back').onclick=back;
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#catalog').open&&document.activeElement!==$('#question'))back();});
 function nameOf(f){
   if(f.kind==='project')return data?.projects.find(p=>p.key===f.key)?.name||f.key;
-  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep'}[f.kind]||'';
+  return {all:'Brain',library:'Artifacts',agents:'Agents',chat:'Talk to Jarvis',sweep:'Sweep',machines:'Machines'}[f.kind]||'';
 }
 function renderCrumbs(){
   const trail=[{kind:'all'}];
@@ -1115,7 +1124,7 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(Math.exp(e.deltaY*
 function zoomBy(f){
   lastManipulation=performance.now();
   const min=focus.kind==='all'?1.6:focus.kind==='node'?.22:.4,max=focus.kind==='all'?fitDist()*1.6:4;
-  if(f>1&&goal.dist*f>=max&&['node','project','agents','library','sweep'].includes(focus.kind)){
+  if(f>1&&goal.dist*f>=max&&['node','project','agents','library','sweep','machines'].includes(focus.kind)){
     pointers.clear();dragged=true;lastTap=pinch=0;fullBrain();return;
   }
   goal.dist=Math.max(min,Math.min(max,goal.dist*f));
@@ -1511,6 +1520,34 @@ function openCatalog(project){
   };
   show();$('#catalog').showModal();$('#catalogBack').focus();
 }
+function machineLink(){
+  const rows=data.maintenance;
+  const needs=rows.filter(r=>r.state==='attention').length;
+  const unknown=rows.filter(r=>r.state==='unknown').length;
+  const b=element('button','','row go machineLink'),line=element('div','','line');
+  const badge=element('span',needs?needs+' alerts':unknown?unknown+' partial':'View all','chip');
+  badge.style.setProperty('--tint',needs?'#ff8fa5':unknown?'#ffc87c':'#9ed2ff');
+  line.append(element('b','Machines'),badge);
+  b.append(line,element('p','Maintenance, backups and restart flags'));
+  b.onclick=()=>go({kind:'machines'});
+  return b;
+}
+function machinePanel(rows){
+  const states={attention:['Attention','#ff8fa5'],review:['Review','#ffc87c'],unknown:['Partial','#aebdfa'],clear:['No flags','#7dffd4']};
+  const nodes=[];
+  for(const m of rows){
+    const [label,tint]=states[m.state]||states.unknown,card=element('article','','machine');
+    card.style.setProperty('--signal',tint);
+    const line=element('div','','line');
+    line.append(element('b',m.name),element('span',label,'chip'));
+    const n=m.minutes,age=n===null?'No update timestamp':n<1?'Scanned just now':'Scan '+(n<60?n+'m':n<1440?Math.floor(n/60)+'h':Math.floor(n/1440)+'d')+' ago';
+    const health=m.healthMinutes==null?'':m.healthMinutes===0?' · Health just now':' · Health '+m.healthMinutes+'m ago';
+    card.append(line,element('p',m.notes.join(' · ')),element('small',age+health));
+    nodes.push(card);
+  }
+  nodes.push(element('p','Run “maintenance” in Jarvis HQ for a fresh plan. Approvals stay in HQ.','where'));
+  return nodes;
+}
 function renderPanel(){
   if(!data)return;
   const out=[],f=focus;
@@ -1532,6 +1569,7 @@ function renderPanel(){
       out.push(section('Explore',goRow('Personal library',String(files),'Files, reports, links and knowledge counts by project. Bridges stays separate.','#ffd27a',()=>go({kind:'library'})),
         goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
         ...data.sweep?[goRow('Sweep',String(data.sweep.total),data.sweep.unsorted.count+' to sort · '+data.sweep.repos.filter(r=>!r.ok).length+' repos to check. Files found on your PCs and in Claude, listed by project.','#ff9ec7',()=>go({kind:'sweep'}))]:[],
+        ...(data.maintenance?.length?[machineLink()]:[]),
         goRow('Talk to Jarvis','Core','Type or talk below, like a message in HQ.','#c7ecff',()=>{go({kind:'chat'});$('#question').focus();})));
       const goals=data.pilot?.goals||[];
       if(goals.length||data.activity){
@@ -1552,6 +1590,7 @@ function renderPanel(){
       const working=(p.work||[]).map(([id,worker,stage])=>row(id,stage,worker));
       const desk=deskCard(p.key,data.deskUrl);
       if(p.key==='trading')out.push(desk||element('p','Remote desk link unavailable.'),deskControls());
+      if(p.key==='hub'&&data.maintenance?.length)out.push(machineLink());
       add('now','Now',[...working.length?working:[element('p','Nobody is working on '+p.name+' right now.')],
         ...waiting.length?[element('h3','Waiting on you','group'),...waiting.map(([a,b,c])=>row(a,b,c,true))]:[]]);
       const art=artifactParts([p],4);
@@ -1618,6 +1657,13 @@ function renderPanel(){
     }else{
       out.push(section('All projects',...agentView(data.agents||[])));
     }
+  }else if(f.kind==='machines'){
+    $('#phase').textContent='Hub · read only';
+    $('#title').textContent='Machine maintenance';
+    const machines=data.maintenance||[];
+    const alerts=machines.filter(m=>m.state==='attention').map(m=>m.name);
+    $('#answer').textContent=alerts.length?'Needs attention · '+alerts.join(', '):'Latest saved checks. A partial scan can miss updates.';
+    out.push(...machinePanel(data.maintenance||[]));
   }else if(f.kind==='sweep'){
     // Dec 16 (owner): the file sweep. Listed only; the owner helps sort before anything is copied.
     const sw=data.sweep,nameOfKey=k=>data.projects.find(p=>p.key===k)?.name||k;

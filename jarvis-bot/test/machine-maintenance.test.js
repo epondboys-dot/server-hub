@@ -52,6 +52,72 @@ function fixture(t){
   };
   return state;
 }
+test('dashboard keeps only fixed labels, handles a deferred PA check and expires FL independently',()=>{
+  const report={at:now,machines:['Jarvis','PA PC','FL PC','tradingserver'].map(machine=>({
+    machine,observed:machine==='FL PC'?now-720*60000:now,partial:false,restart:false,summary:'private detail'
+  })),items:[{machine:'Jarvis',kind:'app',level:'recommended',name:'private detail',key:'Tailscale'}],deferred:true};
+  const h=health();
+  const rows=agent.dashboard(h,report,now);
+  assert.deepEqual(rows.map(m=>m.state),['review','unknown','unknown','clear']);
+  assert.match(rows[0].notes.join(' '),/affect remote access/);
+  assert.equal(rows[1].minutes,null);
+  assert.match(rows[1].notes.join(' '),/deferred/);
+  assert.match(rows[2].notes.join(' '),/expired/);
+  assert.doesNotMatch(JSON.stringify(rows),/private detail|Tailscale|confirm maintenance/);
+  assert.ok(agent.dashboard(h,null,now).every(m=>m.state==='unknown'));
+  assert.ok(agent.dashboard(h,report,now+86400000).every(m=>m.state==='unknown'));
+});
+test('startup invalidates pre-boot scans, including stale restart flags and offers',()=>{
+  const h=health();
+  const report={at:now-3600000,machines:[{machine:'tradingserver',partial:false,restart:true}],
+    items:[{machine:'tradingserver',level:'urgent',key:'tailscale'}]};
+  h.machines[2].bootEstimate=now-600000;
+  const rows=agent.dashboard(h,report,now);
+  assert.equal(rows[3].state,'unknown');
+  const text=agent.brainAnswer('check all my machines',rows);
+  assert.match(text,/Scan predates startup.*Restart unknown/);
+  assert.doesNotMatch(text,/pending|urgent|Tailscale/i);
+  h.machines[2].observed=now+1;
+  assert.equal(agent.dashboard(h,report,now)[3].healthMinutes,null);
+});
+test('newer Ubuntu receipts replace stale counts without fabricating an all-clear',()=>{
+  const report={at:now-60000,machines:[{machine:'tradingserver',restart:true,counts:{at:now-60000,packages:24,security:7}}],items:[]};
+  const h=health(),ts=()=>agent.dashboard(h,report,now)[3];
+  assert.equal(ts().state,'attention');
+  h.machines[2].readings.push({key:'ts.packages',counts:{at:now,packages:17,security:0,fromList:true},restart:false});
+  assert.equal(ts().state,'unknown');
+  assert.match(ts().notes.join(' '),/17 packages.*counts only.*No restart flag/);
+  assert.equal(agent.dashboard(null,report,now+86400000)[3].state,'unknown');
+});
+test('partial server scans use dated health counts without clearing a restart or hiding named offers',async t=>{
+  const f=fixture(t),h=f.health,host=h.machines[2];
+  const source={key:'ts.packages',restart:null,counts:{at:now-120000,packages:17,security:0,fromList:true}};
+  host.readings.push(source);
+  const report=await scout.check({},{...f.deps,remote:async(_,op)=>{
+    assert.equal(op,'updates');
+    return {ok:true,out:'OS Ubuntu\nREBOOT-REQUIRED yes'};
+  }});
+  const summary=()=>agent.summary(report,h,now);
+  const card=()=>agent.dashboard(h,report,now)[3];
+  assert.match(summary(),/17 packages, 0 security labels.*2 min ago, names unknown.*restart pending/);
+  assert.match(card().notes.join(' '),/17 packages.*counts only.*Restart pending/);
+  assert.equal(card().state,'attention');
+  for(const bad of [{fromList:false},{security:18},{at:now+1},{at:now-86400000}]){
+    const saved=source.counts;
+    source.counts={...saved,...bad};
+    assert.match(summary(),/incomplete scan.*restart pending/);
+    assert.doesNotMatch(card().notes.join(' '),/counts only/);
+    source.counts=saved;
+  }
+  host.bootEstimate=now-60000;
+  assert.doesNotMatch(summary(),/17 packages/);
+  assert.doesNotMatch(card().notes.join(' '),/17 packages/);
+  host.bootEstimate=now-180000;
+  report.items.push({machine:'tradingserver',key:'tailscale',kind:'apt',level:'urgent'});
+  assert.match(summary(),/incomplete scan.*1 urgent.*1 access sensitive/);
+  assert.match(card().notes.join(' '),/Partial scan.*1 urgent.*remote access/);
+  assert.equal(card().minutes,0);
+});
 test('queued, unknown progress and unreadable updater state block maintenance',t=>{
   const {dir}=fixture(t),result=path.join(dir,'result');
   const idle=()=>require('../discord-work').updaterIdle(dir,result);

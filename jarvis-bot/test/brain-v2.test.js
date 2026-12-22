@@ -116,7 +116,15 @@ test('the brain serves its Home Screen manifest and icon, chat and speech only t
   const pair=JSON.parse((await call('/pair')).body);
   const ask=(key,body)=>call('/ask',{key,body:JSON.stringify(body)});
   assert.equal((await ask(pair.key,{question:'hi'})).status,403,'not before approval');
+  assert.equal((await ask(pair.key,{question:'maintenance'})).status,403);
   await b.command('pair brain '+pair.code,'me','hq');
+  assert.match(JSON.parse((await ask(pair.key,{question:'maintenance'})).body).text,/No saved machine/);
+  for(const question of ['cancel maintenance','confirm maintenance 12345678 backup checked']){
+    const out=JSON.parse((await ask(pair.key,{question,spoken:true})).body);
+    assert.match(out.text,/No action taken/);
+    assert.doesNotMatch(out.text,/12345678/);
+  }
+  assert.equal(asked,0);
   assert.equal((await ask(pair.key,{question:''})).status,400);
   assert.equal((await ask(pair.key,{question:'x'.repeat(1001)})).status,400);
   assert.equal((await ask(pair.key,{question:'a minute of speech '.repeat(30).trim()})).status,200);

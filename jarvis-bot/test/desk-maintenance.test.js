@@ -3,6 +3,15 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {tradingserver}=require('../software-updates');
 const now=Date.now();
+test('Ubuntu helper emits a numeric zero for an empty list and never certifies truncated lists',()=>{
+    const file=require('node:path').join(__dirname,'../../desk-remote/jarvis-desk-command.sh');
+    const program=require('node:fs').readFileSync(file,'utf8').match(/awk '([^'\n]*APT-COMPLETE[^'\n]*)'/)[1];
+    const run=n=>require('node:child_process').execFileSync('awk',
+      [program],{encoding:'utf8',input:'Listing...\n'+'pkg/stable 2 amd64 [upgradable from: 1]\n'.repeat(n)}).trim();
+    assert.equal(run(0),'APT-COMPLETE 0');
+    assert.match(run(300),/APT-COMPLETE 300$/);
+    assert.doesNotMatch(run(301),/APT-COMPLETE/);
+  });
 async function fallback(maintenance){
   const seen=[];
   const report=await tradingserver({}, {now,remote:async(_,cmd)=>{

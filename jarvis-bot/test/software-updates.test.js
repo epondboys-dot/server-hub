@@ -191,6 +191,7 @@ test('busy PA digest resumes once across bot restarts without repeating fleet sc
   const job=start();
   await job.tick({},deps,post);
   work=null;
+  now+=60000;
   await job.tick({SOFTWARE_UPDATES:'off'},deps,post);
   assert.equal(calls,0);
   await Promise.all([job.tick({},deps,post),job.tick({},deps,post)]);
@@ -199,6 +200,13 @@ test('busy PA digest resumes once across bot restarts without repeating fleet sc
   assert.equal(posts.length,2);
   assert.match(posts[1],/PA PC · build/);
   assert.doesNotMatch(posts[1],/FL PC/);
+  const snapshot=S.last(dir);
+  assert.equal(snapshot.deferred,false);
+  assert.equal(snapshot.machines.find(m=>m.machine==='PA PC').observed,now);
+  assert.equal(snapshot.machines.find(m=>m.machine==='FL PC').observed,NOW);
+  assert.equal(snapshot.at,NOW);
+  assert.ok(snapshot.items.some(i=>i.machine==='PA PC'));
+  assert.ok(snapshot.items.some(i=>i.machine==='FL PC'));
 });
 test('failed alert delivery never silences a version and expired scans do not run',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pa-alert-'));

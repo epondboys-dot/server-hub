@@ -26,7 +26,9 @@ function reader(home=os.homedir()){
     pilot.configureBudget(budget);
     const data=snapshot({projectAliases:NAME_OF,allTasks:()=>Object.values(state.tasks),autopilot:pilot},channel,user,Date.now(),true);
     require('./brain-library').enrich(data,Object.values(state.tasks),channel,state.specialists,null,appId,home);
-    return {...data,agents:require('./specialists').analyze(Object.values(state.tasks),channel)};
+    const scan=require('./software-updates').last(path.join(home,'hub','software-updates'));
+    return {...data,maintenance:require('./machine-maintenance').dashboard(null,scan),
+      agents:require('./specialists').analyze(Object.values(state.tasks),channel)};
   };
 }
 
@@ -171,7 +173,8 @@ async function start({home=os.homedir(),read=reader(home),transcribe=transcribeB
       try{
         const data=await read();
         if(!live())return send(401);
-        const out=await ask(question,data,{spoken:body.spoken===true,signal:AbortSignal.any([abort.signal,lifetime.signal])});
+        const out=require('./machine-maintenance').brainAnswer(question,data.maintenance)??
+          await ask(question,data,{spoken:body.spoken===true,signal:AbortSignal.any([abort.signal,lifetime.signal])});
         if(!live())return send(401);
         // A conversational answer plus, when it was shortened, the full reply for "Details" (Dec 16).
         const reply=out&&typeof out==='object'?out:{text:out};
