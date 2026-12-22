@@ -28,13 +28,18 @@ function sources(s){
 function sec(d){
   return ['unconfigured','paused','enabled','pending','fresh','stale','failed'].includes(d.sec)?d.sec:'unknown';
 }
-function secReport(d){
+function secReport(d,et){
   const state=sec(d);
-  const labels={network:'connection or timeout',limited:'rate limited',denied:'access denied',
+  const labels={network:'connection or timeout',timeout:'request timed out',dns:'name lookup failed',limited:'rate limited',denied:'access denied',
     provider:'SEC service error',http:'HTTP request rejected',body:'response incomplete or too large',
     json:'unreadable response',metadata:'invalid filing metadata',storage:'local storage error'};
-  return state==='failed'&&typeof d.secFailure==='string'&&Object.hasOwn(labels,d.secFailure)
+  const result=state==='failed'&&typeof d.secFailure==='string'&&Object.hasOwn(labels,d.secFailure)
     ? state+' · '+labels[d.secFailure] : state;
+  const t=d.secTiming;
+  if(!t||!et||!['pending','failed','stale','fresh','enabled'].includes(state))return result;
+  const valid=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2020,0)&&n<Date.UTC(2100,0);
+  return [result,valid(t.last)&&'last success '+et(t.last)+' ET',
+    t.reading===true?'checking now':valid(t.due)&&'check due '+et(t.due)+' ET'].filter(Boolean).join(' · ');
 }
 function gapReason(v){
   if(!v.missing)return '';
@@ -145,14 +150,16 @@ function audit(s,detail=false){
 }
 function renewal(s){
   if(typeof s?.autoRenew!=='boolean')return '';
-  if(s.autoRenew&&s.enabled===true&&s.renewal!=='failed'&&
+  if(s.observationOnly!==true&&s.autoRenew&&s.enabled===true&&s.renewal!=='failed'&&
     (count(s.shadow?.missing)&&s.shadow.missing>0||
      Array.isArray(s.parallel?.rows)&&s.parallel.rows.some(r=>count(r?.missing)&&r.missing>0)))
-    return 'Weekly renewal on · unpriced hold blocks next week';
+    return s.gapPolicy==='observe'?'Weekly renewal on · unpriced hold · observations only next week if checks pass':
+      'Weekly renewal on · unpriced hold blocks next week';
   const label={waiting:'awaiting verification',failed:'safety checks blocked renewal',
     renewed:'renewed',finished:'finished'};
   const state=Object.hasOwn(label,s.renewal)?' · '+label[s.renewal]:'';
-  return 'Weekly renewal '+(s.autoRenew?'on':'off')+state;
+  return 'Weekly renewal '+(s.autoRenew?'on':'off')+state+
+    (s.observationOnly===true?' · observations only · study entries locked for review':'');
 }
 function performance(row){
   const p=row?.report, v=row?.shadow;
@@ -196,6 +203,7 @@ function concerns(d){
   if(!s?.weekUntil||!s.enabled)return [];
   const list=[];
   if(s.selfTest?.passed===false)list.push('synthetic Stop drill failed');
+  if(s.observationOnly===true)list.push('study entries locked after an unpriced hold');
   const warning=simulation(s)?.warning;
   if(warning)list.push(warning);
   if(s.parallel){

@@ -1,6 +1,18 @@
 # Jarvis Discord bot
 
+If Autopilot cannot send a patch for review, the completion message and
+`details T<n>` explain whether it was empty, too large, or flagged by the
+secret check. Inspect the local change before any publication. A skipped
+review cannot qualify for a draft. During `exam lab`, `exam status` distinguishes
+model calls, heat checks, retries and report preparation.
+
 ## Paper study in Brain and HQ
+
+Desk 0.4.183 reports the three-minute core rotation during halt-enabled Webull
+paper weeks. HQ shows the last successful SEC fetch and next due time when known.
+If the closing week contains an unpriced hold, only observations can renew,
+subject to fresh verification. All studies stay locked for review. Paper account
+controls remain separate. Earlier desks still report a blocked rollover.
 
 Desk 0.4.182 adds a paper leaderboard to Trading → Desk status and `desk status`.
 It ranks by prior days' total simulated net at double costs. No filter is the
@@ -8,7 +20,7 @@ baseline. Each ranked rule and No filter need six days with priced exits and
 ten exits each. Gaps withhold that rule, and a baseline gap withholds all ranks.
 Today's activity stays in Research status. Each rule shows how many idle checks
 it evaluated, and unpriced holds include the last recorded reason when available.
-An unpriced hold in the current research week blocks automatic renewal even
+On 0.4.182 an unpriced hold blocks automatic renewal even
 when the setting is on. The leaderboard cannot change a strategy, place an
 order or unlock a study.
 

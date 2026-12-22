@@ -1778,9 +1778,9 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     if(typeof overlap?.specialist==='boolean')lines.push('Specialist line changed in merged repair: '+(overlap.specialist?'yes':'no'));
     if(overlap)lines.push('Merged repair line overlap · ranked '+(overlap.ranked?'yes':'no')+' · original order '+(overlap.baseline?'yes':'no'));
     if (t.repair?.review) lines.push('Initial review · '+t.repair.review.note);
-    if (t.review) lines.push(['Independent review',t.review.agent,t.review.result,t.review.note].filter(Boolean).join(' · '));
+    if (t.review) lines.push(pilot.reviewLine(t.review));
     if (t.fallbackReview && t.fallbackReview.head===t.checkedHead) lines.push(['Fallback pre-review (not independent)',pilot.reviewLabel(t.fallbackReview),t.fallbackReview.result,t.fallbackReview.note].filter(Boolean).join(' · '));
-    if (t.summary) lines.push(`Result: ${short(t.summary, 600)}`);
+    if (t.summary && !t.review?.skipped) lines.push(`Result: ${short(t.summary, 600)}`);
     if (t.modelAsk) lines.push(`Model asked for: ${t.modelAsk}${t.modelRejected ? ` (${t.modelRejected} was rejected; ran on the default)` : ''}`);
     if (t.model) lines.push(`Model: ${NAMES[t.doneBy || t.agent] || t.agent || ''} ${t.model}${t.tier ? ` (${t.tier} tier)` : ''}`);
     if(t.builderReason)lines.push(t.builderReason);
@@ -1914,6 +1914,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         ctx.pilot ? 'The proposed plan is advisory. The standing goal is the limit of your authority.' :
         'Carry out this plan, which the owner has approved. Stay within it; if something outside it is needed, stop and explain.',
         'Read any AGENTS.md, CLAUDE.md and README first and follow their rules, including their test and versioning steps.',
+        ctx.pilot ? 'Use obviously synthetic test data. For privacy tests prefer a unique harmless marker over credential assignments unless testing credential detection itself. Never disguise credentials or bypass review checks.' : '',
         executionGuidance(t),
         t.isolatedCrease?isolatedNote:projectNote(t.repo),
         ctx.pilot && t.specialist ? require('./specialists').guidance(t) : '',
@@ -2059,6 +2060,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
         return reply([`**${t.id} finished but changed nothing** (${NAME_OF[t.repo] || t.repo}, ${NAMES[t.doneBy] || ''}).`, t.summary, '',
           `Nothing to push or merge. \`discard ${t.id}\` clears it; tell me what should change and I'll plan it again.`].join('\n'));
       }
+      if (t.workflow && t.review?.skipped) return reply([completionTitle(t),flow.report(t),pilot.reviewLine(t.review)].join('\n'));
       if (t.workflow) return reply([completionTitle(t),flow.report(t),t.summary,'The branch is ready for review.'].join('\n'));
       let verification;
       try { git(wt,['diff','--check',t.base+'..HEAD']); verification = 'Git diff and whitespace checks passed. Test results are agent-reported only.'; }

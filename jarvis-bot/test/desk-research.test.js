@@ -126,6 +126,26 @@ test('running service does not override hard-off and a partial snapshot cannot c
   payload.report=true;
   await assert.rejects(desk.brainRead({},'report',read),/Incomplete/);
 });
+test('expanded sessions, observation-only rollover and bounded SEC deadlines reach HQ',async()=>{
+  const {research,remote,d}=fixture();
+  Object.assign(research,{autoRenew:true,coreSeconds:180,gapPolicy:'observe',shadow:{missing:1},
+    sessions:[{date:'2026-12-22',attempts:260,bothRecent:254,failed:1,gaps:0},
+      {date:'2026-12-23',attempts:391,bothRecent:250,failed:1,gaps:0}]});
+  assert.match(watch.renewal(research),/observations only next week if checks pass/);
+  Object.assign(research,{observationOnly:true,autoRenew:false});
+  Object.assign(d,{sec:'failed',secFailure:'timeout',secTiming:{last:start,due:start+900000,reading:false}});
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/254\/260/);
+  assert.doesNotMatch(text,/250\/391/);
+  assert.match(text,/every 3 min/);
+  assert.match(text,/Weekly renewal off.*study entries locked/);
+  assert.match(text,/request timed out.*last success .* ET.*check due .* ET/);
+  assert.ok(watch.concerns(d).some(s=>s.includes('locked')));
+  d.secFailure='dns';d.secTiming={last:'private',due:Number.MAX_SAFE_INTEGER,reading:true};
+  assert.equal(watch.secReport(d,assert.fail),'failed · name lookup failed · checking now');
+  research.renewal='failed';
+  assert.match(watch.renewal(research),/safety checks blocked renewal.*locked/);
+});
 test('only known SEC failure reasons appear and successful readings drop old errors',async()=>{
   const {remote,d}=fixture();
   d.sec='failed';d.secFailure='limited';
