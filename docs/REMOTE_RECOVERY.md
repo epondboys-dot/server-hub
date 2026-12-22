@@ -1,5 +1,13 @@
 # Remote recovery: evidence and verification
 
+## After a tradingserver reboot
+
+Keep the paper desk paused. In owner HQ use `recovery check` to verify the SSH response, desk API, service startup settings, pending restart and current paper activity. Check `desk research` separately if the schedule is overdue. An active service alone cannot establish that the paper API is responding. The optional desk heartbeat requires both. A web gateway process check does not prove a browser can reach the dashboard.
+
+If Ubuntu counts are unknown, run `cd ~/trading-bot && node linux/ubuntu-inventory.js` as the owner on tradingserver. This records totals from local apt lists without sudo or an install. Counts expire after 24 hours or a change to the installed-package database. They cannot establish that the lists were recently refreshed.
+
+The server health extension requires the updated `desk-remote/jarvis-desk-command.sh` at the existing forced-command path on tradingserver. Keep the current file as a rollback copy and preserve the existing SSH restrictions. No key change, new port or sudo permission is required. FL's optional post-boot scan requires replacing the existing `~/hub/jarvis-health-push.ps1` with the reviewed reporter on FL. Neither file is distributed by the Mac bot update.
+
 Checked December 9, 2026. Configuration evidence is not a completed reboot or outage test.
 
 ## Observed on PA PC (ECBPA)

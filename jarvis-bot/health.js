@@ -225,21 +225,47 @@ async function tradingReadings(cfg, t) {
   const host = cfg.DESK_SSH_HOST || '100.111.197.47';
   if (!fs.existsSync(DESK_KEY)) return { name: 'tradingserver', online: false, readings: [], note: 'desk key not set up on Jarvis' };
   const res = await run('/usr/bin/ssh', ['-i', DESK_KEY, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10', `epondboys@${host}`, 'health'], 30000);
-  const j = parseHealth(res.out);
+  const j = res.ok && parseHealth(res.out);
   if (!j) return { name: 'tradingserver', online: res.ok || /REFUSED/.test(res.out), readings: [], note: /REFUSED/.test(res.out) ? 'online, but its desk script is older and has no health reading yet (one-time install: see `health help`)' : 'not reachable over Tailscale' };
+  if(j.machine!=='tradingserver')return {name:'tradingserver',online:false,readings:[],note:'unexpected server response'};
   const r = [];
   if (j.cpuTemp != null) r.push({ key: 'ts.cpuTemp', label: 'CPU temp', value: `${degF(j.cpuTemp)}`, level: tempLevel(j.cpuTemp, t.cpuWarn, t.cpuBad), num: j.cpuTemp });
   if (j.load != null) r.push({ key: 'ts.load', label: 'CPU load', value: `${j.load} (${j.cores} cores)`, level: j.cores && j.load > j.cores * 2 ? WARN : OK });
   if (j.memTotalKB) { const fp = pct(j.memFreeKB, j.memTotalKB); r.push({ key: 'ts.mem', label: 'Memory free', value: `${(j.memFreeKB / 2 ** 20).toFixed(1)} of ${(j.memTotalKB / 2 ** 20).toFixed(1)} GB (${fp}%)`, level: fp < t.memFreeWarnPct ? WARN : OK }); }
   if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
-  const bootEstimate=estimatedBoot(Date.now(),j.uptimeHours);
-  if (j.desk) r.push({ key: 'ts.desk', label: 'Desk service', value: j.desk, level: j.desk === 'active' ? OK : WARN });
+  const estimate=estimatedBoot(Date.now(),j.uptimeHours);
+  const bootEstimate=estimate&&Number.isSafeInteger(j.bootSeconds)&&j.bootSeconds*1000<=Date.now()&&
+    Math.abs(j.bootSeconds*1000-estimate)<420000?j.bootSeconds*1000:estimate;
+  const desk=['active','inactive','failed','activating','deactivating'].includes(j.desk)?j.desk:'unknown';
+  r.push({ key: 'ts.desk', label: 'Desk service', value: desk, level: desk === 'active' ? OK : WARN });
+  r.push(startupStatus(j));
   if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote,m=>{
     const {summary,counts,restart}=require('./software-updates').ubuntuFacts(m);
-    r.push({key:'ts.packages',label:'Ubuntu',level:INFO,value:summary,counts,restart});
-  }));
+    r.push({key:'ts.packages',label:'Ubuntu',level:restart===true?WARN:INFO,value:summary,counts,restart});
+  },status=>r.push(paperStatus(status))));
+  if(j.desk==='active'&&!r.some(x=>x.key==='ts.paper'))r.push(paperStatus(null));
+  if(j.desk==='active'&&!r.some(x=>x.key==='ts.packages'))
+    r.push({key:'ts.packages',label:'Ubuntu',level:INFO,value:'restart and packages unknown',restart:null});
   return { name: 'tradingserver', online: true, readings: r, bootEstimate };
+}
+
+function startupStatus(j){
+  const keys={deskEnabled:'desk startup',gatewayActive:'gateway service',gatewayEnabled:'gateway startup',
+    linger:'user services after logout',tailscaleActive:'Tailscale service',tailscaleEnabled:'Tailscale startup'};
+  const missing=Object.keys(keys).filter(k=>j[k]!==true);
+  const legacy=missing.length===Object.keys(keys).length&&missing.every(k=>j[k]===undefined);
+  return {key:'ts.startup',label:'Server recovery',level:legacy?INFO:missing.length?WARN:OK,
+    value:legacy?'startup settings unverified · refresh the read-only desk helper':
+      missing.length?'verify '+missing.map(k=>keys[k]).join(', '):'desk, gateway, user services and Tailscale startup checks passed'};
+}
+function paperStatus(status){
+  const d=status?.desk;
+  const paper=status?.running===true&&d?.mode==='paper';
+  const control=paper&&status.hardOff===false&&d.stopped===false&&typeof d.entriesEnabled==='boolean';
+  const value=!paper?'paper mode unverified':!control?'paper mode · check Stop and entry controls':
+    d.entriesEnabled?'paper mode · entries on':'paper mode · entries off';
+  return {key:'ts.paper',label:'Desk API',value,level:control?OK:WARN};
 }
 
 // Check just the two hosts involved in an app batch. No model probes, desk calls or cached PA results.
@@ -275,6 +301,10 @@ async function collect(cfg, workerOp) {
   return result;
 }
 function worst(levels) { return levels.includes(BAD) ? BAD : levels.includes(WARN) ? WARN : OK; }
+function ubuntuGap(res){
+  return res.machines.some(m=>m.name==='tradingserver'&&(!m.online||
+    !m.readings.some(r=>r.key==='ts.packages'&&typeof r.restart==='boolean'&&r.counts)));
+}
 function format(res) {
   const lines = [`**Machine health**, ${new Date(res.at).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' })}`];
   for (const m of res.machines) {
@@ -287,14 +317,14 @@ function format(res) {
     lines.push(res.peers.map(p => `${p.online ? '🟢' : '⚪'} ${p.name}${p.online ? '' : ` (last seen ${ago(p.lastSeen)})`}`).join(' · '));
   }
   const notes = res.machines.flatMap(m => m.readings.filter(r => r.level === WARN || r.level === BAD).map(r => `${m.name} ${r.label.toLowerCase()}`));
-  lines.push(`\n${notes.length ? `Needs a look: ${notes.join(', ')}.` : 'Everything is in the normal range.'}`);
+  lines.push(`\n${notes.length ? `Needs a look: ${notes.join(', ')}.` : ubuntuGap(res)?'Ubuntu readings incomplete.':'Everything is in the normal range.'}`);
   return lines.join('\n');
 }
 function oneLine(res) {
   if (!res) return null;
   const bad = res.machines.flatMap(m => m.readings.filter(r => r.level === WARN || r.level === BAD).map(r => `${ICON[r.level]} ${m.name}: ${r.label.toLowerCase()} ${r.value}`));
   const temps = res.machines.flatMap(m => m.readings.filter(r => /temp/i.test(r.key)).map(r => `${m.name} ${r.label.replace(/ temp.*$/, '')} ${r.value.split(',')[0]}`));
-  return `- Health: ${bad.length ? bad.join('; ') : 'all normal'}${temps.length ? ` (${temps.join(', ')})` : ''}. \`health\` for details.`;
+  return `- Health: ${bad.length ? bad.join('; ') : ubuntuGap(res)?'Ubuntu readings incomplete':'all normal'}${temps.length ? ` (${temps.join(', ')})` : ''}. \`health\` for details.`;
 }
 
 // Alerts: a reading that turns warn/bad is posted once; it is posted again only if it is still wrong 6 hours later,
@@ -319,9 +349,17 @@ function alerts(res, cooldownMs = 6 * 3600 * 1000, history = alerted) {
   }
   // A PC that is off (the FL PC and PA PC aren't on all the time) has no readings: that is not "back to normal".
   const away = new Set(res.machines.filter(m => !m.online).map(m => m.name));
-  for (const [k, v] of history) if (!seen.has(k) &&
-    (k!=='ts.research'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.level===OK))) &&
-    (k!=='pa.reboot'||res.machines.some(m=>m.online&&m.readings.some(r=>r.key===k&&r.restart===false))) && ![...away].some(n => v.what.startsWith(n + ' '))) { history.delete(k); out.push(`🟢 Back to normal: ${v.what}`); }
+  for (const [k,v] of history) {
+    if(seen.has(k)||[...away].some(n=>v.what.startsWith(n+' ')))continue;
+    const observed=key=>res.machines.find(m=>m.online&&m.readings.some(r=>r.key===key))?.readings.find(r=>r.key===key);
+    if(['ts.packages','pa.reboot','fl.reboot'].includes(k)&&observed(k)?.restart!==false)continue;
+    if(['ts.desk','ts.startup','ts.paper','ts.research'].includes(k)&&observed(k)?.level!==OK)continue;
+    if(k==='ts.offline'&&!observed('ts.desk'))continue;
+    history.delete(k);
+    out.push(k==='ts.packages'?'🟢 tradingserver · Ubuntu restart flag cleared. Package status is checked separately.':
+      k==='ts.offline'?'🟢 tradingserver · SSH responding again. Desk checks are separate.':
+      `🟢 Back to normal: ${v.what}`);
+  }
   return out;
 }
 // Save only the PA restart flag and delivery time, never the machine report.
@@ -365,4 +403,4 @@ const HELP = [
   '- Limits can be changed in the settings file (HEALTH_GPU_WARN, HEALTH_CPU_WARN, HEALTH_DISK_FREE_WARN_PCT, ...).',
 ].join('\n');
 
-module.exports = { maintenanceHealth, alertPublisher, collect, format, oneLine, alerts, HELP, parseHealth, _test: { paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };
+module.exports = { maintenanceHealth, alertPublisher, collect, format, oneLine, alerts, HELP, parseHealth, _test: { startupStatus, paperStatus, paPcReadings, flPcReadings, pcReadings, parseHealth, tempLevel, degF, diskLevel, T } };

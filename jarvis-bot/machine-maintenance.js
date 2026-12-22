@@ -68,18 +68,23 @@ function gate(health,now){
   return null;
 }
 // Throw away balances, positions and free text. Even a quiet report isn't permission to touch Ubuntu.
-async function deskNote(remote,cfg){
+async function deskQuiet(remote,cfg){
   try{
     const result=await remote(cfg,'report',30000);
     const d=result.ok&&JSON.parse(result.out);
     if(d.report===true && d.running===true && d.mode==='paper' && d.hardOff===false && d.stopped===false){
       if(d.entriesEnabled===true || d.positions?.length || d.pendingOrders?.length)
-        return 'Hold server work · entries enabled or paper activity reported.';
+        return false;
       if(d.entriesEnabled===false && Array.isArray(d.positions) && Array.isArray(d.pendingOrders))
-        return 'Desk reports entries off and no paper positions or pending orders. Recheck locally before Ubuntu work.';
+        return true;
     }
   }catch{}
-  return 'Hold server work · verify desk status and orders first.';
+  return null;
+}
+async function deskNote(remote,cfg){
+  const quiet=await deskQuiet(remote,cfg);
+  if(quiet===true)return 'Desk reports entries off and no paper positions or pending orders. Recheck locally before Ubuntu work.';
+  return quiet===false?'Hold server work · entries enabled or paper activity reported.':'Hold server work · verify desk status and orders first.';
 }
 // An incomplete list can arrive after a useful package count. Keep any named
 // offers and restart warnings. A count never certifies a complete inventory.
@@ -143,11 +148,16 @@ function dashboard(health,report=require('./software-updates').last(),now=Date.n
     if(!readings.length)notes.push(h?.online===false?'No recent response':'Health unavailable');
     else if(name==='Jarvis')notes.push(read('jarvis.backup')?.level==='ok'?'Time Machine current':'Check backup');
     else if(pa)notes.push(read('pa.sshStartup')?.ready===true?'SSH running':'Check SSH');
-    else if(ts)notes.push(read('ts.desk')?.level==='ok'?'Desk active':'Check desk');
+    else if(ts){
+      notes.push(read('ts.desk')?.level==='ok'?'Desk service active':'Check desk');
+      notes.push(read('ts.paper')?.level==='ok'?'Paper API responding':'Check paper API');
+      if(read('ts.startup')?.level!=='ok')notes.push('Check server startup');
+    }
     const alarm=readings.some(r=>r?.level==='bad'||r?.level==='warn');
     if(alarm)notes.push('Check health');
     const gap=partial||!readings.length||(name!=='Jarvis'&&restart===null)||
-      (name==='Jarvis'&&read('jarvis.backup')?.level!=='ok')||(pa&&!read('pa.sshStartup')?.ready)||(ts&&read('ts.desk')?.level!=='ok');
+      (name==='Jarvis'&&read('jarvis.backup')?.level!=='ok')||(pa&&!read('pa.sshStartup')?.ready)||
+      (ts&&['ts.desk','ts.paper','ts.startup'].some(key=>read(key)?.level!=='ok'));
     const state=alarm||urgent||restart===true?'attention':gap?'unknown':offers?'review':'clear';
     return {name,state,minutes,healthMinutes:readings.length?healthMinutes:null,notes};
   });
@@ -194,6 +204,7 @@ function summary(report,health,now=Date.now()){
     if(row.machine==='FL PC')parts.push('local install only');
     if(row.machine==='tradingserver'){
       parts.push(reading(health,row.machine,'ts.desk')?.level==='ok'?'desk service active':'verify desk service');
+      if(reading(health,row.machine,'ts.startup')?.level!=='ok')parts.push('verify startup settings');
       parts.push('protect Tailscale access');
     }
     lines.push('• **'+row.machine+'** · '+parts.join(' · '));
@@ -257,6 +268,9 @@ function controller(clock=Date.now){
       if(after){outcome='Stopped · '+after;break;}
       outcome='Finished · PA desktop, SSH and restart checks passed';
     }
+    if(verified.length&&ctx.afterVerified&&!batch.cancelled){
+      try{await ctx.afterVerified();}catch{outcome+=' · Inventory refresh unavailable';}
+    }
     return reply(outcome+'. Verified updates · '+(verified.join(', ')||'none')+'. No reboot requested.');
   }
   return async function handle(text,ctx){
@@ -308,5 +322,5 @@ function controller(clock=Date.now){
     }finally{running=null;}
   };
 }
-module.exports={matches,group,summary,dashboard,brainAnswer,candidates,deskNote,controller,handle:controller(),LABEL,observer,
+module.exports={matches,group,summary,dashboard,brainAnswer,candidates,deskQuiet,deskNote,controller,handle:controller(),LABEL,observer,
   observe:observer(path.join(os.homedir(),'hub','software-updates','ubuntu-receipt.json'))};

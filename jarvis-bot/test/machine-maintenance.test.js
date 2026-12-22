@@ -13,7 +13,7 @@ function health(){
     {name:'Jarvis',online:true,readings:[{key:'jarvis.backup',level:'ok'}]},
     {name:'PA PC',online:true,readings:require('../health')._test.pcReadings({
       rebootPending:false,desktopUser:'test',sshStartMode:'Auto',sshState:'Running'}, {},'pa')},
-    {name:'tradingserver',online:true,readings:[{key:'ts.desk',level:'ok'}]}
+    {name:'tradingserver',online:true,readings:[{key:'ts.desk',level:'ok'},{key:'ts.paper',level:'ok'},{key:'ts.startup',level:'ok'}]}
   ]};
 }
 function fixture(t){
@@ -94,6 +94,7 @@ test('partial server scans use dated health counts without clearing a restart or
   const source={key:'ts.packages',restart:null,counts:{at:now-120000,packages:17,security:0,fromList:true}};
   host.readings.push(source);
   const report=await scout.check({},{...f.deps,remote:async(_,op)=>{
+    if(op==='status')return {ok:false};
     assert.equal(op,'updates');
     return {ok:true,out:'OS Ubuntu\nREBOOT-REQUIRED yes'};
   }});
@@ -168,6 +169,29 @@ test('scheduled aggregate-only alerts deduplicate, retry failed delivery and nev
   assert.doesNotMatch(f.sent.join(' ')+JSON.stringify(scout.last(f.dir)),/confirm maintenance|private detail|idleApps/);
   assert.deepEqual(f.calls,[]);
 });
+test('scheduled PA previews are version-specific, retry failed delivery and never issue approvals',async t=>{
+  const f=fixture(t);
+  const job=()=>scout.scheduled(f.dir,()=>now);
+  const run=(post=f.ctx.reply)=>job().run({},f.deps,false,post);
+  f.pa.idleApps=[];
+  await run();
+  assert.deepEqual(f.sent,[]);
+  f.pa.idleApps=['VideoLAN.VLC'];
+  await assert.rejects(run(async()=>{throw Error('unavailable');}));
+  await run();await run();
+  assert.equal(f.sent.length,1);
+  assert.match(f.sent[0],/VideoLAN.VLC.*3.0.10.*maintenance/);
+  f.pa.apps[1].available='3.0.11';
+  f.pa.rebootPending=true;
+  await run();
+  assert.equal(f.sent.length,1);
+  f.pa.rebootPending=false;
+  await run();
+  assert.equal(f.sent.length,2);
+  assert.match(f.sent[1],/3.0.11/);
+  assert.doesNotMatch(f.sent.join(' ')+JSON.stringify(scout.last(f.dir)),/idleApps|confirm maintenance/);
+  assert.deepEqual(f.calls,[]);
+});
 test('desk check reads one report, reveals no account details and never pauses or resumes',async()=>{
   const d={report:true,running:true,mode:'paper',hardOff:false,stopped:false,entriesEnabled:false,positions:[],pendingOrders:[]};
   const note=extra=>agent.deskNote(async(_,op)=>{assert.equal(op,'report');return {ok:true,out:JSON.stringify({...d,...extra})};},{});
@@ -206,6 +230,8 @@ test('health follows newer apt snapshots across bot restarts without extra SSH o
 });
 test('one direct HQ approval, exact PA apps in order with a read-back between each, never replayed',async t=>{
   const f=fixture(t),confirm=await f.plan();
+  let refreshed=0;
+  f.ctx.afterVerified=async()=>{refreshed++;};
   assert.match(f.sent[0],/7zip\.7zip 26\.05\.00\.0 → 26\.06, VideoLAN\.VLC 3\.0\.9 → 3\.0\.10/);
   assert.deepEqual(f.calls,[]);
   for(const overrides of [{owner:false},{channel:'wrong'},{user:'other'},{guild:null},{attachments:1},{brain:true}])await f.send(confirm,overrides);
@@ -215,6 +241,7 @@ test('one direct HQ approval, exact PA apps in order with a read-back between ea
   assert.match(f.sent.at(-1),/PA desktop, SSH and restart checks passed/);
   await f.send(confirm);
   assert.deepEqual(f.calls,['7zip.7zip','VideoLAN.VLC'].flatMap(id=>[['installupdate',id],['verifyupdate',id]]));
+  assert.equal(refreshed,1);
   assert.equal(f.open.size,0);
 });
 test('no major changes, duplicate, unverified, open or skipped apps even with fresh worker inventory',async t=>{

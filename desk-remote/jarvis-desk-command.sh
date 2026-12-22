@@ -44,10 +44,21 @@ case "$REQ" in
   health)  # read-only machine readings (Nov 29): temperatures, disk, memory, load, uptime, desk service state
     t=$(for z in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do [ -r "$z" ] && cat "$z"; done 2>/dev/null | sort -n | tail -1)
     d=$(df -Pk / | awk 'NR==2{print $4, $2}'); m=$(awk '/MemAvailable/{a=$2}/MemTotal/{t=$2}END{print a, t}' /proc/meminfo)
-    printf '@@health {"machine":"tradingserver","cpuTemp":%s,"diskFreeKB":%s,"diskSizeKB":%s,"memFreeKB":%s,"memTotalKB":%s,"load":%s,"uptimeHours":%s,"desk":"%s","cores":%s}\n' \
+    # Keep output valid JSON when a service is inactive or systemd is unavailable.
+    checked() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
+    enabled() { [ "$("$@" 2>/dev/null)" = enabled ] && echo true || echo false; }
+    service=$(systemctl --user is-active trading-desk.service 2>/dev/null)
+    case "$service" in active|inactive|failed|activating|deactivating) ;; *) service=unknown ;; esac
+    linger=$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)
+    printf '@@health {"machine":"tradingserver","cpuTemp":%s,"diskFreeKB":%s,"diskSizeKB":%s,"memFreeKB":%s,"memTotalKB":%s,"load":%s,"uptimeHours":%s,"desk":"%s","cores":%s,"bootSeconds":%s,"deskEnabled":%s,"gatewayActive":%s,"gatewayEnabled":%s,"linger":%s,"tailscaleActive":%s,"tailscaleEnabled":%s}\n' \
       "$( [ -n "$t" ] && awk -v v="$t" 'BEGIN{printf "%.1f", v/1000}' || echo null)" ${d:-null null} ${m:-null null} \
       "$(cut -d' ' -f1 /proc/loadavg)" "$(awk '{printf "%.1f", $1/3600}' /proc/uptime)" \
-      "$(systemctl --user is-active trading-desk.service 2>/dev/null || echo unknown)" "$(nproc)" ;;
+      "$service" "$(nproc)" "$(awk 'BEGIN {v="null"} /^btime [0-9]+$/ {v=$2} END {print v}' /proc/stat)" \
+      "$(enabled systemctl --user is-enabled trading-desk.service)" \
+      "$(checked systemctl --user is-active trading-desk-gateway.service)" \
+      "$(enabled systemctl --user is-enabled trading-desk-gateway.service)" \
+      "$(checked test "$linger" = yes)" "$(checked systemctl is-active tailscaled)" \
+      "$(enabled systemctl is-enabled tailscaled)" ;;
   *)
     log "refused: not allowed"; echo "REFUSED: this key can only run status, report, health, updates, pause, resume, stop, start or restart."; exit 2 ;;
 esac

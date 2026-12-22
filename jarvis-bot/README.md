@@ -2,6 +2,12 @@
 
 ## Machine maintenance
 
+Daily and deferred scans can flag newly offered versions of eligible closed PA apps once per version. These notifications never issue an approval code. Send `maintenance` to recheck and preview a batch in owner HQ.
+
+With health and software checks enabled, Jarvis remembers each machine's observed startup across bot restarts. The first reading is a silent baseline. A later boot triggers a read-only check of that machine when idle. The ten-minute loop takes one machine at a time, retries incomplete checks up to twice, and expires outstanding work after 12 hours. FL remains push-only. The Brain picks up newer FL reports between full scans. The updated FL reporter also scans on the first report after startup. A verified PA app batch refreshes only PA inventory.
+
+For tradingserver, **recovery check** separates SSH, service status, paper API, restart status and paper orders. The updated server helper also checks the gateway, persistent service startup, user lingering and Tailscale. A Hub update alone cannot replace the server helper or FL reporter. Older helpers show missing evidence. See [recovery verification](../docs/REMOTE_RECOVERY.md). No check resumes entries or reboots a host.
+
 Open **Machines** in the Brain overview or Hub project, or ask the Brain “check my machines” for the last saved checks. The view labels partial, deferred and expired scans and shows restart flags separately. It flags scans older than the latest observed startup when uptime is available. If the server returns an incomplete list without package names, HQ and the Brain can show a recent Ubuntu package count from the health check. Counts alone cannot verify an install or clear a restart. Use HQ for fresh checks and approvals.
 
 Type **maintenance** or **check all my machines for updates** in owner HQ. Jarvis checks for urgent offers and separates work that could interrupt remote access, OS changes, hardware, and routine apps. It checks Time Machine on Jarvis, the PA desktop and SSH service, the latest FL report, and paper desk activity. Check the affected machine's own backup before approving work. SSH startup settings cannot prove recovery after a reboot.
