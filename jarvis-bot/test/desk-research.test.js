@@ -3,6 +3,35 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('Desk status verifies ranks, ties, control and sample gates before showing paper results',async()=>{
+  const {research,remote}=fixture();
+  assert.equal(watch.leaderboard(research),'');
+  const ids=['trend','pullback','breakout','vwap','reversion','news','adaptive','agreement','control'];
+  const rows=ids.map((id,i)=>({id,days:6,exits:10,missing:0,drawdown:10,net:100,
+    stress:i===8?10:i<2?30:20,rank:i===8?null:i<2?1:3,delta:i===8?null:i<2?20:10,extra:'private'}));
+  const b=research.standings={state:'observed',from:start,before:Date.parse('2026-12-30T00:00Z'),
+    windows:2,minDays:6,minExits:10,rows};
+  const text=await desk.brainRead({},'status',remote);
+  assert.match(text,/Paper leaderboard.*8 ranked/);
+  assert.match(text,/#1 Pullback · 6d \/ 10 exits · \$0.30 · \$0.20 vs baseline/);
+  assert.match(text,/#3 Agreement/);
+  assert.match(text,/No filter.*\$0.10 baseline/);
+  assert.doesNotMatch(text,/private/);
+  assert.ok(text.length<1850);
+  const row=rows[0];
+  for(const patch of [{rank:2},{delta:99},{id:'private'},{days:5},{exits:9},{missing:1},{net:0},{drawdown:-1}]){
+    rows[0]={...row,...patch};
+    assert.match(watch.leaderboard(research),/unavailable/);
+  }
+  rows[0]=row;
+  rows.at(-1).missing=1;
+  assert.match(watch.leaderboard(research),/unavailable/);
+  for(const r of rows)r.rank=r.delta=null;
+  assert.match(watch.leaderboard(research),/Trend.*waiting for baseline/);
+  assert.match(watch.leaderboard(research),/No filter.*gap/);
+  b.minDays=1;
+  assert.match(watch.leaderboard(research),/unavailable/);
+});
 test('parallel comparison is bounded, private and consistent across HQ, Brain and weekly reports',async()=>{
   const {remote,research,d}=fixture();
   const ids=['trend','pullback','breakout','vwap','reversion','news','adaptive','agreement','control'];
@@ -12,7 +41,7 @@ test('parallel comparison is bounded, private and consistent across HQ, Brain an
   research.shadow={...rows[0],netCents:-20};
   const text=await desk.brainRead({},'research',remote);
   assert.match(text,/closed net \$-0.20/);
-  assert.match(text,/Agreement · 7 evaluated · 1\/2 · \$-0.20 \/ \$-0.60 \/ \$0.26/);
+  assert.match(text,/Agreement · 7 evaluated of 10 · 1\/2 · \$-0.20 \/ \$-0.60 \/ \$0.26/);
   assert.match(watch.performance(research),/No filter/);
   assert.doesNotMatch(text,/private/);
   assert.ok(text.indexOf('No filter')<1800);
@@ -22,7 +51,12 @@ test('parallel comparison is bounded, private and consistent across HQ, Brain an
     assert.equal(watch.comparison(research),'Parallel study unavailable · check comparison records');
   }
   rows[0]={...row,exits:1,missing:1};
-  assert.match(watch.comparison(research),/Trend · 7 evaluated · 1 unpriced · incomplete/);
+  assert.match(watch.comparison(research),/Trend · 7 evaluated of 10 · 1 unpriced · incomplete · cause unrecorded/);
+  rows[0].gap='coverage';
+  assert.match(watch.comparison(research),/quote gap over 150s/);
+  rows[0].gap='private';
+  assert.doesNotMatch(watch.comparison(research),/private/);
+  assert.match(watch.renewal({...research,autoRenew:true}),/unpriced hold blocks next week/);
   assert.ok(watch.concerns(d).includes('unpriced parallel holds'));
 });
 test('HQ reads status once and only confirms the requested action after a matching successful response',async t=>{
@@ -132,7 +166,10 @@ test('simulation distinguishes gaps from exits and never forwards raw desk field
   const shadow={checks:9,signals:5,entries:3,exits:2,stops:1,expired:2,missing:1,pending:false,
     holding:false,blocked:true,last:'private',netCents:12345};
   research.shadow=shadow;
+  research.autoRenew=true;
   const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/Weekly renewal on · unpriced hold blocks next week/);
+  assert.equal(watch.renewal({...research,autoRenew:false}),'Weekly renewal off');
   assert.match(text,/Stock simulation only.*3 entries.*2 exits.*1 unpriced.*locked/);
   assert.doesNotMatch(text,/private|12345/);
   assert.ok(watch.concerns(d).includes('unpriced stock simulations 1'));

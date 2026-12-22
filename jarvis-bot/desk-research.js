@@ -36,6 +36,12 @@ function secReport(d){
   return state==='failed'&&typeof d.secFailure==='string'&&Object.hasOwn(labels,d.secFailure)
     ? state+' · '+labels[d.secFailure] : state;
 }
+function gapReason(v){
+  if(!v.missing)return '';
+  const labels={coverage:'quote gap over 150s',deadline:'exit deadline exceeded',inactive:'eligibility or day changed',
+    clock:'clock moved backward',calculation:'invalid calculation',interrupted:'study interrupted'};
+  return typeof v.gap==='string'&&Object.hasOwn(labels,v.gap)?labels[v.gap]:'cause unrecorded';
+}
 function simulation(s,includeNet=true){
   const v=s?.shadow;
   if(v==null)return null; // No observation yet, or an older desk.
@@ -49,13 +55,46 @@ function simulation(s,includeNet=true){
     'Outside study rule','Missing or wide book','Signal canceled','Observation gap during hold',
     'Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
   const text=['Stock simulation only',v.checks+' checks',v.signals+' signals',v.entries+' entries',
-    v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason].filter(Boolean).join(' · ');
+    v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason,gapReason(v)].filter(Boolean).join(' · ');
   const result=includeNet&&v.exits&&!v.missing&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<=1e8?
     ' · closed net $'+(v.netCents/100).toFixed(2):'';
   return {text:text+result,warning:v.missing?'unpriced stock simulations '+v.missing:''};
 }
 const ruleNames={trend:'Trend',pullback:'Pullback',breakout:'Opening breakout',vwap:'VWAP reclaim',
   reversion:'Mean reversion',news:'News momentum',adaptive:'Regime switch',agreement:'Agreement',control:'No filter'};
+// Independently verify all ranks and differences before displaying any.
+function leaderboard(s){
+  const v=s?.standings;
+  if(v==null)return '';
+  const invalid='Strategy leaderboard unavailable · check comparison records';
+  const ids=Object.keys(ruleNames),day=86400000;
+  const money=n=>Number.isSafeInteger(n)&&Math.abs(n)<=72e8;
+  if(v.state!=='observed'||v.minDays!==6||v.minExits!==10||!count(v.windows)||!v.windows||v.windows>9||
+    ![v.from,v.before].every(n=>Number.isSafeInteger(n)&&n>=1e12&&n<=1e13)||
+    v.before%day||v.from>=v.before+day||!Array.isArray(v.rows)||v.rows.length!==ids.length)return invalid;
+  for(const [i,r] of v.rows.entries()){
+    if(r?.id!==ids[i]||![r.days,r.exits,r.missing].every(count)||r.days>8*v.windows||
+      r.days>Math.ceil((v.before-v.from)/day)||r.exits<r.days||r.exits>3*r.days||
+      ![r.net,r.stress,r.drawdown].every(money)||r.stress>r.net||r.drawdown<Math.max(0,-r.net)||
+      (!r.exits&&(r.net||r.stress||r.drawdown)))return invalid;
+  }
+  const ready=r=>!r.missing&&r.days>=6&&r.exits>=10;
+  const control=v.rows.at(-1);
+  const eligible=v.rows.filter(r=>r!==control&&ready(control)&&ready(r));
+  for(const r of v.rows){
+    const rank=eligible.includes(r)?1+eligible.filter(other=>other.stress>r.stress).length:null;
+    if(r.rank!==rank||r.delta!==(rank?r.stress-control.stress:null))return invalid;
+  }
+  const lines=['Paper leaderboard · prior days only · 2× costs · '+eligible.length+' ranked',
+    'Rule and No filter each need 6 exit days and 10 exits. Gaps exclude a row.'];
+  const dollars=n=>'$'+(n/100).toFixed(2);
+  for(const r of [...v.rows].sort((a,b)=>(a.rank??99)-(b.rank??99))){
+    const value=r.missing?'gap':r.rank?dollars(r.stress)+' · '+dollars(r.delta)+' vs baseline':
+      r===control&&ready(r)?dollars(r.stress)+' baseline':ready(r)?'waiting for baseline':'collecting';
+    lines.push((r.rank?'#'+r.rank+' ':'')+ruleNames[r.id]+' · '+r.days+'d / '+r.exits+' exits · '+value);
+  }
+  return lines.join('\n');
+}
 function comparison(s){
   const v=s?.parallel;
   if(v==null)return '';
@@ -76,7 +115,9 @@ function comparison(s){
       r.wins+'/'+r.exits+' · '+[r.net,r.stress,r.drawdown].map(usd).join(' / '):
       r.evaluated?'no exits':'awaiting inputs';
     const state=r.holding?'holding':r.pending?'pending':r.blocked?'locked':'';
-    lines.push([ruleNames[r.id],r.evaluated+' evaluated',value,state].filter(Boolean).join(' · '));
+    const checks=r.evaluated+' evaluated of '+r.checks;
+    const detail=r.id==='breakout'&&!r.evaluated?'opening window only':gapReason(r);
+    lines.push([ruleNames[r.id],checks,value,state,detail].filter(Boolean).join(' · '));
   }
   return lines.join('\n');
 }
@@ -104,6 +145,10 @@ function audit(s,detail=false){
 }
 function renewal(s){
   if(typeof s?.autoRenew!=='boolean')return '';
+  if(s.autoRenew&&s.enabled===true&&s.renewal!=='failed'&&
+    (count(s.shadow?.missing)&&s.shadow.missing>0||
+     Array.isArray(s.parallel?.rows)&&s.parallel.rows.some(r=>count(r?.missing)&&r.missing>0)))
+    return 'Weekly renewal on · unpriced hold blocks next week';
   const label={waiting:'awaiting verification',failed:'safety checks blocked renewal',
     renewed:'renewed',finished:'finished'};
   const state=Object.hasOwn(label,s.renewal)?' · '+label[s.renewal]:'';
@@ -223,4 +268,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

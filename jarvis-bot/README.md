@@ -2,6 +2,16 @@
 
 ## Paper study in Brain and HQ
 
+Desk 0.4.182 adds a paper leaderboard to Trading → Desk status and `desk status`.
+It ranks by prior days' total simulated net at double costs. No filter is the
+baseline. Each ranked rule and No filter need six days with priced exits and
+ten exits each. Gaps withhold that rule, and a baseline gap withholds all ranks.
+Today's activity stays in Research status. Each rule shows how many idle checks
+it evaluated, and unpriced holds include the last recorded reason when available.
+An unpriced hold in the current research week blocks automatic renewal even
+when the setting is on. The leaderboard cannot change a strategy, place an
+order or unlock a study.
+
 With Desk 0.4.181, Trading → Research status and `desk research` show nine
 parallel paper tests. The original study keeps its own start and ledger.
 Each comparison row reports evaluations, wins over priced exits, net after
