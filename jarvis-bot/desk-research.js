@@ -36,7 +36,7 @@ function secReport(d){
   return state==='failed'&&typeof d.secFailure==='string'&&Object.hasOwn(labels,d.secFailure)
     ? state+' · '+labels[d.secFailure] : state;
 }
-function simulation(s){
+function simulation(s,includeNet=true){
   const v=s?.shadow;
   if(v==null)return null; // No observation yet, or an older desk.
   const invalid={text:'Stock simulation unavailable',warning:'stock simulation unavailable'};
@@ -50,7 +50,35 @@ function simulation(s){
     'Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
   const text=['Stock simulation only',v.checks+' checks',v.signals+' signals',v.entries+' entries',
     v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason].filter(Boolean).join(' · ');
-  return {text,warning:v.missing?'unpriced stock simulations '+v.missing:''};
+  const result=includeNet&&v.exits&&!v.missing&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<=1e8?
+    ' · closed net $'+(v.netCents/100).toFixed(2):'';
+  return {text:text+result,warning:v.missing?'unpriced stock simulations '+v.missing:''};
+}
+const ruleNames={trend:'Trend',pullback:'Pullback',breakout:'Opening breakout',vwap:'VWAP reclaim',
+  reversion:'Mean reversion',news:'News momentum',adaptive:'Regime switch',agreement:'Agreement',control:'No filter'};
+function comparison(s){
+  const v=s?.parallel;
+  if(v==null)return '';
+  const invalid='Parallel study unavailable · check comparison records';
+  const money=n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e8;
+  const usd=n=>'$'+(n/100).toFixed(2);
+  const ids=Object.keys(ruleNames);
+  if(v.unavailable||!Number.isSafeInteger(v.from)||v.from<1e12||v.from>1e13||
+     !Array.isArray(v.rows)||v.rows.length!==ids.length)return invalid;
+  const since=new Date(v.from).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const lines=['Parallel paper tests since '+since+' ET · wins/exits · closed net / double costs / max drawdown'];
+  for(const [i,r] of v.rows.entries()){
+    if(r?.id!==ids[i]||simulation({shadow:r}).text==='Stock simulation unavailable'||
+      ![r.evaluated,r.wins].every(count)||r.signals>r.evaluated||r.evaluated>r.checks||r.wins>r.exits||
+      ![r.net,r.stress,r.drawdown].every(money)||r.stress>r.net||r.drawdown<Math.max(0,-r.net)||
+      (!r.exits&&(r.net||r.stress||r.drawdown)))return invalid;
+    const value=r.missing?r.missing+' unpriced · incomplete':r.exits?
+      r.wins+'/'+r.exits+' · '+[r.net,r.stress,r.drawdown].map(usd).join(' / '):
+      r.evaluated?'no exits':'awaiting inputs';
+    const state=r.holding?'holding':r.pending?'pending':r.blocked?'locked':'';
+    lines.push([ruleNames[r.id],r.evaluated+' evaluated',value,state].filter(Boolean).join(' · '));
+  }
+  return lines.join('\n');
 }
 // Never copy provider strings, account values or model output into the Brain.
 function audit(s,detail=false){
@@ -95,11 +123,12 @@ function performance(row){
   }else lines.push('Coverage totals unavailable');
   const more=expanded(p);
   if(more)lines.push(more);
-  const sim=simulation(row);
+  const sim=simulation(row,false);
   if(sim)lines.push(sim.text);
   if(sim&&sim.text!=='Stock simulation unavailable'&&v.exits&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<1e9)
     lines.push('Simulated net on closed examples $'+(v.netCents/100).toFixed(2)+' · excludes unpriced holds');
   else lines.push('No verified closed result');
+  if(row.parallel)lines.push(comparison(row));
   return lines.join('\n');
 }
 async function weeklyBrief(cfg,remote,now=Date.now(),dir=require('node:path').join(require('node:os').homedir(),'hub')){
@@ -124,6 +153,10 @@ function concerns(d){
   if(s.selfTest?.passed===false)list.push('synthetic Stop drill failed');
   const warning=simulation(s)?.warning;
   if(warning)list.push(warning);
+  if(s.parallel){
+    if(comparison(s).includes('unavailable'))list.push('parallel results unavailable');
+    else if(s.parallel.rows.some(r=>r.missing))list.push('unpriced parallel holds');
+  }
   if(!s.cryptoActive||d.stopped)return list;
   if(s.stockOverdue)list.push('stock checks overdue');
   if(s.cryptoOverdue)list.push('crypto checks overdue');
@@ -190,4 +223,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,audit,trials,summary,health,sources,concerns,sec,secReport,times};

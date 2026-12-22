@@ -2,6 +2,16 @@
 
 ## Paper study in Brain and HQ
 
+With Desk 0.4.181, Trading → Research status and `desk research` show nine
+parallel paper tests. The original study keeps its own start and ledger.
+Each comparison row reports evaluations, wins over priced exits, net after
+costs, net with costs doubled and maximum closed drawdown. An unpriced hold
+withholds that row's estimates. The no-filter control still obeys all guards.
+Agreement requires two signal families. Similar price rules share one vote.
+Opening breakout requires the opening range and VWAP requires volume.
+Results are exploratory. No comparison changes trading permissions.
+The current original study's closed net is also visible in `desk status`.
+
 Open Trading → Desk status or ask for `desk status` to see prior simulation days.
 `desk research` adds the next-day comparison and resampled outcomes when the desk
 has six completed days with exits. The doubled-cost comparison uses the same
