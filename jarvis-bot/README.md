@@ -660,9 +660,13 @@ An older tradingserver helper can reject the package inventory. With Desk 0.4.17
 
 ### Personal library and project navigation
 
+**Brain Home** is the dashboard directory. Machines, Trading, Agents and Library are one tap away even when the phone panel is folded. The number on Machines counts hosts needing attention. Trading opens the project panel with the desk link and checks first. The remote desk still opens separately and may require pairing. Use **Home** to return from a dashboard or file browser.
+
+Type or say “open machines”, “show me the trading desk” or “go home” inside the Brain. For X3 and Bridges use text, such as “open X3 dashboard”. These shortcuts navigate the current session without asking an agent to run a command. Use Explore for the file sweep when available.
+
 Project colors stay fixed through activity changes. X3 is red, Bridges purple, Bridges test pink, Hub cyan, Trading green, Retro orange, Sixes yellow and Crease blue. Read the status beside each name for failures or active work. On a phone, tap **Projects & details** to see the whole list, including regions on the far side of the brain.
 
-Open **Personal library** in Explore or select the Library region. Search by project, title, type or task ID. Within a project, **Browse files & links** opens its own catalog. Back returns from a local file to your search. Full Brain returns to the overview. Zooming out to the limit in a project or file view does the same. The project panel previews up to four items so long lists leave room for active work and health. Trading keeps its paired desk link and read-only checks first.
+Open **Personal library** in Explore or select the Library region. Search by project, title, type or task ID. Within a project, **Browse files & links** opens its own catalog. Back returns from a local file to your search. Zooming out to the limit in a project or file view returns Home. The project panel previews up to four items so long lists leave room for active work and health.
 
 The personal view combines published project files, recent build outputs, Drive links, recent merged pull requests and a local index summary. It lists up to 100 distinct eligible Markdown and text filenames per project, refreshed at most once per minute. Ask Jarvis about a document by project and title. The catalog groups titles by purpose. Type at least three characters, then choose **Search inside documents** to match up to eight words within the same indexed passage. This uses only the existing local index and displays up to 25 matching catalog titles per project. Private markers are filtered. Unindexed files, Drive contents and company indexes are outside this search. Save drafts before refreshing when the dashboard reports a new version. Reopen the catalog to refresh its listing.
 
