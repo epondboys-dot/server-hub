@@ -271,12 +271,31 @@ function windows(machine, w, { now = Date.now(), at = null } = {}) {
   ].filter(Boolean).join(' · ');
   return { items, notes, summary, blockPaste: w.rebootPending !== false || !!w.appsError };
 }
-async function tradingserver(cfg, { remote } = {}) {
+// A legacy desk key can still read the desk summary. Keep the package inventory
+// explicitly partial and never suggest re-provisioning SSH or shutdown access.
+async function ubuntuSummary(cfg,remote,now){
+  let m;
+  try{
+    const r=await remote(cfg,'status',12000);
+    if(r.ok)m=JSON.parse(r.out)?.maintenance;
+  }catch{}
+  const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<100000;
+  const fresh=Number.isSafeInteger(m?.at)&&m.at<=now&&now-m.at<=86400000;
+  const known=fresh&&valid(m.packages)&&valid(m.security)&&m.security<=m.packages;
+  const packages=known?'Ubuntu cached count '+m.packages+' ('+m.security+' security)':'package count unknown';
+  const reboot=m?.reboot===true?'restart pending':m?.reboot===false?'no restart flag':'restart unknown';
+  return { items:m?.reboot===true?[ubuntuRestart()]:[],summary:packages+' · '+reboot+' · partial',
+    notes:['tradingserver: older helper. Check package names on the server with `apt list --upgradable`. Check the restart flag with `ls /run/reboot-required`.'] };
+}
+function ubuntuRestart(){
+  return { machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' };
+}
+async function tradingserver(cfg, { remote, now=Date.now() } = {}) {
   const r = await (remote || require('./desk').remote)(cfg, 'updates', 60000);
-  if (/REFUSED/.test(r.out)) return { items: [], notes: ['tradingserver: needs the updated desk key script. Once, on Jarvis\'s admin account: `sudo cp -R /Users/jarvis/projects/server-hub/desk-remote ~/ && sudo chown -R $USER ~/desk-remote && sudo bash ~/desk-remote/setup-desk-remote.sh`'] };
+  if (/^REFUSED\b/.test(r.out)) return ubuntuSummary(cfg,remote||require('./desk').remote,now);
   if (!r.ok || !r.out) return { items: [], notes: ['tradingserver: did not answer.'] };
   const a = parseApt(r.out), items = a.items.map(classifyApt);
-  if (a.reboot) items.push({ machine: 'tradingserver', name: 'Restart', key: 'restart', kind: 'apt', level: 'recommended', when: 'outside market hours, then `desk status`', why: 'Ubuntu is waiting for a restart (usually a new kernel).' });
+  if (a.reboot) items.push(ubuntuRestart());
   const count = /^APT-COMPLETE (\d+)$/m.exec(r.out);
   const complete = a.os && count && Number(count[1]) === a.items.length && a.reboot !== null;
   return { items, summary: 'cached package lists · ' + (a.reboot == null ? 'restart unknown' : a.reboot ? 'restart pending' : 'no restart flag'),

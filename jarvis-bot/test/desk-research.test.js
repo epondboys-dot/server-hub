@@ -3,6 +3,23 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('simulation distinguishes gaps from exits and never forwards raw desk fields',async()=>{
+  const {remote,research,d}=fixture();
+  assert.equal(watch.simulation(research),null);
+  const shadow={checks:9,signals:5,entries:3,exits:2,stops:1,expired:2,missing:1,pending:false,
+    holding:false,blocked:true,last:'private',netCents:12345};
+  research.shadow=shadow;
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/Stock simulation only.*3 entries.*2 exits.*1 unpriced.*locked/);
+  assert.doesNotMatch(text,/private|12345/);
+  assert.ok(watch.concerns(d).includes('unpriced stock simulations 1'));
+  for(const patch of [{missing:0},{entries:9},{expired:-1},{pending:'false'},{stops:3}]){
+    research.shadow={...shadow,...patch};
+    assert.match(watch.simulation(research).text,/unavailable/);
+  }
+  research.shadow={unavailable:true};
+  assert.ok(watch.concerns(d).includes('stock simulation unavailable'));
+});
 function fixture(){
   const report={crypto:5,aligned:3,stocks:3,recent:0,attempts:8,news:4,discussion:2,failures:0,
     sources:{news:{checks:3,misses:0,ok:3},depth:{checks:3,misses:3,ok:0}}};

@@ -23,7 +23,7 @@ body{margin:0;overflow:hidden;background:#02060f;color:#e3f0ff;font:15px/1.45 -a
   box-shadow:0 0 18px color-mix(in srgb,var(--tint) 30%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
   transition:opacity .25s;cursor:pointer;will-change:transform,opacity;min-height:30px}
 .lab i{width:8px;height:8px;border-radius:50%;background:var(--tint);box-shadow:0 0 10px var(--tint);flex:none}
-.lab small{color:var(--tint);font:600 10.5px/1 ui-monospace,monospace;letter-spacing:.6px;text-transform:uppercase}
+.lab small{color:var(--state,var(--tint));font:600 10.5px/1 ui-monospace,monospace;letter-spacing:.6px;text-transform:uppercase}
 .lab.node{font-size:11.5px;padding:3px 9px 3px 7px;min-height:24px;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
 .lab.node i{width:6px;height:6px}
 .lab.on{border-color:var(--tint);box-shadow:0 0 0 3px #ffffff22,0 0 26px var(--tint)}
@@ -115,6 +115,8 @@ body[data-layout=tall] #crumbs{display:none}
 #answer{color:#c9daf0;white-space:pre-line;overflow-wrap:anywhere;margin:6px 0 4px}
 .row{border-top:1px solid #12294a;padding:9px 8px;margin:0 -8px;border-radius:6px}
 .row .line{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.row.project b::before,#phase.project::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--project);box-shadow:0 0 9px var(--project);margin-right:9px}
+#phase.project{color:color-mix(in srgb,var(--project) 65%,white)}
 .row b{font-size:14px}.row small{color:#9fb6cf;font-size:12px;text-align:right}
 .row p{font-size:13px;color:#b5c9e2;margin:3px 0 0;overflow-wrap:anywhere}
 .row.issue small{color:#ff8fa5}
@@ -196,7 +198,12 @@ body[data-focus=all] #ring{opacity:1}
 /* Phone upright: the panel is a bottom sheet that sits ABOVE the chat bar (never under it). */
 body[data-layout=tall] #sheet{left:0;right:0;width:auto;top:auto;bottom:var(--dock-h,76px);max-height:min(58dvh,calc(100dvh - var(--dock-h,76px) - 130px));
   border-radius:16px 16px 0 0;border-bottom:0;padding:2px 16px 12px;transition:max-height .35s ease;background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(180deg,#071631f2,#030a18f7)}
-body[data-layout=tall] #sheet.min{max-height:124px;overflow:hidden}
+body[data-layout=tall] #sheet.min{max-height:130px;overflow:hidden}
+body[data-layout=tall] #sheet.min :is(#answer,#sections,#viewer,#budget){display:none}
+body[data-layout=tall] #sheet.min #title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-layout=tall] #sheet.min #grip{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:44px;color:#9edcff;font:600 13px/1 system-ui}
+body[data-layout=tall] #sheet.min #grip::before{position:static;width:8px;height:8px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(2px) rotate(-45deg);background:none;border-radius:0}
+body[data-layout=tall] #sheet.min #grip::after{content:'Projects & details'}
 body[data-layout=tall] #sheet.away{max-height:0;padding:0;border:0;overflow:hidden}
 body[data-layout=tall] #grip{display:block;margin:0 auto 4px;width:84px;height:32px;background:none;border:0;cursor:pointer;position:relative}
 body[data-layout=tall] #grip:before{content:'';position:absolute;left:18px;right:18px;top:13px;height:4px;border-radius:3px;background:#3b6a9a}
@@ -500,6 +507,18 @@ const regions=[
   {key:'library',name:'Library',side:0},{key:'agents',name:'Agents',side:0},{key:'core',name:'Jarvis',side:0}
 ];
 const LIB=8,AGENTS=9,CORE=10,BASE_L=11,BASE_R=12,NREG=13;
+// Identity stays fixed while activity and the separate status text change.
+const projectPalette=Object.freeze({
+  x3:'#ff3547',bridges:'#ac54ff','bridges-test':'#ff75c9',hub:'#27d7ff',
+  trading:'#43ef82',retro:'#ff8936',sixes:'#ffe62d',crease:'#5486ff',
+  library:'#ffd27a',agents:'#7dffd4',core:'#c7ecff'
+});
+function projectColor(key){
+  if(Object.hasOwn(projectPalette,key))return projectPalette[key];
+  let hash=0;
+  for(const c of String(key))hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+  return '#'+[0,2,4].map(k=>Math.round(150+99*Math.cos((hash%360/180+k/3)*Math.PI)).toString(16).padStart(2,'0')).join('');
+}
 const colors={Failed:'#ff718a',Unverified:'#e6a9ff',Review:'#ffc87c',Running:'#62ffe1',Waiting:'#aebdfa',Idle:'#86b5da'};
 const hemi={'-1':[.29,.66,1],'1':[.62,.55,1]};
 function stateOf(p){
@@ -833,7 +852,7 @@ function liveState(dt){
     const p=pages.find(q=>q.key===r.key);
     const st=p?stateOf(p):'Idle';
     if(st==='Running')running++;
-    const base=st==='Idle'?hemi[r.side]:hex(colors[st]);
+    const base=p?hex(projectColor(r.key)):hemi[r.side];
     const level={Running:1,Failed:.55,Unverified:.4,Review:.42,Waiting:.3,Idle:.1}[st];
     setRegion(i,base,Math.min(2.2,level+burst[i]));
   });
@@ -980,9 +999,9 @@ function labelList(){
     const p=pages.find(q=>q.key===r.key);
     if(r.side&&!p)continue;
     const st=p?stateOf(p):null;
-    const tint=r.key==='library'?'#ffd27a':r.key==='agents'?'#7dffd4':st==='Idle'?(r.side<0?'#58bfff':'#ac99ff'):colors[st];
+    const tint=projectColor(r.key);
     const count=r.key==='library'?fileCount(personalPages(pages)):r.key==='agents'?(data.agents||[]).length:0;
-    out.push({id:'r'+r.i,pos:add(r.anchor,r.normal,.07),normal:r.normal,text:p?.name||r.name,small:p?st:count?String(count):'',tint,
+    out.push({id:'r'+r.i,pos:add(r.anchor,r.normal,.07),normal:r.normal,text:p?.name||r.name,small:p?st:count?String(count):'',tint,stateColor:p?colors[st]:tint,
       on:focusIndex()===r.i,region:r.i,act:()=>go(r.side?{kind:'project',key:r.key}:{kind:r.key})});
   }
   if(focus.kind!=='all'&&focus.kind!=='chat'){
@@ -1002,7 +1021,7 @@ function syncLabels(){
     if(!el){el=element('button','','lab'+(l.node?' node':''));labelEls.set(l.id,el);$('#labels').append(el);
       el.onpointerenter=()=>{hover=l.region??-1;};el.onpointerleave=()=>{hover=-1;};}
     el.onclick=e=>{e.stopPropagation();l.act();};
-    el.style.setProperty('--tint',l.tint);el.classList.toggle('on',!!l.on);
+    el.style.setProperty('--tint',l.tint);el.style.setProperty('--state',l.stateColor||l.tint);el.classList.toggle('on',!!l.on);
     el.replaceChildren(element('i',''),element('span',l.text),...(l.small?[element('small',l.small)]:[]));
     el.setAttribute('aria-pressed',String(!!l.on));
   }
@@ -1228,8 +1247,9 @@ document.addEventListener('visibilitychange',()=>{
 });
 // ── panel ──
 function section(title,...children){const wrap=element('div','');wrap.append(element('h2',title),...children);return wrap;}
-function goRow(a,b,c,tint,act,issue=false){
+function goRow(a,b,c,tint,act,issue=false,projectKey){
   const el=row(a,'',c,issue);el.classList.add('go');
+  if(projectKey){el.classList.add('project');el.style.setProperty('--project',projectColor(projectKey));}
   const chip=element('span',b,'chip');chip.style.setProperty('--tint',tint||'#9ed2ff');
   el.querySelector('small').replaceWith(chip);el.onclick=act;return el;
 }
@@ -1496,6 +1516,9 @@ function renderPanel(){
   const out=[],f=focus;
   const page=data.projects.find(p=>p.key===(f.kind==='project'?f.key:f.kind==='node'&&f.parent.kind==='project'?f.parent.key:'all'))||data.projects[0];
   const [phase,title,brief,...items]=page.view;
+  const project=page!==data.projects[0];
+  $('#phase').classList.toggle('project',project);
+  $('#phase').style.setProperty('--project',project?projectColor(page.key):'transparent');
   $('#budget').textContent=data.budget||'';
   if(f.kind==='all'||f.kind==='project'){
     $('#phase').textContent=page.name+' · '+phase;
@@ -1504,7 +1527,7 @@ function renderPanel(){
     $('#answer').textContent=answer?answer[1]:mode==='changes'?page.events.slice(0,3).map(([,n,id,label])=>n+' '+id+'. '+label+'.').join(' ')||'No recent dated milestones.':brief;
     if(f.kind==='all'){
       const pages=data.projects.slice(1);
-      out.push(section('Projects',...pages.map(p=>{const st=stateOf(p);return goRow(p.name,st,p.view[1].replace(p.name+' · ','')+'. '+p.view[2],colors[st],()=>go({kind:'project',key:p.key}));})));
+      out.push(section('Projects',...pages.map(p=>{const st=stateOf(p);return goRow(p.name,st,p.view[1].replace(p.name+' · ','')+'. '+p.view[2],colors[st],()=>go({kind:'project',key:p.key}),false,p.key);})));
       const files=fileCount(personalPages(pages)),rs=data.roster?.summary;
       out.push(section('Explore',goRow('Personal library',String(files),'Files, reports, links and knowledge counts by project. Bridges stays separate.','#ffd27a',()=>go({kind:'library'})),
         goRow('Agents',rs?String(rs.total):String((data.agents||[]).length),rs?rs.healthy+' healthy'+(rs.watch+rs.failing?' · '+(rs.watch+rs.failing)+' need a look':'')+'. Every agent on Jarvis, where it lives and whether its work checks out.':'Build outcomes and specialist roles.','#7dffd4',()=>go({kind:'agents'})),
@@ -1513,7 +1536,7 @@ function renderPanel(){
       const goals=data.pilot?.goals||[];
       if(goals.length||data.activity){
         const ap=section('Autopilot',...data.activity?[row('Now',data.activity,'Running on Jarvis.')]:[],
-          ...goals.map(g=>{const p=pages.find(x=>x.key===g.key);return goRow(p?p.name:g.key,g.phase,(g.id?g.id+' · ':'')+(g.cycles!=null?g.cycles+' of 3 cycles this week':''),g.phase==='Running'?'#7dffd4':'#9fdcff',()=>go({kind:'project',key:g.key}));}),
+          ...goals.map(g=>{const p=pages.find(x=>x.key===g.key);return goRow(p?p.name:g.key,g.phase,(g.id?g.id+' · ':'')+(g.cycles!=null?g.cycles+' of 3 cycles this week':''),g.phase==='Running'?'#7dffd4':'#9fdcff',()=>go({kind:'project',key:g.key}),false,g.key);}),
           ...data.pilot?[element('p',data.pilot.used+' of '+data.pilot.limit+' paid attempts in 24h. Pause with “pause autopilot” in HQ.','muted')]:[]);
         ap.id='part-autopilot';out.push(ap);
       }
@@ -1641,7 +1664,7 @@ function renderPanel(){
       $('#answer').textContent=label+' · lives on '+a.home+'\n'+a.line;
       const ev=element('div','','evidence');for(const line of a.detail||[])ev.append(element('p',line));
       out.push(section('Evidence',ev));
-      if(a.project){const q=data.projects.find(x=>x.key===a.project);if(q)out.push(section('Project',goRow(q.name,stateOf(q),q.view[2],colors[stateOf(q)],()=>go({kind:'project',key:q.key}))));}
+      if(a.project){const q=data.projects.find(x=>x.key===a.project);if(q)out.push(section('Project',goRow(q.name,stateOf(q),q.view[2],colors[stateOf(q)],()=>go({kind:'project',key:q.key}),false,q.key)));}
       $('#sections').replaceChildren(...out);return;
     }
     $('#phase').textContent=(p?p.name+' · ':'')+({worker:'Working now',queued:'Queued',Failed:'Check failed',Unverified:'Unverified',task:'Task',review:'Needs review',file:'File',helper:'Research helper',memory:'Memory',agent:'Agent',role:'Specialist role'}[nd.type]||nd.type);

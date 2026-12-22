@@ -20,7 +20,8 @@ async function audit(home=os.homedir(),now=Date.now(),limit=25000,tasks=[]) {
   const lines=['**Jarvis disk review** · read only, selected hub files'];
   const replaced=tasks.filter(t=>t.profile==='owner' && t.status==='superseded' && require('./training').mayLearn(t));
   lines.push('Superseded owner tasks: '+replaced.length+'. Kept in history, skipped as direct sources on the next knowledge refresh.');
-  let partial=false;
+  let partial=false,mediaPartial=false,mediaBytes=0,mediaFiles=0;
+  const mlx={weights:0,other:0};
   for (const [label,roots] of groups) {
     let bytes=0,old=0,count=0,remaining=limit,links=0,errors=0,capped=false;
     const pending=roots.map(r=>path.join(root,r));
@@ -43,6 +44,11 @@ async function audit(home=os.homedir(),now=Date.now(),limit=25000,tasks=[]) {
           for (const child of children) pending.push(child);
         } else if (s.isFile()) {
           bytes+=s.size;
+          if (roots[0]==='mlx') {
+            const [first,second]=path.relative(path.join(root,'mlx'),file).split(path.sep);
+            const weightDir=first==='models'||first==='images'&&second==='schnell-q4';
+            mlx[weightDir?'weights':'other']+=s.size;
+          }
           if (now-s.mtimeMs>=age) {old+=s.size;count++;}
         }
       } catch(e) { if (e.code!=='ENOENT' || !roots.includes(path.relative(root,file))) errors++; }
@@ -50,8 +56,18 @@ async function audit(home=os.homedir(),now=Date.now(),limit=25000,tasks=[]) {
     if (pending.length) capped=true;
     const reasons=[capped && 'entry limit',errors && errors+' unreadable',links && links+' links skipped'].filter(Boolean);
     if (reasons.length) partial=true;
+    if (['inbox','outbox'].includes(roots[0])) {
+      mediaPartial ||= !!reasons.length;
+      mediaBytes+=old;
+      mediaFiles+=count;
+    }
     lines.push(label+': '+(capped || errors ? 'at least ' : '')+size(bytes)+(reasons.length?' ('+reasons.join(', ')+')':'')+(roots.length===1 && roots[0]!=='mlx' ? ' · '+count+(count===1?' file':' files')+' unchanged for 90+ days ('+size(old)+'), review only' : ''));
   }
+  const mediaCount=mediaFiles+' older file'+(mediaFiles===1?'':'s');
+  lines.splice(1,0,mediaPartial?'Media review incomplete · ' +mediaCount+' seen ('+size(mediaBytes)+').':
+    mediaFiles?'Media to review · '+mediaCount+' ('+size(mediaBytes)+'). Verify backups first.':
+    'No media aged 90+ days found in inbox or outbox.');
+  if(mlx.weights||mlx.other)lines.push('MLX files counted above · model folders '+size(mlx.weights)+' · remaining tools and files '+size(mlx.other)+'.');
   if (partial) lines.push('Partial scan: see each section for exclusions. Links are never followed.');
   lines.push('Keep learning records, tasks and models. Age does not prove a file is unused. Confirm originals and backups before removing media. Nothing deleted.',
     'Logical sizes exclude Ollama weights and project checkouts. Use models for installed weights and health for system memory.');
