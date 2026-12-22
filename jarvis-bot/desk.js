@@ -43,20 +43,25 @@ function transport(cfg, command, timeoutMs) {
 const money = v => v === null || v === undefined ? '?' : `${v < 0 ? '−' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = v => v === null || v === undefined ? '?' : `${v >= 0 ? '+' : '−'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const et = iso => iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const versionLabel = v => typeof v==='string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v) ? 'v'+v : 'version unknown';
+const modeLabel = v => ['paper','research'].includes(v) ? v : 'unverified';
+const entriesLabel = v => v===true ? 'entries **on**' : v===false ? 'entries off' : 'entries unknown';
 function formatReport(j) {
+  if(typeof j.running!=='boolean')throw Error('Invalid desk report');
   if (!j.running) {
-    const saved = Array.isArray(j.savedPositions) ? j.savedPositions : [];
+    const saved = Array.isArray(j.savedPositions) ? j.savedPositions : null;
     return `Desk **not running**${j.hardOff ? ' · **hard-off latched**' : ''}${j.savedStop ? ' · Stop saved' : ''}.\n` +
-      (saved.length ? `Saved open positions (prices unknown while it is down): ${saved.map(p => p.symbol).join(', ')}` : 'No open positions saved.');
+      (!saved ? 'Saved positions unknown.' : saved.length ? `Saved open positions (prices unknown while it is down): ${saved.map(p => p.symbol).join(', ')}` : 'No open positions saved.');
   }
-  const head = [`v${j.version}`, `${j.mode} mode`, j.stopped ? '**Stopped**' : null, j.entriesEnabled ? 'entries **on**' : 'entries off', j.lossLatched ? '**daily loss limit hit**' : null, j.hardOff ? '**hard-off**' : null].filter(Boolean).join(' · ');
+  if(![j.positions,j.pendingOrders,j.recentFills].every(Array.isArray))throw Error('Incomplete desk report');
+  const head = [versionLabel(j.version), modeLabel(j.mode)+' mode', j.stopped===true ? '**Stopped**' : j.stopped===false ? null : 'Stop unknown', entriesLabel(j.entriesEnabled), j.lossLatched ? '**daily loss limit hit**' : null, j.hardOff ? '**hard-off**' : null].filter(Boolean).join(' · ');
   const lines = [`${head}`, `Equity ${money(j.equity)} · today ${signed(j.todayPnl)} · cash ${money(j.cash)} · realized to date ${signed(j.realizedTotal)}`];
   lines.push(j.positions.length ? `**Open trades (${j.positions.length})**` : '**No open trades.**');
   for (const p of j.positions) lines.push(`- **${p.symbol}** ${p.quantity ?? ''} · cost ${money(p.cost)} → ${money(p.value)} (${signed(p.unrealized)}${p.unrealizedPct !== null ? `, ${p.unrealizedPct >= 0 ? '+' : ''}${p.unrealizedPct}%` : ''})${p.stop !== null ? ` · stop ${money(p.stop)}` : ''}${p.openedAt ? ` · opened ${et(p.openedAt)}` : ''}${p.priceMissing ? ` · no current price (${p.priceMissing})` : ''}`);
   if (j.pendingOrders.length) lines.push(`Pending: ${j.pendingOrders.map(o => `${o.side} ${o.symbol} ${o.quantity ?? ''}`).join(', ')}`);
   if (j.recentFills.length) lines.push(`Recent fills: ${j.recentFills.slice(0, 3).map(f => `${f.side} ${f.symbol} @ ${money(f.price)}${f.realized !== null ? ` (${signed(f.realized)})` : ''} ${et(f.at)}`).join(' · ')}`);
   if (j.valuationMissing) lines.push('Some prices are missing, so equity and P&L may be blank.');
-  lines.push('Paper only (virtual money). Read-only report; nothing was changed.');
+  lines.push(j.mode==='paper'?'Paper only (virtual money). Read-only report.':'Paper mode unverified. Check the desk locally.');
   return lines.join('\n');
 }
 
@@ -65,18 +70,19 @@ async function liveReport(cfg) {
   const r = await remote(cfg, 'report', 30000);
   try {
     const t = r.out; const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-    if (j.report) return { ok: true, text: formatReport(j) };
+    if (r.ok && j.report===true) return { ok: true, text: formatReport(j) };
   } catch {}
   // Older forced-command script on tradingserver (no `report` yet): fall back to the summary.
   const s = await remote(cfg, 'status', 30000);
-  return { ok: s.ok, text: `${summarize(s.out || s.err) || 'The desk machine did not answer.'}${/REFUSED/.test(r.out) ? '\n(Per-trade detail needs the updated desk key script on tradingserver: rerun `desk-remote/setup-desk-remote.sh` there once.)' : ''}` };
+  return { ok: s.ok, text: `${s.ok?summarize(s.out):'The desk machine did not answer.'}\nOrder details unavailable.${/REFUSED/.test(r.out) ? '\n(Per-trade detail needs the updated desk key script on tradingserver: rerun `desk-remote/setup-desk-remote.sh` there once.)' : ''}` };
 }
 const PHONE_URL = 'https://tradingserver.tail7f64e5.ts.net';
 
 function weekSummary(s) {
   if (!Number.isSafeInteger(s?.weekUntil) || s.weekUntil<1 || s.weekUntil>8640000000000000) return '';
   const date=n=>new Date(n).toISOString().slice(0,16).replace('T',' ')+' UTC';
-  const state=!s.enabled?'ended':!s.cryptoActive?'paused':s.overdue?'overdue':'scheduled';
+  const state=s.enabled===false?'ended':s.enabled!==true||typeof s.cryptoActive!=='boolean'?'unverified':
+    !s.cryptoActive?'paused':s.overdue?'overdue':'scheduled';
   const last=Math.max(...[s.last?.at,s.lastCrypto?.at].filter(v=>Number.isSafeInteger(v)&&v>=s.weekUntil-604800000&&v<=s.weekUntil));
   const renewal=researchWatch.renewal(s);
   return 'Paper research week '+state+' · end '+date(s.weekUntil)+(last>0?' · last attempt '+date(last):' · awaiting first check')+(renewal?' · '+renewal:'');
@@ -84,15 +90,15 @@ function weekSummary(s) {
 function summarize(text) {
   try {
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    if ('running' in j) {
-      if (!j.running) return `desk **not running**${j.hardOff ? ' · **hard-off latched**' : ''} · saved mode ${j.mode}${j.savedStop ? ' · Stop saved' : ''}`;
-      const d = j.desk || {};
-      return [`desk running (v${d.version})`, `mode ${d.mode}`, d.stopped ? '**Stopped**' : 'active',
-        d.entriesEnabled ? 'entries **on**' : 'entries off', `${d.openVirtualPositions ?? '?'} open position(s)`].join(' · ')+[weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
+    if (j.running===false) return `desk **not running**${j.hardOff ? ' · **hard-off latched**' : ''} · saved mode ${modeLabel(j.mode)}${j.savedStop ? ' · Stop saved' : ''}`;
+    if (j.running===true && j.desk) {
+      const d=j.desk;
+      const state=j.hardOff===true?'**hard-off latched**':d.stopped===true?'**Stopped**':
+        j.hardOff===false&&d.stopped===false?'active':'Stop or hard-off unverified';
+      const count=Number.isSafeInteger(d.openVirtualPositions)&&d.openVirtualPositions>=0?d.openVirtualPositions:'?';
+      return [`desk running (${versionLabel(d.version)})`, 'mode '+modeLabel(d.mode),state,
+        entriesLabel(d.entriesEnabled),count+' open position(s)'].join(' · ')+[weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
     }
-    if ('paused' in j) return 'Paper entries are **off**. Pending entries were cancelled; open positions stay.';
-    if ('resumed' in j) return j.entriesEnabled ? 'Paper entries are **on**.' : 'Asked to resume, but entries are still off; check the desk page.';
-    if ('stopped' in j) return `Desk **Stopped**${j.saved ? ' (saved)' : ''}. ${j.note || ''}`;
   } catch {}
   return 'No verified desk response. Check desk status before retrying.';
 }
@@ -101,9 +107,21 @@ const RX = /^(desk research|desk report|desk link|desk page|desk status|pause de
 const isDeskCommand = t => RX.test(t.trim());
 
 async function run(cfg, action, reply, timeoutMs = 60000) {
-  const r = await transport(cfg,require('./security-station').allow(action==='status'?'deskRead':'deskControl',action),timeoutMs);
-  const body = summarize(r.out || r.err);
-  return reply(r.ok ? `**Trading Desk:** ${body}` : `**Not done.** ${body || 'The desk machine did not answer.'}`);
+  const r = await transport(cfg,require('./security-station').allow('deskControl',action),timeoutMs);
+  let message;
+  if(r.ok){
+    if(action==='start'||action==='restart')message=summarize(r.out);
+    else try{
+      const j=JSON.parse(r.out);
+      if(action==='pause'&&j.paused===true&&j.entriesEnabled===false)
+        message='Paper entries are **off**. Check desk report for positions and pending orders.';
+      if(action==='resume'&&j.resumed===true&&typeof j.entriesEnabled==='boolean')
+        message=j.entriesEnabled?'Paper entries are **on**.':'Asked to resume, but entries are still off. Check the desk page.';
+      if(action==='stop'&&j.stopped===true)
+        message='Desk **Stopped**'+(j.saved===true?' (saved)':'')+'. Check desk report to verify positions.';
+    }catch{}
+  }
+  return reply(message?'**Trading Desk:** '+message:'**Unverified.** Check desk status before retrying.');
 }
 
 async function handle(text, author, cfg, reply, channel) {
@@ -113,7 +131,11 @@ async function handle(text, author, cfg, reply, channel) {
     try {text=await brainRead(cfg,'research');}catch{text='Research status unavailable. Try again shortly.';}
     return reply(text.length>1850?text.slice(0,1800).split('\n').slice(0,-1).join('\n')+'\nSee Trading → Research status for the full report.':text);
   }
-  if (cmd === 'desk status') return run(cfg, 'status', reply, 30000);
+  if (cmd === 'desk status') {
+    let status;
+    try {status=await brainRead(cfg,'status');}catch{status='Desk status unavailable. Verify on tradingserver.';}
+    return reply('**Trading Desk:** '+status);
+  }
   if (cmd === 'desk report') { const r = await liveReport(cfg); return reply(`**Trading Desk**\n${r.text}`); }
   if (cmd === 'desk link' || cmd === 'desk page') return reply(`Phone desk page (Tailscale on, paired device): ${PHONE_URL}\nIt shows status and the market map and has Stop and hard-off. Full controls stay on the desk page at tradingserver.`);
   if (cmd === 'pause desk' || cmd === 'resume desk') pending=null;
@@ -150,13 +172,25 @@ async function brainRead(cfg,kind,runRead=remote){
   const d=j.desk,s=d.research;
   const status=['Pending paper read','Stale paper read','Read failed or invalidated','Sandbox account list only','Paper snapshot received','Not configured'].includes(d.readerStatus)?d.readerStatus:'unverified';
   const provider=['webull','alpaca'].includes(d.reader)?d.reader:'';
-  const reader=provider==='webull'&&status==='Stale paper read'?
+  const account=provider==='webull'&&status==='Stale paper read'?
     'Webull account check is over a minute old. Feed freshness is measured separately.':
     provider ? 'Paper reader · '+provider+' · '+status : 'Reader verification needs the latest desk update.';
-  if(kind==='status')return summarize(r.out)+'\n'+reader;
+  const reader=provider==='webull'?account+' · Sandbox only. Production API approval is not checked.':account;
+  const paused=d.stopped===true||j.hardOff===true||Boolean(s?.weekUntil&&s.cryptoActive===false);
+  const active=s?.enabled===true&&s.active===true&&!paused;
+  const checks=s?.enabled===false?'Scheduled research off':
+    s?.enabled!==true||typeof s.active!=='boolean'?'Stock checks unverified':
+    paused?'Stock checks paused':active?'Stock checks active':'Stock checks waiting for market hours';
+  if(kind==='status')return [summarize(r.out),reader,s&&checks].filter(Boolean).join('\n');
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
-  const lines=[reader,s.enabled ? 'Stock checks '+(s.active?'active':s.weekUntil&&!s.cryptoActive?'paused':'waiting for market hours')+' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown') : 'Scheduled research off',
-    'Scheduled Nasdaq halt checks '+(s.halts?'on':'off')];
+  const lines=[reader,checks+(s.enabled===true?' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown'):''),
+    'Scheduled Nasdaq halt checks '+(s.halts===true?'on':s.halts===false?'off':'unknown')];
+  if(provider==='webull')lines.push('Paper '+entriesLabel(d.entriesEnabled));
+  if(active&&Array.isArray(s.feeds)){
+    const feeds=s.feeds.slice(0,researchWatch.stockNames.length);
+    const older=researchWatch.stockNames.filter(name=>feeds.some(f=>f?.symbol===name&&f.evidence?.overdue===true));
+    if(older.length)lines.push('Last sample over 20 min ago · '+older.join(', '));
+  }
   if(d.reader==='webull')lines.push(d.stockSource==='webull'?
     'Webull sandbox · local simulations require fresh timestamped books.':'Webull paper reader · stock simulation source unverified.');
   const week=weekSummary(s);
@@ -202,7 +236,7 @@ async function brainRead(cfg,kind,runRead=remote){
       if(!f){lines.push(entry.symbol+' · no paper timing checks yet');continue;}
       const label=v=>['recent','delayed','missing','unknown','future','denied'].includes(v)?v:'unknown';
       if(![f.depthRecent,f.barsRecent,f.checks].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=500))continue;
-      lines.push(entry.symbol+' · '+et(f.lastAt)+' ET'+(s.active&&f.overdue?' · over 20 min ago':'')+
+      lines.push(entry.symbol+' · '+et(f.lastAt)+' ET'+(active&&f.overdue===true?' · over 20 min ago':'')+
         ' · depth '+label(f.depth)+' '+f.depthRecent+'/'+f.checks+' · bars '+label(f.bars)+' '+f.barsRecent+'/'+f.checks+
         (f.halt==='match'?' · halt notice':f.halt==='unavailable'?' · halt feed missing':''));
     }

@@ -3,6 +3,73 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),desk=require('../desk'),{alerts}=require('../health');
 const start=Date.parse('2026-12-21T22:35Z');
+test('HQ reads status once and only confirms the requested action after a matching successful response',async t=>{
+  const calls=[];
+  let result,err=null;
+  t.mock.method(require('node:child_process'),'execFile',(_,args,opts,done)=>{
+    calls.push(args.at(-1));
+    done(err,JSON.stringify(result),'private');
+  });
+  const file=require.resolve('../desk'),original=require.cache[file];
+  delete require.cache[file];
+  t.after(()=>{require.cache[file]=original;});
+  const api=require('../desk');
+  const ask=q=>api.handle(q,'owner',{},text=>text,'hq');
+  result={running:true,hardOff:false,desk:{mode:'paper',entriesEnabled:false,stopped:false,
+    reader:'webull',readerStatus:'Pending paper read',research:{enabled:true,active:true}}};
+  assert.equal(await ask('desk status'),'**Trading Desk:** '+await desk.brainRead({},'status',async()=>({ok:true,out:JSON.stringify(result)})));
+  assert.deepEqual(calls,['status']);
+  for(result of [{paused:true},{paused:false,entriesEnabled:false},{paused:true,entriesEnabled:true},{resumed:true,entriesEnabled:true}]){
+    assert.match(await ask('pause desk'),/Unverified/);
+  }
+  result={paused:true,entriesEnabled:false};
+  assert.match(await ask('pause desk'),/entries are \*\*off/);
+  err=Error('private');
+  assert.match(await ask('pause desk'),/Unverified/);
+  assert.doesNotMatch(await ask('desk status'),/private|entries off/);
+});
+test('HQ and Brain distinguish the account read from stock sampling while paper entries are off',async()=>{
+  const {d,research}=fixture();
+  Object.assign(d,{mode:'paper',version:'0.4.179',stopped:false,entriesEnabled:false,openVirtualPositions:0,readerStatus:'Pending paper read'});
+  Object.assign(research,{active:true,feeds:[{symbol:'NVDA',evidence:{overdue:true}},{symbol:'private',evidence:{overdue:true}}]});
+  const remote=async(_,op)=>{
+    assert.equal(op,'status');
+    return {ok:true,out:JSON.stringify({running:true,hardOff:false,desk:d})};
+  };
+  for(const view of ['status','research']){
+    const text=await desk.brainRead({},view,remote);
+    assert.match(text,/entries off/);
+    assert.match(text,/Pending paper read.*Sandbox only.*Production API approval is not checked/);
+    assert.match(text,/Stock checks active/);
+    assert.doesNotMatch(text,/private/);
+    if(view==='research')assert.match(text.slice(0,360),/Last sample over 20 min ago · NVDA/);
+  }
+  d.stopped=true;
+  assert.doesNotMatch(await desk.brainRead({},'research',remote),/Stock checks active|over 20 min/);
+});
+test('invalid desk controls and unsanitized fields cannot imply a verified pause or zero positions',async()=>{
+  for(const flag of [undefined,null,'false',0,{}]){
+    const payload={running:true,desk:{mode:'private',version:'private',openVirtualPositions:'private',entriesEnabled:flag,stopped:flag}};
+    const read=async()=>({ok:true,out:JSON.stringify(payload)});
+    const text=await desk.brainRead({},'status',read);
+    assert.match(text,/entries unknown/);
+    assert.match(text,/Stop or hard-off unverified/);
+    assert.doesNotMatch(text,/entries off|active|private|0 open/);
+    Object.assign(payload,{report:true,positions:[],pendingOrders:[],recentFills:[],entriesEnabled:flag});
+    assert.match(await desk.brainRead({},'report',read),/entries unknown/);
+    payload.running=false;
+    assert.match(await desk.brainRead({},'report',read),/Saved positions unknown/);
+  }
+});
+test('running service does not override hard-off and a partial snapshot cannot claim a quiet desk',async()=>{
+  const payload={running:true,hardOff:true,desk:{mode:'paper',stopped:false,entriesEnabled:true,openVirtualPositions:2}};
+  const read=async()=>({ok:true,out:JSON.stringify(payload)});
+  const text=await desk.brainRead({},'status',read);
+  assert.match(text,/hard-off latched.*entries \*\*on\*\*.*2 open/);
+  assert.doesNotMatch(text,/active/);
+  payload.report=true;
+  await assert.rejects(desk.brainRead({},'report',read),/Incomplete/);
+});
 test('only known SEC failure reasons appear and successful readings drop old errors',async()=>{
   const {remote,d}=fixture();
   d.sec='failed';d.secFailure='limited';
