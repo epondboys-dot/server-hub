@@ -306,6 +306,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - `security station` shows Autopilot permissions, guarded routes, blocks and scheduled job issues. `pause autopilot` stops standing goals.
 
+### social
+
+- `social` shows your X, Instagram and TikTok links. `social profile x @handle` saves a profile. `social save <URL>` bookmarks a post in `social inbox`. Owner HQ or DM only.
+
 ### update status
 
 - `update status`: installed version, queue and last reported step on Jarvis · `updates`: also check GitHub · `update` (Jarvis + X3) · `update tools` · `update desk` (asks first) · `update everything`. Nightly at 03:15 when idle
@@ -864,6 +868,13 @@ classify) and the router screen both use this, so the screen measures what Jarvi
 ```text
 Dispatch policy for scheduled jobs, machine adapters and cross-channel reports.
 Only fixed labels reach the local audit. Never store arguments, IDs or message text.
+```
+
+### social-inbox.js
+
+```text
+Save public profile and direct post links in HQ or an owner DM.
+No credentials, network reads, publishing, training or trade signals.
 ```
 
 ### software-updates.js

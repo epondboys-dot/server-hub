@@ -1,5 +1,20 @@
 # Jarvis Discord bot
 
+### Social links
+
+Use an owner DM for privacy. HQ replies are visible to anyone in HQ.
+Each owner gets a separate local list under `~/hub/social`. Use
+`social profile x @handle`, `social profile instagram @handle` or
+`social profile tiktok @handle`. Check with `social` and remove a profile
+with `social unlink x`. Profile links do not verify account ownership.
+
+`social save <URL>` stores a direct X status, Instagram post or reel, or
+TikTok video URL. Enclose the URL in angle brackets to suppress Discord
+previews. Use `social inbox` or `social inbox 2` for the next page. Up to
+100 distinct links are kept, newest first. The bot discards query strings
+and fragments. Short links require the full URL. This does not fetch posts,
+grant account access, call paid APIs, train models or affect the trading desk.
+
 If Autopilot cannot send a patch for review, the completion message and
 `details T<n>` explain whether it was empty, too large, or flagged by the
 secret check. Inspect the local change before any publication. A skipped
