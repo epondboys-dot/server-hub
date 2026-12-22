@@ -569,13 +569,53 @@ async function channelContext(question, project) {
   const hits = await search(question,8,project).catch(()=>[]);
   return hits.filter(h => h.score>=0.55 && /^[\w./-]+\.(?:md|txt)$/i.test(h.source)).map(h=>h.source+'\n'+h.text).join('\n').slice(0,6000);
 }
+// Supplement semantic hits with current first-party references. Older tasks and
+// changelogs often use the same terms. Keep retrieval separate from quiz grading.
+function referenceHits(question,project){
+  if(project && project!=='server-hub')return [];
+  const model=/\b(models?|brain|ollama|routing|reviewer|vision|photos?|embeddings?)\b/i.test(question);
+  const commands=/\b(command|jarvis|which|how|when|settings|default|schedule|what time)\b/i.test(question);
+  const hits=model?modelsMaterial():[];
+  if(!commands)return hits;
+  const words=text=>new Set((text.toLowerCase().match(/[a-z0-9]+/g)||[])
+    .filter(w=>w.length>2&&!/^(show|shows|what|that|which|where|when|how|the|for|with|this|from|and|are|does|can|jarvis|command|default|after|current)$/.test(w))
+    .map(w=>w.replace(/ies$/,'y').replace(/s$/,'').replace(/ing$/,'')));
+  const query=words(question);
+  if(!query.size)return hits;
+  const d=db();
+  try{
+    const rows=d.prepare("SELECT project,source,heading,text FROM chunks WHERE project='server-hub' AND source='docs/COMMANDS.md'");
+    const best=[];
+    for(const row of rows.iterate()){
+      const terms=words(row.text),title=words(row.heading||'');
+      let overlap=0,score=0;
+      for(const w of query)if(terms.has(w)){overlap++;score+=title.has(w)?2:1;}
+      if(!overlap || (overlap<2 && query.size>1 && score<2))continue;
+      best.push({row,score:score/Math.log(10+terms.size)});
+    }
+    hits.push(...best.sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.row));
+  }finally{d.close();}
+  return hits;
+}
 async function answer(question, project = null) {
-  const retrieved = await search(question, 8, project);
+  // Formatting instructions should guide generation, not similarity search.
+  const topic=question.replace(/\?\s+(?:give|reply|answer|return|respond|cite)\b[\s\S]*$/i,'?');
+  const retrieved = await search(topic, 8, project);
   if (!retrieved.length) return 'The knowledge base is empty so far. It fills in after the first nightly learning run (`learn`).';
-  const hits = retrieved.filter(h=>h.score>=0.55);
+  const hits=referenceHits(topic,project);
+  const currentRoles=(!project || project==='server-hub') && modelsMaterial()[0];
+  for(const h of retrieved){
+    if(h.score<0.55||hits.length>=8)continue;
+    if(h.project==='server-hub'&&h.source==='Jarvis settings'&&currentRoles){
+      if(!hits.some(x=>x.source===h.source&&x.project===h.project))hits.push(currentRoles);
+      continue;
+    }
+    if(hits.some(x=>x.project===h.project && x.source===h.source && x.text===h.text))continue;
+    hits.push(h);
+  }
   if (!hits.length) return 'I could not find a relevant passage in the knowledge index.';
   const ctx = hits.map((h, i) => `[${i + 1}] ${h.project} · ${h.source}${h.heading ? ' · ' + h.heading : ''}\n${h.text}`).join('\n\n');
-  const a = await generate(`Answer the question from these passages of our own project knowledge base. Cite each answer with its passage numbers, such as [2]. If the passages do not answer the question, reply INSUFFICIENT_EVIDENCE.\n\nQuestion: ${question}\n\n${ctx}`, 16384, true);
+  const a = await generate(`Answer the question from these passages of our own project knowledge base. Prefer current settings and command reference passages over historical notes. Cite each answer with its passage numbers, such as [2]. If the passages do not answer the question, reply INSUFFICIENT_EVIDENCE.\n\nQuestion: ${question}\n\n${ctx}`, 16384, true);
   return citedAnswer(a,hits);
 }
 function citedAnswer(a,hits) {

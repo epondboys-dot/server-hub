@@ -470,6 +470,14 @@ function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
       writeState(state,dir);
     }
     newUrgent(result, dir);
+    // A restricted reader can return a fresh, counted apt list without
+    // naming packages. Track delivery separately from installation readiness.
+    const server=result.machines.find(m=>m.machine==='tradingserver');
+    if(result.notes.length===1 && result.notes[0].startsWith('tradingserver:') &&
+       server?.counts?.fromList && typeof server.restart==='boolean' &&
+       !result.deferred && result.machines.length===4 &&
+       result.machines.every(m=>m===server || !m.partial && !m.incomplete))
+      return 'counts-only';
     return result.notes.length ? 'partial' : 'complete';
   }
   async function run(cfg, deps, digest, post) {

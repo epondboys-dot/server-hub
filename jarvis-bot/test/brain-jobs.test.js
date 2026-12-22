@@ -124,3 +124,17 @@ test('Security Station attention list carries fixed job labels only, never dates
   assert.equal(names.length,jobs.issues(now).length);
   for(const quiet of ['PC checkpoint','Hub self-test','Knowledge check','X3 weekly','Bridges digest'])assert.ok(!names.includes(quiet));
 });
+
+test('only a scheduled update scan can report counts only, without hiding errors or replaying',async t=>{
+  const dir=temp(t),slot={day:'2026-12-20',weekday:'Sun'},now=Date.parse('2026-12-20T23:00Z');
+  const jobs=create(dir,{},()=>{});
+  for(const [key,hm] of [['swurgent','12:10'],['swupdates','17:40'],['quiz','04:35']])
+    await jobs.run(key,{...slot,hm},()=> 'counts-only');
+  const again=create(dir,{});
+  assert.equal(again.report(now).filter(s=>s.includes('Ubuntu counts only')).length,2);
+  assert.ok(again.attention(now).includes('Knowledge check'));
+  assert.ok(!again.attention(now).some(s=>/software updates/i.test(s)));
+  let calls=0;
+  await again.run('swurgent',{...slot,hm:'12:10'},()=>calls++);
+  assert.equal(calls,0);
+});

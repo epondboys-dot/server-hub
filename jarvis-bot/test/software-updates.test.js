@@ -224,3 +224,21 @@ test('failed alert delivery never silences a version and expired scans do not ru
   await job.tick({},{...deps,workerOp:assert.fail},assert.fail);
   assert.doesNotMatch(JSON.stringify(S.last(dir)),/private/);
 });
+
+test('fresh restricted counts distinguish delivery from incomplete inventory and real gaps',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'counts-'));
+  const job=S.scheduled(dir,()=>NOW);
+  const good={at:NOW,packages:23,security:1,reboot:true,source:'apt-list'};
+  const deps={now:NOW,workerOp:async()=>winLine(sample),flPc:()=>({at:NOW,updates:sample}),
+    jarvis:async()=>({items:[],notes:[]}),tradingserver:async()=>S.ubuntuFacts(good,NOW)};
+  const posts=[];
+  const run=patch=>job.run({},{...deps,...patch},true,text=>posts.push(text));
+  assert.equal(await run({}),'counts-only');
+  assert.match(posts[0],/Ubuntu package list 23.*restart pending.*partial/);
+  assert.equal(S.last(dir).machines.at(-1).partial,true);
+  for(const patch of [{at:NOW-DAY-1},{security:24},{reboot:null},{source:'cache'}])
+    assert.equal(await run({tradingserver:async()=>S.ubuntuFacts({...good,...patch},NOW)}),'partial');
+  assert.equal(await run({flPc:()=>null}),'partial');
+  assert.equal(await run({busy:()=>true}),'partial');
+  assert.equal(await run({workerOp:async()=>{throw Error();}}),'partial');
+});

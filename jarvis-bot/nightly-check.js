@@ -26,15 +26,30 @@ function questions(cfg){
   ];
 }
 async function quiz(cfg,answer,idle){
-  const missed=[];
+  const missed=[],reasons={source:0,value:0,unverified:0};
+  let retries=0;
   for(const [id,q,target] of questions(cfg)){
     if(!idle())return null;
-    const [body,sources='']=String(await answer(q+' Give only the exact command, time or model tag and citation.')).split('\n\n_Sources:_\n');
+    const prompt=q+' Give only the exact command, time or model tag and citation.';
+    let reply;
+    try{reply=await answer(prompt);}
+    catch(e){
+      // One retry per nightly run, only on transient local transport failure.
+      // Never retry a scored answer or replay a scheduled alert.
+      if(retries || !['ECONNRESET','ECONNREFUSED','EPIPE','UND_ERR_SOCKET'].includes(e?.cause?.code))throw e;
+      if(!idle())return null;
+      retries++;
+      reply=await answer(prompt);
+    }
+    const [body,sources='']=String(reply).split('\n\n_Sources:_\n');
     const source=['agent','fast','review','eyes'].includes(id)?'Jarvis settings':'docs/COMMANDS.md';
     const value=body.replace(/\[\d+\]|[`*]/g,'').trim().replace(/\.$/,'');
-    if(value.toLowerCase()!==target.toLowerCase()||!sources.split('\n').some(s=>s.endsWith(' server-hub · '+source)))missed.push(id);
+    const reason=!sources?'unverified':
+      !sources.split('\n').some(s=>s.endsWith(' server-hub · '+source))?'source':
+      value.toLowerCase()!==target.toLowerCase()?'value':null;
+    if(reason){missed.push(id);reasons[reason]++;}
   }
-  return {passed:18-missed.length,missed};
+  return {passed:18-missed.length,missed,reasons,retries};
 }
 function count(tap){
   const n={};
@@ -68,7 +83,11 @@ async function check(key,{repo,version,cfg,answer,idle,post,test=suite,home=os.h
     }else{
       report=await quiz(cfg,answer,idle);
       if(!report)return 'partial';
-      if(report.passed<16)warning='Knowledge check '+report.passed+'/18. Missed '+report.missed.join(', ')+'. Check learn status.';
+      if(report.passed<16){
+        const {source,value,unverified}=report.reasons;
+        warning='Knowledge check '+report.passed+'/18. Missed '+report.missed.join(', ')+'. '+
+          unverified+' unverified, '+source+' wrong source, '+value+' exact answer mismatches. Check learn status.';
+      }
     }
     const dir=path.join(home,'hub','scheduled');
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
