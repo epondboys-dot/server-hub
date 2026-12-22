@@ -215,6 +215,9 @@ function concerns(d){
   if(s.cryptoOverdue)list.push('crypto checks overdue');
   if(s.overdue&&!s.stockOverdue&&!s.cryptoOverdue)list.push('research overdue');
   for(const row of sources(s)){
+    // Filing coverage is sampled only on AAPL. The collector can recover
+    // before the next AAPL rotation. Retain history without a stale outage.
+    if(row.id==='filings'&&sec(d)==='fresh')continue;
     if(row.misses>=3)list.push(row.label+' missed '+row.misses+' in a row');
   }
   if(['failed','stale'].includes(sec(d)))list.push('SEC '+sec(d));

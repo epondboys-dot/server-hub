@@ -146,6 +146,18 @@ test('expanded sessions, observation-only rollover and bounded SEC deadlines rea
   research.renewal='failed';
   assert.match(watch.renewal(research),/safety checks blocked renewal.*locked/);
 });
+test('fresh SEC receipt supersedes an old AAPL streak but preserves the sample evidence',async()=>{
+  const {remote,d,report}=fixture();
+  report.sources.filings={checks:21,ok:17,misses:3};
+  d.sec='fresh';
+  const text=await desk.brainRead({},'research',remote);
+  assert.match(text,/SEC filings · fresh .*last 3 AAPL samples/);
+  assert.match(text,/Fresh SEC checks 17\/21/);
+  assert.doesNotMatch(text,/Fresh SEC checks missed/);
+  assert.match(text,/depth missed 3/);
+  d.sec='failed';
+  assert.match(await desk.brainRead({},'research',remote),/Fresh SEC checks missed 3/);
+});
 test('only known SEC failure reasons appear and successful readings drop old errors',async()=>{
   const {remote,d}=fixture();
   d.sec='failed';d.secFailure='limited';
