@@ -7,6 +7,26 @@ function block(start,end){
   assert.ok(i>=0&&j>i);
   return html.slice(i,j);
 }
+test('Machines opens from overview and Hub, displays one read-only card per host and flags missing timestamps',()=>{
+  const rows=['Jarvis','PA PC','FL PC','tradingserver'].map((name,i)=>({
+    name,state:i===3?'attention':'unknown',minutes:i===3?2:null,notes:['fixture']
+  }));
+  const ctx={data:{maintenance:rows},go:f=>{ctx.target=f.kind;},
+    element:(tag,text,cls)=>({tag,text,cls,style:{setProperty(){}},append(...args){this.parts=args;}})};
+  vm.runInNewContext(block('function machineLink()', 'function renderPanel()'),ctx);
+  const button=ctx.machineLink();
+  assert.equal(button.tag,'button');
+  button.onclick();
+  assert.equal(ctx.target,'machines');
+  const cards=ctx.machinePanel(rows);
+  assert.equal(cards.filter(c=>c.tag==='article').length,4);
+  assert.match(cards[0].parts[2].text,/No update timestamp/);
+  assert.match(cards[3].parts[2].text,/Scan 2m ago/);
+  assert.equal(cards[3].parts[0].parts[1].text,'Attention');
+  assert.match(cards[4].text,/Approvals stay in HQ/);
+  assert.match(html,/p.key==='hub'&&data.maintenance/);
+  assert.match(html,/data.maintenance\?\.length\?\[machineLink\(\)\]/);
+});
 test('a missed poll keeps the view only within the active session and never replays messages',async()=>{
   const calls=[],nodes={},before={now:1};
   const ctx={token:'fixture',loading:false,remote:true,generation:1,deadline:Date.now()+60000,

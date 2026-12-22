@@ -91,7 +91,7 @@ async function jarvisReadings(cfg, t, maintenanceOnly=false) {
   const schedule = await run('/usr/bin/pmset', ['-g', 'sched']);
   r.push({ key: 'jarvis.powerSchedule', label: 'Power schedule', value: schedule.ok ? schedule.out.trim().replace(/\s*\n\s*/g, '; ').slice(0, 500) || 'none reported' : 'not verified', level: INFO });
   r.push({ key: 'jarvis.uptime', label: 'Up', value: h > 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)} h`, level: INFO });
-  return { name: 'Jarvis', online: true, readings: r };
+  return { name: 'Jarvis', online: true, readings: r, bootEstimate:Date.now()-Math.floor(os.uptime()*1000) };
 }
 
 // Claude Code and Codex on Jarvis must answer `--version` within 20 s (Dec 2: a damaged Claude Code install hung on
@@ -153,7 +153,7 @@ async function paPcReadings(cfg, t, workerOp) {
   const out = await workerOp('health', cfg, 60000);
   const j = parseHealth(out);
   if (!j) return { name: 'PA PC', online: false, readings: [], note: /skipped|refused|not set up|Not an allowed/i.test(out) ? (/Not an allowed/i.test(out) ? 'worker not updated yet (it updates itself after the next `update`)' : 'not reachable (asleep, off or offline?)') : 'no reading' };
-  return { name: 'PA PC', online: true, readings: pcReadings(j, t, 'pa') };
+  return { name: 'PA PC', online: true, readings: pcReadings(j, t, 'pa'), bootEstimate:j.bootTimeMs };
 }
 
 // The readings a Windows PC reports (PA PC worker `health`, FL PC push). PA-only fields simply aren't there for others.
@@ -209,8 +209,14 @@ function flPcReadings(t, { latest = require('./health-intake').latest, now = Dat
   const got = latest('fl-pc');
   if (!got) return { name: 'FL PC', online: false, readings: [], note: 'not set up yet (see `health help`)' };
   const age = now - got.at;
-  if (!(age < 25 * 60e3)) return { name: 'FL PC', online: false, readings: [], note: `off or asleep (normal: it isn't on all the time) · last report ${ago(new Date(got.at).toISOString())}` };
-  return { name: 'FL PC', online: true, readings: pcReadings(got.health, t, 'fl') };
+  if (!(age >= 0 && age < 25 * 60e3)) return { name: 'FL PC', online: false, readings: [], note: `off or asleep (normal: it isn't on all the time) · last report ${ago(new Date(got.at).toISOString())}` };
+  return { name: 'FL PC', online: true, readings: pcReadings(got.health, t, 'fl'),observed:got.at,
+    bootEstimate:estimatedBoot(got.at,got.health.uptimeHours) };
+}
+
+// Both push and SSH uptime are rounded to tenths of an hour. Use the earliest plausible boot.
+function estimatedBoot(at,hours){
+  return Number.isFinite(hours)&&hours>=0?at-Math.ceil((hours+0.05)*3600000):null;
 }
 
 
@@ -226,13 +232,14 @@ async function tradingReadings(cfg, t) {
   if (j.load != null) r.push({ key: 'ts.load', label: 'CPU load', value: `${j.load} (${j.cores} cores)`, level: j.cores && j.load > j.cores * 2 ? WARN : OK });
   if (j.memTotalKB) { const fp = pct(j.memFreeKB, j.memTotalKB); r.push({ key: 'ts.mem', label: 'Memory free', value: `${(j.memFreeKB / 2 ** 20).toFixed(1)} of ${(j.memTotalKB / 2 ** 20).toFixed(1)} GB (${fp}%)`, level: fp < t.memFreeWarnPct ? WARN : OK }); }
   if (j.diskSizeKB) { const fp = pct(j.diskFreeKB, j.diskSizeKB); r.push({ key: 'ts.disk', label: 'Disk', value: `${Math.round(j.diskFreeKB / 2 ** 20)} GB free (${fp}%)`, level: diskLevel(fp, t) }); }
+  const bootEstimate=estimatedBoot(Date.now(),j.uptimeHours);
   if (j.desk) r.push({ key: 'ts.desk', label: 'Desk service', value: j.desk, level: j.desk === 'active' ? OK : WARN });
   if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote,m=>{
     const {summary,counts,restart}=require('./software-updates').ubuntuFacts(m);
     r.push({key:'ts.packages',label:'Ubuntu',level:INFO,value:summary,counts,restart});
   }));
-  return { name: 'tradingserver', online: true, readings: r };
+  return { name: 'tradingserver', online: true, readings: r, bootEstimate };
 }
 
 // Check just the two hosts involved in an app batch. No model probes, desk calls or cached PA results.

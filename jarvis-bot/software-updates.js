@@ -280,7 +280,7 @@ function windows(machine, w, { now = Date.now(), at = null } = {}) {
     machine === 'PA PC' && w.sevenZip && '7-Zip executable ' + w.sevenZip,
     w.bios ? 'BIOS ' + w.bios + ' ' + w.biosDate : 'BIOS unreported',
   ].filter(Boolean).join(' · ');
-  return { items, notes, summary, blockPaste: w.rebootPending !== false || !!w.appsError,
+  return { items, notes, summary, at:at??now, blockPaste: w.rebootPending !== false || !!w.appsError,
     restart:w.rebootPending, incomplete:w.wuPartial || !!w.appsError };
 }
 // A legacy desk key can still read the desk summary. Keep the package inventory
@@ -357,7 +357,18 @@ async function check(cfg, deps = {}) {
   return result;
 }
 function facts(row) {
-  return { partial:!!row.notes.length, incomplete:!!row.incomplete, restart:row.restart??null, counts:row.counts??null };
+  return { partial:!!row.notes.length, incomplete:!!row.incomplete, restart:row.restart??null, counts:row.counts??null,
+    observed:row.at??null };
+}
+// A delayed PA check must replace only PA's missing snapshot, never re-date the other machines.
+function rememberPa(result,dir){
+  const prior=last(dir);
+  if(!prior?.deferred || prior.at>result.at || !Array.isArray(prior.machines) || !Array.isArray(prior.items))return;
+  prior.machines=prior.machines.map(m=>m.machine==='PA PC'?result.machines[0]:m);
+  prior.items=prior.items.filter(i=>i.machine!=='PA PC').concat(result.items);
+  prior.notes=prior.notes.filter(n=>!n.startsWith('PA PC:')).concat(result.notes);
+  prior.deferred=false;
+  fs.writeFileSync(path.join(dir,'last.json'),JSON.stringify(prior),{mode:0o600});
 }
 // Re-read skips at approval time. Never authorize from last.json or a scheduled scan.
 async function freshPa(cfg,deps){
@@ -415,11 +426,12 @@ function scheduled(dir = STATE_DIR(), clock = Date.now, briefing = () => '') {
     try {
       due.next = clock() + 15 * 60000;
       writeState(state, dir);
-      const pa = await scanPa(cfg, deps);
+      const pa = await scanPa(cfg, {...deps,now:clock()});
       if (pa.deferred || !pa.summary) return;
       const result = { at: clock(), items: applySkips(pa.items, readState(dir)), notes: pa.notes,
         machines: [{machine:'PA PC', summary:pa.summary, blockPaste:pa.blockPaste,...facts(pa)}] };
       await publish(result, due.digest, post);
+      try{rememberPa(result,dir);}catch{/* A missing snapshot must not repeat an alert. */}
       const current = readState(dir);
       if (current.paDue?.until === due.until) {
         delete current.paDue;

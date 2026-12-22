@@ -81,6 +81,69 @@ async function deskNote(remote,cfg){
   }catch{}
   return 'Hold server work · verify desk status and orders first.';
 }
+// The paired dashboard may poll frequently. Only project fixed labels, counts and ages
+// from the scout and health tick. Never probe a host, send names from packages or expose approvals.
+function dashboard(health,report=require('./software-updates').last(),now=Date.now()){
+  const age=at=>Number.isSafeInteger(at)&&at>0&&at<=now?Math.floor((now-at)/60000):null;
+  const healthAge=age(Date.parse(health?.at));
+  const sample=healthAge!==null&&healthAge<15&&Array.isArray(health?.machines)?health:null;
+  return ['Jarvis','PA PC','FL PC','tradingserver'].map(name=>{
+    const h=sample?.machines.find(m=>m?.name===name);
+    const healthMinutes=h?.online?age(h.observed??Date.parse(sample.at)):null;
+    const readings=healthMinutes!==null&&healthMinutes<25&&Array.isArray(h.readings)?h.readings:[];
+    const read=k=>readings.find(r=>r?.key===k);
+    const row=Array.isArray(report?.machines)&&report.machines.find(m=>m?.machine===name);
+    const pa=name==='PA PC',fl=name==='FL PC',ts=name==='tradingserver';
+    const deferred=pa&&report?.deferred===true;
+    const at=row&&!deferred?(row.observed??(fl?null:report.at)):null;
+    const source=read('ts.packages');
+    const newer=ts&&source?.counts?.fromList===true&&source.counts.at>(row?.counts?.at??at??0);
+    const cached=ts&&(newer?source.counts:row?.counts);
+    const observed=cached?.at??at;
+    const minutes=age(observed);
+    const beforeBoot=minutes!==null&&readings.length>0&&age(h.bootEstimate)!==null&&h.bootEstimate>observed;
+    const stale=minutes===null||minutes>=(fl?720:1440)||beforeBoot;
+    const items=!stale&&!cached&&Array.isArray(report?.items)?report.items.filter(i=>i?.machine===name&&i.key!=='restart'):[];
+    const count=n=>Number.isSafeInteger(n)&&n>=0&&n<100000;
+    const validCounts=!stale&&cached&&count(cached.packages)&&count(cached.security)&&cached.security<=cached.packages;
+    const partial=stale||!!cached||row?.partial!==false||!Array.isArray(report?.items);
+    const urgent=validCounts?cached.security:items.filter(i=>i.level==='urgent').length;
+    const offers=validCounts?cached.packages:items.filter(i=>!['auto','skip'].includes(i.level)).length;
+    const access=items.filter(i=>group(i)==='access sensitive').length;
+    const reboot=pa?read('pa.reboot'):fl?read('fl.reboot'):source;
+    const flag=reboot?reboot.restart:!beforeBoot&&age(at)!==null&&age(at)<(fl?720:1440)?row?.restart:null;
+    const restart=typeof flag==='boolean'?flag:null;
+    const notes=[];
+    if(deferred)notes.push('Scan deferred');
+    else if(beforeBoot)notes.push('Scan predates startup · recheck updates');
+    else if(stale)notes.push(minutes===null?'No scan':'Scan expired');
+    else if(cached)notes.push(validCounts?offers+' packages · '+urgent+' security labels · counts only':'Package counts unknown');
+    else{
+      if(partial)notes.push('Partial scan');
+      if(offers||!partial)notes.push(offers+' to review');
+      if(urgent)notes.push(urgent+' urgent');
+      if(access)notes.push(access+' affect remote access');
+    }
+    if(name!=='Jarvis')notes.push(restart===true?'Restart pending':restart===false?'No restart flag':'Restart unknown');
+    if(!readings.length)notes.push(h?.online===false?'No recent response':'Health unavailable');
+    else if(name==='Jarvis')notes.push(read('jarvis.backup')?.level==='ok'?'Time Machine current':'Check backup');
+    else if(pa)notes.push(read('pa.sshStartup')?.ready===true?'SSH running':'Check SSH');
+    else if(ts)notes.push(read('ts.desk')?.level==='ok'?'Desk active':'Check desk');
+    const alarm=readings.some(r=>r?.level==='bad'||r?.level==='warn');
+    if(alarm)notes.push('Check health');
+    const gap=partial||!readings.length||(name!=='Jarvis'&&restart===null)||
+      (name==='Jarvis'&&read('jarvis.backup')?.level!=='ok')||(pa&&!read('pa.sshStartup')?.ready)||(ts&&read('ts.desk')?.level!=='ok');
+    const state=alarm||urgent||restart===true?'attention':gap?'unknown':offers?'review':'clear';
+    return {name,state,minutes,healthMinutes:readings.length?healthMinutes:null,notes};
+  });
+}
+function brainAnswer(question,rows){
+  if(!matches(question))return null;
+  if(!preview.test(question.trim()))return 'Maintenance approvals and cancellations stay in Jarvis HQ. No action taken.';
+  if(!rows?.length)return 'No saved machine readings. Send “maintenance” in Jarvis HQ to check.';
+  return ['Saved checks only. Send “maintenance” in HQ for a fresh plan.',
+    ...rows.map(m=>m.name+' · '+m.notes.join(' · '))].join('\n');
+}
 function summary(report,health,now=Date.now()){
   const lines=['**Machine maintenance** · read only'];
   const recent=now-Date.parse(health?.at);
@@ -221,5 +284,5 @@ function controller(clock=Date.now){
     }finally{running=null;}
   };
 }
-module.exports={matches,group,summary,candidates,deskNote,controller,handle:controller(),LABEL,observer,
+module.exports={matches,group,summary,dashboard,brainAnswer,candidates,deskNote,controller,handle:controller(),LABEL,observer,
   observe:observer(path.join(os.homedir(),'hub','software-updates','ubuntu-receipt.json'))};

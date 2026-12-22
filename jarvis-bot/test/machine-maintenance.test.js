@@ -52,6 +52,43 @@ function fixture(t){
   };
   return state;
 }
+test('dashboard keeps only fixed labels, handles a deferred PA check and expires FL independently',()=>{
+  const report={at:now,machines:['Jarvis','PA PC','FL PC','tradingserver'].map(machine=>({
+    machine,observed:machine==='FL PC'?now-720*60000:now,partial:false,restart:false,summary:'private detail'
+  })),items:[{machine:'Jarvis',kind:'app',level:'recommended',name:'private detail',key:'Tailscale'}],deferred:true};
+  const h=health();
+  const rows=agent.dashboard(h,report,now);
+  assert.deepEqual(rows.map(m=>m.state),['review','unknown','unknown','clear']);
+  assert.match(rows[0].notes.join(' '),/affect remote access/);
+  assert.equal(rows[1].minutes,null);
+  assert.match(rows[1].notes.join(' '),/deferred/);
+  assert.match(rows[2].notes.join(' '),/expired/);
+  assert.doesNotMatch(JSON.stringify(rows),/private detail|Tailscale|confirm maintenance/);
+  assert.ok(agent.dashboard(h,null,now).every(m=>m.state==='unknown'));
+  assert.ok(agent.dashboard(h,report,now+86400000).every(m=>m.state==='unknown'));
+});
+test('startup invalidates pre-boot scans, including stale restart flags and offers',()=>{
+  const h=health();
+  const report={at:now-3600000,machines:[{machine:'tradingserver',partial:false,restart:true}],
+    items:[{machine:'tradingserver',level:'urgent',key:'tailscale'}]};
+  h.machines[2].bootEstimate=now-600000;
+  const rows=agent.dashboard(h,report,now);
+  assert.equal(rows[3].state,'unknown');
+  const text=agent.brainAnswer('check all my machines',rows);
+  assert.match(text,/Scan predates startup.*Restart unknown/);
+  assert.doesNotMatch(text,/pending|urgent|Tailscale/i);
+  h.machines[2].observed=now+1;
+  assert.equal(agent.dashboard(h,report,now)[3].healthMinutes,null);
+});
+test('newer Ubuntu receipts replace stale counts without fabricating an all-clear',()=>{
+  const report={at:now-60000,machines:[{machine:'tradingserver',restart:true,counts:{at:now-60000,packages:24,security:7}}],items:[]};
+  const h=health(),ts=()=>agent.dashboard(h,report,now)[3];
+  assert.equal(ts().state,'attention');
+  h.machines[2].readings.push({key:'ts.packages',counts:{at:now,packages:17,security:0,fromList:true},restart:false});
+  assert.equal(ts().state,'unknown');
+  assert.match(ts().notes.join(' '),/17 packages.*counts only.*No restart flag/);
+  assert.equal(agent.dashboard(null,report,now+86400000)[3].state,'unknown');
+});
 test('queued, unknown progress and unreadable updater state block maintenance',t=>{
   const {dir}=fixture(t),result=path.join(dir,'result');
   const idle=()=>require('../discord-work').updaterIdle(dir,result);
