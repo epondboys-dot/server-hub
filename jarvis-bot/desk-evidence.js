@@ -97,7 +97,8 @@ function pulse(j){
     if(!['waiting','checking','unavailable','repeat','stale','first','advancing'].includes(state))return [];
     if(['first','repeat','advancing'].includes(state)?!count(age,90):age!==undefined)return [];
     if(state==='advancing'?(!interval||!count(interval,150)):interval!==undefined)return [];
-    result.push({symbol,state,age,interval});
+    const recovery=state==='unavailable'&&count(r.recheck,60)?{recheck:r.recheck}:{};
+    result.push({symbol,state,age,interval,...recovery});
   }
   return result;
 }
@@ -105,7 +106,8 @@ function pulseLine(j){
   const rows=pulse(j);
   if(!rows.length)return '';
   return 'Webull quote pairs · '+rows.filter(r=>r.state==='advancing').length+'/3 advancing · '+
-    rows.map(r=>r.symbol+' '+(r.state==='advancing'?r.age+'s old':r.state)).join(' · ');
+    rows.map(r=>r.symbol+' '+(r.state==='advancing'?r.age+'s old':
+      r.recheck!=null?'recheck in '+r.recheck+'s':r.state)).join(' · ');
 }
 function research(d,active=true){
   const rows=read(d,active),lines=[];

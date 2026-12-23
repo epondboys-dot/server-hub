@@ -7,6 +7,30 @@ const whole=(n,max=100000000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 const inputs=['checking','observing','halt notice','notice unavailable','Stale bars',
   'Missing observations','Missing pattern','Outside session','inputs unavailable'];
 const states=['sampling','waiting','observing','measured','missing','wide','stale','notice','unavailable'];
+const gapReasons=['incomplete bars','late bars','discontinuity','read failed','window expired','unrecorded'];
+// Only forward rows from the newer protocol. Validate complementary paths
+// and matched denominators before putting any estimate on the phone.
+function variants(b){
+  const rows=b.variants;
+  if(!Array.isArray(rows)||rows.length!==3)return [];
+  const result=[];
+  for(const [i,key] of ['protect','rebound','attention'].entries()){
+    const v=rows[i];
+    if(v?.key!==key||!whole(v.total,b.measured)||!v.total||v.total!==rows[0].total||
+      !whole(v.eligible,v.total)||!whole(v.samples,v.eligible)||!whole(v.short,v.samples)||
+      !whole(v.wins,v.samples)||!whole(v.drawdown,10000*v.samples)||
+      ![v.stress,v.net,v.baseline].every(Number.isSafeInteger)||
+      v.stress< -10000*v.samples||v.net>90000*v.samples||v.stress>v.net||v.drawdown< -v.stress||
+      v.baseline< -10000*v.eligible||v.baseline>90000*v.eligible||
+      (i<2?(v.samples!==v.total||v.baseline!==rows[0].baseline):v.short!==0)||
+      (v.eligible===v.total&&v.baseline!==rows[0].baseline)||
+      (v.total===b.measured&&v.eligible===v.total&&v.baseline!==b.comparison[1].stress))return [];
+    result.push({name:['Extend gains','Extend flat or down','Prior mentions'][i],
+      eligible:v.eligible,unknown:v.total-v.eligible,samples:v.samples,short:v.short,wins:v.wins,
+      net:v.net,stress:v.stress,drawdown:v.drawdown,delta:v.stress-v.baseline});
+  }
+  return rows[0].short+rows[1].short===rows[0].total?result:[];
+}
 function comparison(b){
   const rows=b.comparison;
   if(b.missing||!b.measured||!Array.isArray(rows)||rows.length!==3)return [];
@@ -46,6 +70,9 @@ function read(j,now=Date.now()){
       (age??scanAge)>(stock?12:15)?'check sampling':'recent scan';
     const {screened,qualified,queue,measured,missing,pending,latest,input,attempts,skips}=r;
     const row={label,state,scanAge,age,screened,qualified,queue,measured,missing,pending,latest,input,attempts,skips};
+    if(whole(r.retrying,pending))row.retrying=r.retrying;
+    if(missing&&r.gap?.symbol&&valid(r.gap.symbol)&&gapReasons.includes(r.gap.reason))
+      row.gap={symbol:r.gap.symbol,reason:r.gap.reason};
     const b=r.books;
     if(b===null)return row;
     if(!states.includes(b?.last)||!valid(b.watch)||!valid(b.latest)||
@@ -55,6 +82,7 @@ function read(j,now=Date.now()){
        b.measured+b.missing+Number(!!b.watch)>b.attempts-b.skips)return invalid;
     row.books={last:b.last,watch:b.watch,latest:b.latest,measured:b.measured,missing:b.missing,comparison:comparison(b),
       days:b.days,distinct:b.distinct,attempts:b.attempts,skips:b.skips};
+    if(row.books.comparison.length)row.books.variants=variants(b);
     return row;
   });
 }
@@ -66,7 +94,8 @@ function lines(j){
     const b=r.books;
     return r.label+' · '+r.state+' · '+r.queue+' rotating'+(r.latest?' · '+r.latest+' '+r.age+'m ago':'')+
       ' · bars '+r.measured+' done / '+r.pending+' pending / '+r.missing+' gaps'+
-      (b?' · bid/ask '+b.measured+' pairs / '+b.missing+' gaps'+(b.watch?' · '+b.watch:''):'');
+      (r.gap?' ('+r.gap.symbol+' '+r.gap.reason+')':'')+(r.retrying?' · '+r.retrying+' rechecking':'')+
+      (b?' · bid/ask '+b.measured+' pairs / '+b.missing+' gaps'+(b.watch?' · '+b.watch:' · '+b.last):'');
   })];
 }
 module.exports={read,lines};
