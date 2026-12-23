@@ -170,14 +170,19 @@ test('Discord entry registers polling and restricts service readings to the HQ o
     await merge('confirm push sixes');
     assert.match(messages.at(-1),/Nothing ran/);
     await merge('clear queue');
+    // The unrelated block history legitimately includes its own timestamp.
+    assert.throws(()=>require('../security-station').block('deskRead'),/blocked/);
     for(const phrase of ['security station','Security status?','police station']){
+      const before=messages.length;
       await merge(phrase);
+      assert.equal(messages.length,before+1,'expected a new reply for '+phrase);
       const reply=messages.at(-1),list=reply.split('\n').find(l=>l.startsWith('Scheduled jobs needing attention:'));
       assert.match(reply,/Security station/);
+      assert.match(reply,/latest deskRead \d{4}-/);
       assert.ok(list,'jobs line missing for '+phrase);
       assert.match(list,/^Scheduled jobs needing attention: \d+ · .*PC checkpoint/);
-      assert.doesNotMatch(reply,/\d{4}-\d\d-\d\d|\b\d\d:\d\d\b|failed/i);
-      for(const leak of [secret,stranger,'ghp_','token '])assert.ok(!reply.includes(leak),'leak in '+phrase);
+      assert.doesNotMatch(list,/\d{4}-\d\d-\d\d|\b\d\d:\d\d\b|failed/i);
+      for(const leak of [secret,stranger,'ghp_','token ','2026-01-05'])assert.ok(!reply.includes(leak),'leak in '+phrase);
     }
     await merge('pause autopilot');
     assert.doesNotMatch(messages.at(-1),/Scheduled jobs needing attention/);
