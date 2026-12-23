@@ -240,8 +240,9 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
     s?.enabled!==true||typeof s.active!=='boolean'?'Stock checks unverified':
     paused?'Stock checks paused':active?'Stock checks active':'Stock checks waiting for market hours';
   const pulse=require('./desk-evidence').pulseLine(j);
+  const discovery=require('./desk-discovery').lines(j);
   if(kind==='status')return [summarize(r.out),reader,s&&checks,pulse,researchWatch.simulation(s)?.text,
-    researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
+    ...discovery,researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,checks+(s.enabled===true?' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown'):''),
     'Scheduled Nasdaq halt checks '+(s.halts===true?'on':s.halts===false?'off':'unknown')];
@@ -266,6 +267,7 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
     if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);
     if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
+    lines.push(...discovery);
     const evidence=require('./desk-evidence');
     const experiment=!paused&&researchWatch.investigate(d);
     if(experiment)lines.push(experiment);
@@ -289,6 +291,7 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
     if(more)lines.push(more);
     if(s.report?.sources?.bars)lines.push('Fresh regime labels '+count('classified')+' · halt matches '+count('haltMatches')+' · checks with access denied '+count('denied'));
   }
+  if(!week)lines.push(...discovery);
   lines.push(...researchWatch.trials(d.trials));
   if(typeof s.previous?.complete==='boolean')lines.push(researchWatch.performance(s.previous));
   else if(s.previous?.report){

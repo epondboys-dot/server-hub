@@ -182,6 +182,12 @@ function compact(text){
           line:[parts[0],parts[2],...flags].filter(Boolean).join(' · ')};
       }).sort((a,b)=>Number(b.urgent)-Number(a.urgent));
       lines.splice(start,10,'Nine paper rules · wins/exits',...brief.map(r=>r.line));
+      // Keep activity and locks ahead of long coverage breakdowns. A new
+      // scanner report must not push an unpriced rule out of the HQ reply.
+      if(lines.includes('Discovery · observations only')){
+        const group=lines.splice(start,10);
+        lines.splice(lines.indexOf('Discovery · observations only')+3,0,...group);
+      }
     }
   }
   const footer='See Trading → Research status for the full report.';
