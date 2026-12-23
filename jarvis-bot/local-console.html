@@ -1511,7 +1511,7 @@ function renderLab(){
     if(!p.rules.length)note('No verified comparison records yet.');
     for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · totals withheld':
       r.exits?'Wins / exits · '+r.wins+' / '+r.exits+' · '+usd(r.stress)+' at double costs':'No closed examples',
-      r.missing>0||r.state==='Locked');
+      r.missing>0||r.state==='Locked'||r.state.endsWith('loss limit'));
     const pairs=group('Shared exit days vs No filter');
     if(!p.matched.length)note('Matched evidence unavailable. Check the desk version and study records.');
     for(const r of p.matched)pairs(r.name,r.state==='gap'?'Withheld':r.days+' days',

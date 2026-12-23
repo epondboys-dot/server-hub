@@ -57,7 +57,11 @@ function formatReport(j) {
   if(![j.positions,j.pendingOrders,j.recentFills].every(Array.isArray))throw Error('Incomplete desk report');
   const head = [versionLabel(j.version), modeLabel(j.mode)+' mode', j.stopped===true ? '**Stopped**' : j.stopped===false ? null : 'Stop unknown', entriesLabel(j.entriesEnabled), j.lossLatched ? '**daily loss limit hit**' : null, j.hardOff ? '**hard-off**' : null].filter(Boolean).join(' · ');
   const lines = [`${head}`, `Equity ${money(j.equity)} · today ${signed(j.todayPnl)} · cash ${money(j.cash)} · realized to date ${signed(j.realizedTotal)}`];
-  lines.push(j.positions.length ? `**Open trades (${j.positions.length})**` : '**No open trades.**');
+  lines.push(j.positions.length ? `**Open trades (${j.positions.length})**` :
+    j.accountVerified===true?'**No open trades.**':'Account snapshot incomplete · open trades unverified.');
+  if(j.accountVerified===true&&Number.isSafeInteger(j.pendingOrderCount)&&j.pendingOrderCount>=j.pendingOrders.length)
+    lines.push('Pending orders · '+j.pendingOrderCount+(j.pendingOrderCount>j.pendingOrders.length?' · some outside recent order details':''));
+  else lines.push('Full pending order count unverified.');
   for (const p of j.positions) lines.push(`- **${p.symbol}** ${p.quantity ?? ''} · cost ${money(p.cost)} → ${money(p.value)} (${signed(p.unrealized)}${p.unrealizedPct !== null ? `, ${p.unrealizedPct >= 0 ? '+' : ''}${p.unrealizedPct}%` : ''})${p.stop !== null ? ` · stop ${money(p.stop)}` : ''}${p.openedAt ? ` · opened ${et(p.openedAt)}` : ''}${p.priceMissing ? ` · no current price (${p.priceMissing})` : ''}`);
   if (j.pendingOrders.length) lines.push(`Pending: ${j.pendingOrders.map(o => `${o.side} ${o.symbol} ${o.quantity ?? ''}`).join(', ')}`);
   if (j.recentFills.length) lines.push(`Recent fills: ${j.recentFills.slice(0, 3).map(f => `${f.side} ${f.symbol} @ ${money(f.price)}${f.realized !== null ? ` (${signed(f.realized)})` : ''} ${et(f.at)}`).join(' · ')}`);
@@ -92,8 +96,8 @@ function activityText(a){
   return a?'Simulations · '+a.holds+' holding · '+a.signals+' pending'+(a.busy?' · research busy':''):
     'Simulation activity unverified';
 }
-async function restartBlocker(cfg,read=remote){
-  const unknown='Desk restart withheld. Check desk status, desk report and desk research before retrying.';
+async function checkIdle(cfg,read=remote,{paused=false}={}){
+  const unknown={idle:null,reason:'Desk restart withheld. Check desk status, desk report and desk research before retrying.'};
   const before=generation;
   try{
     const load=async cmd=>{
@@ -102,18 +106,26 @@ async function restartBlocker(cfg,read=remote){
       return JSON.parse(r.out);
     };
     const account=await load('report');
+    if((paused&&account.entriesEnabled===true)||account.positions?.length||account.pendingOrders?.length||account.pendingOrderCount>0)
+      return {idle:false,reason:'Desk restart withheld. Paper entries enabled for maintenance or account activity reported.'};
+    if(account.accountVerified!==true||account.pendingOrderCount!==0)
+      return {idle:null,reason:'Desk restart withheld. Verify full order count and account checks on Desk 0.4.190 or later.'};
     if(account.report!==true||account.mode!=='paper'||account.stopped!==false||
+       paused&&account.entriesEnabled!==false||
        account.valuationMissing!==false||account.lossLatched!==false||
        ![account.positions,account.pendingOrders].every(a=>Array.isArray(a)&&a.length===0))return unknown;
     const status=await load('status'), d=status.desk;
     if(before!==generation||![account,status].every(x=>x.running===true&&x.hardOff===false&&x.savedStop===false)||
-       status.mode!=='paper'||d?.mode!=='paper'||d.stopped!==false||d.openVirtualPositions!==0||
+       status.mode!=='paper'||d?.mode!=='paper'||d.stopped!==false||d.openVirtualPositions!==0||d.pendingOrderCount!==0||
        d.version!==account.version||versionLabel(d.version)==='version unknown'||
        typeof d.entriesEnabled!=='boolean'||d.entriesEnabled!==account.entriesEnabled)return unknown;
     const a=researchWatch.studyActivity(d.research);
-    if(!a||a.holds||a.signals||a.busy)return activityText(a)+'. Wait for idle studies, then request a new preview.';
-    return null;
+    if(!a||a.holds||a.signals||a.busy)return {idle:a?false:null,reason:activityText(a)+'. Wait for idle studies, then request a new preview.'};
+    return {idle:true,reason:null};
   }catch{return unknown;}
+}
+async function restartBlocker(cfg,read=remote){
+  return (await checkIdle(cfg,read)).reason;
 }
 function summarize(text) {
   try {
@@ -125,7 +137,8 @@ function summarize(text) {
         j.hardOff===false&&d.stopped===false?'active':'Stop or hard-off unverified';
       const count=Number.isSafeInteger(d.openVirtualPositions)&&d.openVirtualPositions>=0?d.openVirtualPositions:'?';
       return [`desk running (${versionLabel(d.version)})`, 'mode '+modeLabel(d.mode),state,
-        entriesLabel(d.entriesEnabled),count+' open position(s)'].join(' · ')+[activityText(researchWatch.studyActivity(d.research)),weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
+        entriesLabel(d.entriesEnabled),count+' open position(s)',
+        (Number.isSafeInteger(d.pendingOrderCount)&&d.pendingOrderCount>=0?d.pendingOrderCount:'?')+' pending order(s)'].join(' · ')+[activityText(researchWatch.studyActivity(d.research)),weekSummary(d.research),researchWatch.summary(d)].filter(Boolean).map(line=>'\n'+line).join('');
     }
   } catch {}
   return 'No verified desk response. Check desk status before retrying.';
@@ -305,4 +318,4 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
 }
 const USAGE = '**Trading Desk**\n- `desk report`: each open trade with P&L, pending orders, recent fills · `desk link`: phone page\n- `desk status` · `desk research` for source coverage, timing and Stop drills\n- `pause desk` / `resume desk`: paper entries off / on\n- `stop desk`, `restart desk`, `start desk`: each asks you to confirm first. Only the latest desk request can be confirmed. Use `cancel desk` to discard it, including an update preview';
 
-module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote, restartBlocker };
+module.exports = { preview, consume, brainRead, handle, isDeskCommand, USAGE, liveReport, PHONE_URL, remote, checkIdle, restartBlocker };

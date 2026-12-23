@@ -67,6 +67,16 @@ test('rechecks remain visible after a relapse and cannot transfer to another wee
   assert.equal(snapshot(j).sessions.length,2);
 });
 
+test('known study limits explain locks without displaying arbitrary server messages',()=>{
+  const j=sample(),s=j.desk.research;
+  for(const [key,label] of [['dailyCount','Daily example limit'],['dailyLoss','Daily loss limit'],['studyLoss','Study loss limit'],['private','Locked']]){
+    Object.assign(s.parallel.rows[0],{blocked:true,blockReason:key});
+    assert.equal(snapshot(j).rules[0].state,label);
+    assert.ok(watch.comparison(s).includes(label));
+    assert.doesNotMatch(watch.comparison(s),/private/);
+  }
+});
+
 test('three timely intervals end the alert without removing original gap evidence or missing prices',()=>{
   const j=sample(),s=j.desk.research;
   for(const r of s.continuity.live)r.rechecks=3;

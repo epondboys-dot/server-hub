@@ -114,7 +114,7 @@ test('parallel comparison is bounded, private and consistent across HQ, Brain an
   rows[0].gap='private';
   assert.doesNotMatch(watch.comparison(research),/private/);
   assert.match(watch.renewal({...research,autoRenew:true}),/unpriced hold blocks next week/);
-  assert.ok(watch.concerns(d).includes('unpriced parallel holds'));
+  assert.ok(watch.concerns(d).includes('unpriced parallel history'));
 });
 test('HQ reads status once and only confirms the requested action after a matching successful response',async t=>{
   const calls=[];
@@ -317,7 +317,8 @@ test('weekly reports stay pending until delivered, reject stale data and never i
   d.mode='paper';
   const first=await brief();
   assert.match(first.text,/Paper week ending.*ET\n0\/8 failed/);
-  assert.match(first.text,/Simulated net on closed examples \$-0.21 .* excludes unpriced/);
+  assert.match(first.text,/Unpriced simulation · total withheld/);
+  assert.doesNotMatch(first.text,/0\.21/);
   assert.match(first.text,/Weekly renewal on/);
   assert.doesNotMatch(first.text,/private/);
   assert.equal(await watch.weeklyBrief({},remote,start+604800000,dir),null);

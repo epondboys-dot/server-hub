@@ -142,7 +142,7 @@ function compact(text){
       // Put locked lanes first. The detailed dollar columns stay in Brain.
       const brief=rules.map(r=>{
         const parts=r.split(' · '),flags=parts.slice(3).filter(v=>!v.includes('$'));
-        return {urgent:/locked|unpriced|pending|holding/.test(r),
+        return {urgent:/locked|unpriced|pending|holding|loss limit/i.test(r),
           line:[parts[0],parts[2],...flags].filter(Boolean).join(' · ')};
       }).sort((a,b)=>Number(b.urgent)-Number(a.urgent));
       lines.splice(start,10,'Nine paper rules · wins/exits',...brief.map(r=>r.line));

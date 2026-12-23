@@ -49,6 +49,12 @@ function gapReason(v){
     return 'quote gap '+v.gapSeconds+'s (limit 150s)';
   return typeof v.gap==='string'&&Object.hasOwn(labels,v.gap)?labels[v.gap]:'cause unrecorded';
 }
+function lockLabel(r){
+  if(r?.missing)return 'Unpriced exit';
+  if(!r?.blocked)return '';
+  const labels={dailyCount:'Daily example limit',dailyLoss:'Daily loss limit',studyLoss:'Study loss limit'};
+  return typeof r.blockReason==='string'&&Object.hasOwn(labels,r.blockReason)?labels[r.blockReason]:'Locked';
+}
 function simulation(s,includeNet=true){
   const v=s?.shadow;
   if(v==null)return null; // No observation yet, or an older desk.
@@ -57,7 +63,7 @@ function simulation(s,includeNet=true){
     ![v.pending,v.holding,v.blocked].every(x=>typeof x==='boolean')||v.pending&&v.holding||
     v.signals>v.checks||v.signals!==v.entries+v.expired+Number(v.pending)||
     v.entries!==v.exits+v.missing+Number(v.holding)||v.stops>v.exits)return invalid;
-  const status=v.holding?'holding':v.pending?'waiting for next quote':v.blocked?'new signals locked':'';
+  const status=v.holding?'holding':v.pending?'waiting for next quote':v.blocked?'new signals locked · '+lockLabel(v):'';
   const reason=['Insufficient time','Halt or missing halt check','Missing recent session data',
     'Outside study rule','Missing or wide book','Signal canceled','Observation gap during hold',
     'Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
@@ -134,7 +140,7 @@ function comparison(s){
     const value=r.missing?r.missing+' unpriced · incomplete':r.exits?
       r.wins+'/'+r.exits+' · '+[r.net,r.stress,r.drawdown].map(usd).join(' / '):
       r.evaluated?'no exits':'awaiting inputs';
-    const state=r.holding?'holding':r.pending?'pending':r.blocked?'locked':'';
+    const state=r.holding?'holding':r.pending?'pending':r.blocked?(r.missing?'locked':lockLabel(r)):'';
     const checks=r.evaluated+' evaluated of '+r.checks;
     const detail=r.id==='breakout'&&!r.evaluated?'opening window only':gapReason(r);
     lines.push([ruleNames[r.id],checks,value,state,detail].filter(Boolean).join(' · '));
@@ -192,9 +198,9 @@ function performance(row){
   if(more)lines.push(more);
   const sim=simulation(row,false);
   if(sim)lines.push(sim.text);
-  if(sim&&sim.text!=='Stock simulation unavailable'&&v.exits&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<1e9)
+  if(sim&&sim.text!=='Stock simulation unavailable'&&v.exits&&!v.missing&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<1e9)
     lines.push('Simulated net on closed examples $'+(v.netCents/100).toFixed(2)+' · excludes unpriced holds');
-  else lines.push('No verified closed result');
+  else lines.push(v?.missing?'Unpriced simulation · total withheld':'No verified closed result');
   if(row.parallel)lines.push(comparison(row));
   return lines.join('\n');
 }
@@ -272,7 +278,7 @@ function concerns(d){
   if(warning)list.push(warning);
   if(s.parallel){
     if(comparison(s).includes('unavailable'))list.push('parallel results unavailable');
-    else if(s.parallel.rows.some(r=>r.missing))list.push('unpriced parallel holds');
+    else if(s.parallel.rows.some(r=>r.missing))list.push('unpriced parallel history');
   }
   if(!s.cryptoActive||d.stopped)return list;
   const evidence=require('./desk-evidence');
@@ -357,4 +363,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={investigate,validation,ruleNames,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={investigate,validation,ruleNames,lockLabel,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

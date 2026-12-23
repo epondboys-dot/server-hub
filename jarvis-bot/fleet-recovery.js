@@ -101,10 +101,10 @@ function create(dir=path.join(os.homedir(),'hub','software-updates'),clock=Date.
         if(server&&read(h,'ts.desk')?.level==='ok'){
           try{quiet=await require('./machine-maintenance').deskQuiet(deps.remote,cfg);}catch{}
         }
-        const verified=report&&!scan.partial&&(!server||quiet&&read(h,'ts.paper')?.level==='ok');
+        const verified=report&&!scan.partial&&(!server||quiet&&read(h,'ts.paper')?.level==='ok'&&read(h,'ts.startup')?.level==='ok');
         if(!verified&&++row.tries<3){save(rows);return;}
-        const note=server?(quiet===true?' · paper entries off, no positions or pending orders':
-          ' · hold server work, check paper entries, positions and orders'):'';
+        const note=server?(quiet===true?' · paper entries off, no positions or pending orders, studies idle':
+          ' · hold server work, check paper entries, positions, orders and studies'):'';
         await post('**'+name+'** · New boot observed · '+describe(h,report)+note+'. No changes requested.');
         rows[name]={boot:row.boot,seen:row.seen};
         save(rows);

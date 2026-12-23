@@ -238,26 +238,34 @@ async function tradingReadings(cfg, t) {
     Math.abs(j.bootSeconds*1000-estimate)<420000?j.bootSeconds*1000:estimate;
   const desk=['active','inactive','failed','activating','deactivating'].includes(j.desk)?j.desk:'unknown';
   r.push({ key: 'ts.desk', label: 'Desk service', value: desk, level: desk === 'active' ? OK : WARN });
-  r.push(startupStatus(j));
+  let recovery;
   if (j.uptimeHours != null) r.push({ key: 'ts.uptime', label: 'Up', value: j.uptimeHours > 48 ? `${Math.round(j.uptimeHours / 24)} days` : `${Math.round(j.uptimeHours)} h`, level: INFO });
   if(j.desk==='active')r.push(await require('./desk-research').health(cfg,require('./desk').remote,m=>{
     const {summary,counts,restart}=require('./software-updates').ubuntuFacts(m);
     r.push({key:'ts.packages',label:'Ubuntu',level:restart===true?WARN:INFO,value:summary,counts,restart});
-  },status=>r.push(paperStatus(status))));
+  },status=>{recovery=status.recovery;r.push(paperStatus(status));}));
+  r.splice(r.findIndex(x=>x.key==='ts.desk')+1,0,startupStatus(j,recovery));
   if(j.desk==='active'&&!r.some(x=>x.key==='ts.paper'))r.push(paperStatus(null));
   if(j.desk==='active'&&!r.some(x=>x.key==='ts.packages'))
     r.push({key:'ts.packages',label:'Ubuntu',level:INFO,value:'restart and packages unknown',restart:null});
   return { name: 'tradingserver', online: true, readings: r, bootEstimate };
 }
 
-function startupStatus(j){
+function startupStatus(j,recovery,now=Date.now()){
   const keys={deskEnabled:'desk startup',gatewayActive:'gateway service',gatewayEnabled:'gateway startup',
     linger:'user services after logout',tailscaleActive:'Tailscale service',tailscaleEnabled:'Tailscale startup'};
-  const missing=Object.keys(keys).filter(k=>j[k]!==true);
-  const legacy=missing.length===Object.keys(keys).length&&missing.every(k=>j[k]===undefined);
-  return {key:'ts.startup',label:'Server recovery',level:legacy?INFO:missing.length?WARN:OK,
-    value:legacy?'startup settings unverified · refresh the read-only desk helper':
-      missing.length?'verify '+missing.map(k=>keys[k]).join(', '):'desk, gateway, user services and Tailscale startup checks passed'};
+  // The installed health helper may predate these fields. Use one complete,
+  // current source. Never fill in individual flags or overrule a failure.
+  const legacy=Object.keys(keys).every(k=>j[k]===undefined);
+  const recent=Number.isSafeInteger(recovery?.at)&&recovery.at<=now&&now-recovery.at<=30000;
+  const fallback=legacy&&recent;
+  const missing=Object.keys(keys).filter(k=>(fallback?recovery[k]:j[k])!==true||
+    recent&&recovery[k]===false);
+  const unknown=legacy&&!recent;
+  return {key:'ts.startup',label:'Server recovery',level:unknown?INFO:missing.length?WARN:OK,
+    value:unknown?'startup settings unverified · refresh the read-only desk helper':
+      missing.length?'verify '+missing.map(k=>keys[k]).join(', '):
+      'desk, gateway, user services and Tailscale startup checks passed'+(fallback?' via desk status':'')};
 }
 function paperStatus(status){
   const d=status?.desk;

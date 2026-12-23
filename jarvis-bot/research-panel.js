@@ -36,7 +36,7 @@ function snapshot(j){
   const state=paused?'Paused or unverified':s.active===true?'In session':'Between sessions';
   const rules=watch.comparison(s).startsWith('Parallel paper tests since ')?s.parallel.rows.map(r=>({
     name:watch.ruleNames[r.id],exits:r.exits,wins:r.wins,missing:r.missing,
-    state:r.missing?'Unpriced':r.holding?'Holding':r.pending?'Pending':r.blocked?'Locked':r.evaluated?'Idle':'Waiting',
+    state:r.missing?'Unpriced':r.holding?'Holding':r.pending?'Pending':r.blocked?watch.lockLabel(r):r.evaluated?'Idle':'Waiting',
     stress:r.missing||!r.exits?null:r.stress
   })):[];
   const sources=watch.sources(s).map(({label,checks,ok,misses})=>({label,checks,ok,misses}));

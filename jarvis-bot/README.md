@@ -1,5 +1,24 @@
 # Jarvis Discord bot
 
+### Tradingserver recovery
+
+**Rollout order matters.** Install Desk 0.4.190 or later while Hub #270
+is still installed. Verify the Desk version before merging this Hub change
+because the nightly Hub updater can pick it up automatically. Older Desk
+versions omit the full pending order count, so this guard will withhold
+remote restarts and Desk updates until the Desk is upgraded.
+
+Use `desk report` and `desk status` to compare full pending counts and
+confirm the expected paper controls. Jarvis checks both readings and all
+study activity again on confirmation. Ubuntu work additionally requires
+paused entries and a local check. A historical unpriced exit keeps its
+study locked even when no simulation is holding a position.
+
+Use `recovery check` for service startup settings. When the older machine
+helper omits every startup flag, a complete Desk reading up to 30 seconds
+old can supply them. Partial results and conflicting failures need review.
+Verify uptime and service health again after a planned reboot.
+
 ### Research intelligence
 
 In Brain Home, open Trading and choose Research intelligence under the remote
