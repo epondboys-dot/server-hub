@@ -33,6 +33,39 @@ test('owner status, research and tiles distinguish observed pairs from paper ent
   assert.deepEqual(lines(j),[]);
   assert.deepEqual(snapshot(j).discovery,[]);
 });
+test('bounded recovery notes distinguish an attempted check from a successful quote',()=>{
+  const j=sample(),s=j.desk.research,lane=j.desk.discovery.stocks;
+  s.pulse=['AAPL','SPY','QQQ'].map(symbol=>({symbol,state:'unavailable',recheck:45}));
+  const evidence=require('../desk-evidence');
+  assert.match(evidence.pulseLine(j),/0\/3 advancing .*AAPL recheck in 45s/);
+  s.pulse[0].recheck=61;
+  assert.equal(snapshot(j).pulse[0].recheck,undefined);
+  lane.retrying=1;lane.gap={symbol:'TEST',reason:'late bars',extra:'private'};
+  assert.match(lines(j)[1],/TEST late bars.*1 rechecking/);
+  lane.retrying=3;lane.gap.reason='private';
+  assert.doesNotMatch(lines(j).join(' '),/private|rechecking/);
+  j.hardOff=true;assert.equal(evidence.pulseLine(j),'');
+});
+test('mobile rule comparisons keep the same cohort, ignore extra fields and withhold malformed outcomes',()=>{
+  const j=sample(),b=j.desk.discovery.stocks.books;
+  b.missing=0;b.distinct=1;
+  b.comparison=['five','fifteen','adaptive'].map(key=>({key,wins:0,samples:1,net:-30,stress:-70,drawdown:70}));
+  b.variants=['protect','rebound','attention'].map((key,i)=>({key,total:1,eligible:1,samples:1,short:+(i===0),
+    net:-30,stress:-70,wins:0,drawdown:70,baseline:-70,extra:'private'}));
+  const view=()=>snapshot(j).discovery[0].books.variants;
+  assert.equal(view().length,3);
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../local-console.html'),'utf8');
+  const source=html.slice(html.indexOf('function renderLab()'),html.indexOf('async function loadLab()'));
+  const text=[],element=(_tag,value)=>{text.push(value);return {style:{},append(){}};};
+  const target={append(){},replaceChildren(){},scrollTop:8};
+  new Function('labData','labPage','$','element',source+';renderLab()')(snapshot(j),'Rules',()=>target,element);
+  assert.match(text.join(' '),/Extend gains.*0 bp vs matched 15 min.*Prior mentions/);
+  assert.doesNotMatch(text.join(' '),/private|NaN/);
+  for(const patch of [{key:'private'},{eligible:0},{short:0},{total:2},{baseline:50},{drawdown:1},{wins:2}]){
+    const old=b.variants[0];b.variants[0]={...old,...patch};assert.deepEqual(view(),[]);b.variants[0]=old;
+  }
+  b.missing=1;assert.equal(view(),undefined);
+});
 test('only bounded fields reach the owner and malformed evidence fails per market',()=>{
   for(const patch of [{latest:'@everyone'},{input:'private'},{queue:73},{measured:-1},{attempts:3},
       {checked:Date.now()+60000},{state:'private'},{books:{last:'private'}},{skips:11},{missing:500}]){

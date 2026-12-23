@@ -1499,7 +1499,8 @@ function renderLab(){
         scan(r.label,r.state,r.screened+' screened · '+r.qualified+' qualified · '+r.queue+' rotating · scanned '+r.scanAge+'m ago',problem);
         scan(r.label+' · bars',r.measured+' measured',
           (r.latest?r.latest+' checked '+r.age+'m ago · '+(r.input||'unknown input'):'Awaiting a sample')+
-          ' · '+r.pending+' pending · '+r.missing+' missing · '+r.skips+'/'+r.attempts+' skipped since setup',r.missing>0);
+          ' · '+r.pending+' pending · '+r.missing+' missing · '+r.skips+'/'+r.attempts+' skipped since setup'+
+          (r.retrying?' · '+r.retrying+' rechecking':'')+(r.gap?' · Last gap '+r.gap.symbol+' · '+r.gap.reason:''),r.missing>0);
         const b=r.books;
         if(b)scan(r.label+' · bid/ask',b.measured+' pairs',
           (b.watch?'Tracking '+b.watch+' · ':'')+(b.latest?'Last finished '+b.latest+' · ':'')+
@@ -1513,7 +1514,8 @@ function renderLab(){
       for(const r of p.pulse)pair(r.symbol,r.state,r.state==='advancing'?
         r.age+'s old · '+r.interval+'s from prior quote to latest check':
         r.state==='first'?'Waiting for a second fresh timestamp':r.state==='repeat'?'Same timestamp as before':
-        r.state==='stale'?'Quote older than 90s':'Waiting for fresh evidence',r.state!=='advancing');
+        r.state==='stale'?'Quote older than 90s':r.recheck!=null?'Transport interruption · next regular poll due in '+r.recheck+'s at refresh':
+        'Waiting for fresh evidence',r.state!=='advancing');
       note('At last refresh. Two consecutive fresh timestamps measure quote flow only. Account checks and study locks are separate.');
     }
     const current=group('Current session');
@@ -1544,6 +1546,13 @@ function renderLab(){
         c.samples?c.wins+' positive of '+c.samples+' · '+c.stress+' bp at double cost · '+c.drawdown+' bp drawdown at double cost':
         'No horizon qualified on prior days.');
       note('Cumulative basis points at constant size after modeled costs. Cash scores zero. No orders were filled in this study.');
+      if(b.variants?.length){
+        const test=group(r.label+' · forward comparisons');
+        for(const v of b.variants)test(v.name,v.eligible?v.stress+' bp':'Waiting',
+          v.samples+' tested · '+v.short+' five-minute exits · '+(v.eligible-v.samples)+' cash · '+v.unknown+' unknown'+
+          (v.eligible?' · '+v.delta+' bp vs matched 15 min · '+v.drawdown+' bp drawdown':''));
+        note('Double costs. The first two rules extend opposite five-minute outcomes to 15 minutes. Prior mentions tracks pre-entry news or discussion. Unknowns drop out of both sides. Research only.');
+      }
     }
     const rules=group('Current paper study · '+p.rules.length+' rules');
     if(!p.rules.length)note('No verified comparison records yet.');
