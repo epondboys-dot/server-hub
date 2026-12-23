@@ -18,6 +18,22 @@ function sample(){
   return {running:true,hardOff:false,desk:{mode:'paper',reader:'webull',stockSource:'webull',stopped:false,research}};
 }
 
+test('gap detail requires matching timing and survives session close without forwarding server strings',()=>{
+  const j=sample(),s=j.desk.research,c=s.continuity;
+  const detail={gapCount:2,spacingMs:120000,ageMs:42000,detail:'private'};
+  Object.assign(c.live[0],detail);
+  Object.assign(c.sessions[0].checks[0],detail,{state:'gap',longest:162});
+  c.covered=1;
+  const p=snapshot(j);
+  assert.match(p.quotes[0].detail,/120s between quote times \+ 42s quote age/);
+  assert.equal(p.sessions[0].checks[0].detail,p.quotes[0].detail);
+  assert.doesNotMatch(JSON.stringify(p),/private/);
+  for(const patch of [{spacingMs:121001},{ageMs:-1},{gapCount:11},{ageMs:'42000'}]){
+    Object.assign(c.live[0],detail,patch);
+    assert.equal(snapshot(j).quotes[0].detail,undefined);
+    assert.equal(snapshot(j).quotes[0].state,'gap');
+  }
+});
 test('one paper status read provides the panel and preserves the plain-text reader',async()=>{
   const j=sample(),calls=[];
   const read=async(_,kind)=>{calls.push(kind);return {ok:true,out:JSON.stringify(j)};};

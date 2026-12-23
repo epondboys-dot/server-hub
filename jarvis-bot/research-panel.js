@@ -42,7 +42,8 @@ function snapshot(j){
   const sources=watch.sources(s).map(({label,checks,ok,misses})=>({label,checks,ok,misses}));
   const quotes=paused?[]:evidence.live(s);
   const sessions=evidence.continuity(s)?s.continuity.sessions.map(r=>({date:r.date,
-    checks:r.checks.map(c=>({symbol:c.symbol,state:c.state,longest:c.state==='missing'?null:c.longest}))})):[];
+    checks:r.checks.map(c=>({symbol:c.symbol,state:c.state,longest:c.state==='missing'?null:c.longest,
+      detail:evidence.gapDetail(c)}))})):[];
   const matched=watch.leaderboard(s).startsWith('Paper leaderboard')?pairs(s.standings):[];
   return {state,quotes,sessions,rules,matched,sources,validation:watch.validation(s),
     investigation:paused?'':watch.investigate(d),alerts:watch.concerns(d).slice(0,18),

@@ -194,7 +194,7 @@ test('scheduled PA previews are version-specific, retry failed delivery and neve
 });
 test('server work requires matching idle account and study reads without pausing or resuming',async()=>{
   const d={report:true,running:true,mode:'paper',version:'0.4.190',savedStop:false,hardOff:false,stopped:false,entriesEnabled:false,
-    accountVerified:true,valuationMissing:false,lossLatched:false,pendingOrderCount:0,positions:[],pendingOrders:[]};
+    accountVerified:true,valuationMissing:false,lossLatched:false,entriesArmed:false,pendingOrderCount:0,positions:[],pendingOrders:[]};
   const research={busy:false,shadow:null,parallel:null};
   const calls=[];
   const note=extra=>agent.deskNote(async(_,op)=>{
@@ -205,7 +205,7 @@ test('server work requires matching idle account and study reads without pausing
   assert.match(await note({}),/Recheck locally/);
   assert.deepEqual(calls,['report','status']);
   for(const change of [{mode:'live'},{entriesEnabled:true},{pendingOrders:[{symbol:'private'}]},{positions:[{}]},{positions:null},{stopped:true},{running:false},
-    {pendingOrderCount:1},{lossLatched:true},{accountVerified:false},{valuationMissing:true}]){
+    {entriesArmed:true},{entriesArmed:undefined},{pendingOrderCount:1},{lossLatched:true},{accountVerified:false},{valuationMissing:true}]){
     const text=await note(change);
     assert.match(text,/Hold server/);
     assert.doesNotMatch(text,/private/);

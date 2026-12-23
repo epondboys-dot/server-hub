@@ -14,7 +14,7 @@ function fixture(){
     {key:'ts.startup',level:'ok'},{key:'ts.paper',level:'ok'},{key:'ts.packages',restart:false},{key:'ts.research',level:'ok'}]};
   f.hosts=[f.server];
   f.desk={running:true,mode:'paper',report:true,hardOff:false,stopped:false,positions:[],pendingOrders:[],entriesEnabled:false,private:'never-store-this',
-    accountVerified:true,pendingOrderCount:0,savedStop:false,version:'0.4.190',lossLatched:false,valuationMissing:false};
+    accountVerified:true,pendingOrderCount:0,savedStop:false,version:'0.4.191',entriesArmed:false,lossLatched:false,valuationMissing:false};
   f.deps={busy:()=>f.busy,flPc:()=>f.fl,workerOp:async op=>{
     f.calls.push(op);return '@@updates '+JSON.stringify(win);
   },jarvis:async()=>{f.calls.push('mac');return {items:[],notes:[],summary:'checked'};},

@@ -32,6 +32,15 @@ function read(d,active=true){
   }
   return rows;
 }
+function gapDetail(r){
+  if(!['gap','stale'].includes(r?.state)||!count(r.longest,23400)||r.longest<=150||
+     !count(r.gapCount,999)||!r.gapCount||
+     (r.samples!==undefined&&(!count(r.samples,1000)||r.gapCount>=r.samples))||
+     !count(r.spacingMs,23400000)||!r.spacingMs||!count(r.ageMs,90000)||
+     Math.ceil((r.spacingMs+r.ageMs)/1000)!==r.longest)return '';
+  return r.gapCount+' over 150s · longest interval '+(r.spacingMs/1000)+'s between quote times + '+
+    (r.ageMs/1000)+'s quote age at check';
+}
 function continuity(s){
   const v=s?.continuity;
   if(!Array.isArray(v?.sessions)||v.sessions.length!==2||!count(v.covered,2))return '';
@@ -69,7 +78,8 @@ function live(s){
        (samples===1)!==(longest===0)||state!=='invalid'&&(state==='stale')!==(age>150)||
        ['tracking','partial'].includes(state)&&longest>150||state==='gap'&&longest<=150||
        rechecks!==null&&(state!=='gap'||!count(rechecks,3)||rechecks>=samples))return [];
-    result.push({symbol,state,samples,age,longest,rechecks});
+    const detail=gapDetail(r);
+    result.push({symbol,state,samples,age,longest,rechecks,...(detail?{detail}:{})});
   }
   return result;
 }
@@ -81,6 +91,8 @@ function research(d,active=true){
     const current=active&&d.stopped===false?live(d.research):[];
     if(current.length)lines.push('This session · distinct quotes / age · '+current.map(r=>r.symbol+' '+
       (r.samples?r.samples+' / '+r.age+'s '+r.state:'missing')).join(' · '));
+    const worst=current.filter(r=>r.detail).sort((a,b)=>b.longest-a.longest)[0];
+    if(worst)lines.push(worst.symbol+' · '+worst.detail);
   }
   const issues=rows.filter(({c})=>c&&(!c.samples||c.age>90||c.gaps));
   if(issues.length)lines.push('Paper quotes · past hour · '+issues.map(({symbol,c})=>symbol+' '+
@@ -156,4 +168,4 @@ function compact(text){
   }
   return reply+footer;
 }
-module.exports={research,ticker,sizing,stale,compact,continuity,read,live};
+module.exports={research,ticker,sizing,stale,compact,continuity,read,live,gapDetail};

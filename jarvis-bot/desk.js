@@ -57,6 +57,9 @@ function formatReport(j) {
   if(![j.positions,j.pendingOrders,j.recentFills].every(Array.isArray))throw Error('Incomplete desk report');
   const head = [versionLabel(j.version), modeLabel(j.mode)+' mode', j.stopped===true ? '**Stopped**' : j.stopped===false ? null : 'Stop unknown', entriesLabel(j.entriesEnabled), j.lossLatched ? '**daily loss limit hit**' : null, j.hardOff ? '**hard-off**' : null].filter(Boolean).join(' · ');
   const lines = [`${head}`, `Equity ${money(j.equity)} · today ${signed(j.todayPnl)} · cash ${money(j.cash)} · realized to date ${signed(j.realizedTotal)}`];
+  if(j.entriesEnabled===false)
+    lines.push(j.entriesArmed===true?'Warning · saved entries still armed. Verify the pause before maintenance.':
+      j.entriesArmed===false&&j.accountVerified===true?'Saved paper entries off.':'Saved pause unverified.');
   lines.push(j.positions.length ? `**Open trades (${j.positions.length})**` :
     j.accountVerified===true?'**No open trades.**':'Account snapshot incomplete · open trades unverified.');
   if(j.accountVerified===true&&Number.isSafeInteger(j.pendingOrderCount)&&j.pendingOrderCount>=j.pendingOrders.length)
@@ -106,12 +109,16 @@ async function checkIdle(cfg,read=remote,{paused=false}={}){
       return JSON.parse(r.out);
     };
     const account=await load('report');
-    if((paused&&account.entriesEnabled===true)||account.positions?.length||account.pendingOrders?.length||account.pendingOrderCount>0)
-      return {idle:false,reason:'Desk restart withheld. Paper entries enabled for maintenance or account activity reported.'};
+    if(paused&&account.entriesEnabled===true)
+      return {idle:false,reason:'Paper entries are enabled.'};
+    if(account.positions?.length||account.pendingOrders?.length||account.pendingOrderCount>0)
+      return {idle:false,reason:'Desk restart withheld. Open position or pending order reported.'};
+    if(account.entriesEnabled===false&&account.entriesArmed===true)
+      return {idle:false,reason:'Desk restart withheld. Saved entries remain armed.'};
     if(account.accountVerified!==true||account.pendingOrderCount!==0)
       return {idle:null,reason:'Desk restart withheld. Verify full order count and account checks on Desk 0.4.190 or later.'};
     if(account.report!==true||account.mode!=='paper'||account.stopped!==false||
-       paused&&account.entriesEnabled!==false||
+       paused&&(account.entriesEnabled!==false||account.entriesArmed!==false)||
        account.valuationMissing!==false||account.lossLatched!==false||
        ![account.positions,account.pendingOrders].every(a=>Array.isArray(a)&&a.length===0))return unknown;
     const status=await load('status'), d=status.desk;
@@ -119,6 +126,12 @@ async function checkIdle(cfg,read=remote,{paused=false}={}){
        status.mode!=='paper'||d?.mode!=='paper'||d.stopped!==false||d.openVirtualPositions!==0||d.pendingOrderCount!==0||
        d.version!==account.version||versionLabel(d.version)==='version unknown'||
        typeof d.entriesEnabled!=='boolean'||d.entriesEnabled!==account.entriesEnabled)return unknown;
+    // On 0.4.190 the app updater may bootstrap the new diagnostic fields.
+    // Maintenance needs both saved readings even on legacy installations.
+    const legacy=account.version==='0.4.190'&&!paused&&account.entriesArmed===undefined&&
+      d.entriesArmed===undefined&&d.lossLatched===undefined;
+    if(!legacy&&(account.entriesArmed!==d.entriesEnabled||d.entriesArmed!==account.entriesArmed||d.lossLatched!==false))
+      return unknown;
     const a=researchWatch.studyActivity(d.research);
     if(!a||a.holds||a.signals||a.busy)return {idle:a?false:null,reason:activityText(a)+'. Wait for idle studies, then request a new preview.'};
     return {idle:true,reason:null};
