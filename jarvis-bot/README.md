@@ -2,11 +2,21 @@
 
 ### Tradingserver recovery
 
-**Rollout order matters.** Install Desk 0.4.190 or later while Hub #270
-is still installed. Verify the Desk version before merging this Hub change
-because the nightly Hub updater can pick it up automatically. Older Desk
-versions omit the full pending order count, so this guard will withhold
-remote restarts and Desk updates until the Desk is upgraded.
+For the saved-pause check, install Desk 0.4.191 before this Hub revision.
+The previous Desk can still receive its app upgrade when idle. A missing
+saved setting keeps Ubuntu maintenance on hold. Check `desk report` after
+pausing and again after recovery. A temporarily disabled account can still
+have entries armed for a later restart.
+
+In Brain Home → Trading → Research intelligence → Quotes, the longest gap
+shows the spacing between two quote timestamps and the second quote's age
+at the check. Missing polls can contribute. This cannot identify the cause
+on its own. Older observations may have a duration without a breakdown.
+
+For older installations still on Hub #270, first install Desk 0.4.190
+or later. Earlier Desk releases omit the full pending order count, so the
+Hub guard will withhold remote restarts and Desk updates until the Desk
+is upgraded.
 
 Use `desk report` and `desk status` to compare full pending counts and
 confirm the expected paper controls. Jarvis checks both readings and all

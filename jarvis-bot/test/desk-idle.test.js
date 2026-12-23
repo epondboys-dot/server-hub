@@ -45,6 +45,27 @@ test('a restart needs two matching complete paper readings and an idle schedule'
   for(const read of [async()=>{throw Error('private');},async()=>({ok:true,out:'private'})])
     assert.match(await desk.restartBlocker({},read),/^Desk restart withheld\.[^]*retrying\.$/);
 });
+test('a legacy desk can upgrade but maintenance needs two saved entry readings and clear loss checks',async()=>{
+  const f=fixture(),d=f.status.desk;
+  const check=async()=> (await desk.checkIdle({},f.read,{paused:true})).idle;
+  f.report.entriesEnabled=d.entriesEnabled=false;
+  assert.equal(await desk.restartBlocker({},f.read),null);
+  assert.equal(await check(),null);
+  f.report.version=d.version='0.4.191';
+  assert.ok(await desk.restartBlocker({},f.read));
+  f.report.entriesArmed=d.entriesArmed=d.lossLatched=false;
+  assert.equal(await check(),true);
+  d.lossLatched=true;
+  assert.equal(await check(),null);
+  d.lossLatched=false;
+  d.entriesArmed=true;
+  assert.equal(await check(),null);
+  f.report.entriesArmed=true;
+  assert.equal(await check(),false);
+  assert.match(await desk.restartBlocker({},f.read),/remain armed/);
+  f.report.recentFills=[];
+  assert.match(await desk.brainRead({},'report',f.read),/still armed/);
+});
 test('a newer Stop request supersedes a restart check in flight',async()=>{
   const f=fixture();
   const result=desk.restartBlocker({},f.read);

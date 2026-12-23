@@ -1494,13 +1494,14 @@ function renderLab(){
     const current=group('Current session');
     if(!p.quotes.length)note('Current quote timing is unavailable outside an active session or on an older desk.');
     for(const r of p.quotes)current(r.symbol,r.state,r.samples?r.samples+' distinct · '+r.age+'s old · longest wait '+r.longest+'s'+
-      (r.rechecks!=null?' · '+r.rechecks+'/3 timely intervals after gap':''):'Waiting for a usable quote',r.state!=='tracking');
+      (r.detail?' · '+r.detail:'')+(r.rechecks!=null?' · '+r.rechecks+'/3 timely intervals after gap':''):'Waiting for a usable quote',r.state!=='tracking');
     if(p.sessions.length){
       const n=p.sessions.filter(day=>day.checks.every(c=>c.state==='covered')).length;
       const sessions=group('Completed sessions · '+n+'/2 covered');
       for(const day of p.sessions){
         const covered=day.checks.filter(c=>c.state==='covered').length;
-        sessions(day.date,covered+'/3 symbols',day.checks.map(c=>c.symbol+' '+c.state+(c.longest?' ('+c.longest+'s)':'')).join(' · '),covered<3,covered/3);
+        sessions(day.date,covered+'/3 symbols',day.checks.map(c=>c.symbol+' '+c.state+(c.longest?' ('+c.longest+'s)':'')+
+          (c.detail?' · '+c.detail:'')).join(' · '),covered<3,covered/3);
       }
     }else note('No verified session history.');
     note('A wait over 150 seconds leaves a gap. Later quotes cannot replace missing exits or release a lock.');
