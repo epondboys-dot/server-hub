@@ -1539,8 +1539,12 @@ function renderLab(){
     if(lab){
       const show=group('Nine rules · observations only');
       show(lab.state,lab.measured+' complete',lab.pending+' pending · '+lab.missing+' gaps · last sample '+lab.age+'m ago',!!lab.missing);
-      for(const r of lab.rows)show(r.name,lab.missing?'Withheld':!r.eligible?'Waiting for inputs':r.stress+' bp',
+      if(lab.minutes!=null)note(lab.ready+' of 9 rules have inputs in at least one pending window. '+
+        (lab.minutes?'First grade due in about '+lab.minutes+' min.':'Waiting for the grading check.')+' Allow one minute for processing.');
+      for(const gap of lab.gaps||[])show(gap.label,gap.n+' incomplete','Scores stay withheld for the affected sample.',true);
+      for(const r of lab.rows)show(r.name,lab.missing?'Withheld':!r.eligible?(r.inProgress?'Collecting':r.name==='Opening breakout'?'Opening window only':'Waiting for inputs'):r.stress+' bp',
         r.selected+' selected of '+r.eligible+' eligible · '+(lab.measured-r.eligible)+' unknown'+
+        (lab.pending&&r.inProgress!=null?' · '+r.inProgress+' of '+lab.pending+' pending with inputs':'')+
         (r.delta!=null?' · '+r.positive+' positive · '+r.delta+' bp vs matched no filter':''));
       note('Seven days of scheduled Webull paper checks. First later ask to 15-minute bid at double costs. Skips score zero and unknowns are excluded. No fills or changes to paper locks.');
     }
@@ -1564,8 +1568,9 @@ function renderLab(){
       }
     }
     const rules=group('Current paper study · '+p.rules.length+' rules');
+    if(p.stockGap)rules('Original stock study','Unpriced',p.stockGap+' · totals withheld',true);
     if(!p.rules.length)note('No verified comparison records yet.');
-    for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · totals withheld':
+    for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · '+r.gap+' · totals withheld':
       r.exits?'Wins / exits · '+r.wins+' / '+r.exits+' · '+usd(r.stress)+' at double costs':'No closed examples',
       r.missing>0||r.state==='Locked'||r.state.endsWith('loss limit'));
     const pairs=group('Shared exit days vs No filter');

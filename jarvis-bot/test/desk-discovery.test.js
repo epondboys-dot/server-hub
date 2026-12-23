@@ -40,6 +40,35 @@ test('scheduled observations stay separate from paper locks and malformed compar
   j.hardOff=true;
   assert.equal(snapshot(j).observations.state,'Paused or unverified');
 });
+test('HQ and the phone distinguish pending inputs, absent opening range and specific grading gaps',async()=>{
+  const j=sample(),s=j.desk.research;
+  const latest=Date.now()-60000;
+  const ids=Object.keys(require('../desk-research').ruleNames);
+  const base={version:1,latest,measured:0,pending:1,missing:0,gaps:{},nextGrade:latest+19*60000,
+    rows:ids.map(id=>({id,eligible:0,selected:0,inProgress:+(id!=='breakout')}))};
+  s.ruleObservations=base;
+  const remote=async()=>({ok:true,out:JSON.stringify(j)});
+  assert.match(await brainRead({},'research',remote),/8\/9 with pending inputs · first grade in ~18m/);
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../local-console.html'),'utf8');
+  const source=html.slice(html.indexOf('function renderLab()'),html.indexOf('async function loadLab()'));
+  const render=()=>{
+    const text=[],element=(_tag,value)=>{text.push(value);return {style:{},append(){}};};
+    const target={append(){},replaceChildren(){},scrollTop:0};
+    new Function('labData','labPage','$','element',source+';renderLab()')(snapshot(j),'Rules',()=>target,element);
+    return text.join(' ');
+  };
+  assert.match(render(),/8 of 9 rules.*Trend Collecting.*Opening breakout Opening window only/);
+  s.ruleObservations={...base,missing:2,gaps:{end:1,coverage:1}};
+  assert.match(render(),/No exit quote 1 incomplete.*Quote gap over 150s 1 incomplete.*Trend Withheld/);
+  assert.match(await brainRead({},'status',remote),/scores withheld · No exit quote ×1, Quote gap over 150s ×1/);
+  for(const patch of [{gaps:{private:2}},{gaps:{wide:1}},{nextGrade:latest+1},{nextGrade:'private'},
+      {rows:base.rows.map(r=>({...r,inProgress:2}))},{rows:base.rows.map(r=>({...r,inProgress:0}))}]){
+    s.ruleObservations={...base,missing:2,gaps:{end:2},...patch};
+    const o=snapshot(j).observations;
+    assert.equal(o.ready,undefined);assert.equal(o.missing,2);
+    assert.doesNotMatch(render(),/private|NaN|undefined|pending with inputs/);
+  }
+});
 test('owner status, research and tiles distinguish observed pairs from paper entries',async()=>{
   const j=sample(),remote=async()=>({ok:true,out:JSON.stringify(j)});
   for(const kind of ['status','research']){
