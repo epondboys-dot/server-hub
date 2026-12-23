@@ -1807,7 +1807,10 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
   if (v === 'approve') {
     const t = state.tasks[String(rest[0] || '').toUpperCase()];
     if (!t) return reply('Usage: `approve <id>` (see `tasks`)');
-    if (ctx.pilot && (!ctx.allowed() || !pilot.eligible(ctx.pilot,t) || REMOTE[t.repo] || AUTO_PUSH.has(t.repo))) return;
+    // Use the task's verified destination, just as planning and building do.
+    // Crease defaults to PA, but its explicitly isolated Mac goal is local.
+    const localApproval=()=>ctx.allowed() && pilot.eligible(ctx.pilot,t) && !taskMachine(t,cfg) && !AUTO_PUSH.has(t.repo);
+    if (ctx.pilot && !localApproval()) return;
     if (t.workflow && (!ctx.ownerProfile || t.channel!==ctx.channel)) return reply('Approve this plan in its original owner conversation.');
     if (t.workflow && JSON.stringify(flow.propose(t))!==JSON.stringify(t.workflow)) return reply('Check scope changed. Ask for a fresh plan.');
     // A failed task can be run again from its plan (`approve T11` or `retry T11`, owner Nov 27).
@@ -1832,6 +1835,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     return exclusive(`${t.id}`, reply, async () => {
     t.queued = false;
     if (t.status !== approvedStatus) { save(); return; }
+    if(ctx.pilot && (!localApproval() || JSON.stringify(flow.propose(t))!==JSON.stringify(t.workflow)))return;
     if (t.status === 'interrupted' || t.status === 'failed') {
       // Keep partial work intact until the retry actually owns the queue.
       const src0 = path.join(PROJECTS_DIR, t.repo);
