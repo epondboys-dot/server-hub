@@ -3,6 +3,8 @@
 set -euo pipefail
 [[ "$(id -un)" == jarvis && "$HOME" == /Users/jarvis ]] || exit 1
 export PATH=/opt/homebrew/bin:/usr/bin:/bin
+umask 077
+[[ $# == 0 || ( $# == 1 && $1 == --separate ) ]] || { echo "Usage: setup-isolated.sh [--separate]" >&2; exit 2; }
 command -v ffmpeg >/dev/null
 base="$HOME/projects/the-crease"
 url=https://github.com/epondboys-dot/the-crease.git
@@ -11,12 +13,22 @@ if [[ ! -e "$base" ]]; then
   git clone --branch master "$url" "$base"
 fi
 cd "$base"
-case "$(git remote get-url origin)" in
+origin=$(git remote get-url origin)
+case "$origin" in
   "$url"|"${url%.git}"|git@github.com:epondboys-dot/the-crease.git) ;;
   *) echo 'Check Crease origin before continuing.' >&2; exit 1 ;;
 esac
+if [[ ${1:-} == --separate ]]; then
+  # Keep editable installs tied to the exact clean source used for checks.
+  # Leave an older helper and its environment usable until all checks pass.
+  mkdir -p "$HOME/.local/share/jarvis-crease"
+  base=$(mktemp -d "$HOME/.local/share/jarvis-crease/master.XXXXXXXX")
+  echo "Separate Crease workspace $base"
+  git clone --single-branch --branch master "$origin" "$base"
+  cd "$base"
+fi
 [[ "$(git branch --show-current)" == master && -z "$(git status --porcelain)" ]] || {
-  echo 'Existing checkout needs review. Leave PA and unfinished branches intact.' >&2; exit 1;
+  echo 'Existing checkout needs review. Use --separate to keep it intact.' >&2; exit 1;
 }
 git fetch origin refs/heads/master:refs/remotes/origin/master
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/master)" ]] || {
@@ -26,11 +38,10 @@ git fetch origin refs/heads/master:refs/remotes/origin/master
 .venv/bin/python -m pip install -e '.[dev,vision]'
 tmp=$(mktemp "$HOME/bin/crease-check.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
-cat > "$tmp" <<'SH'
-#!/bin/bash
+printf '#!/bin/bash\npy=%q\n' "$base/.venv/bin/python" > "$tmp"
+cat >> "$tmp" <<'SH'
 set -euo pipefail
 export PATH=/opt/homebrew/bin:/usr/bin:/bin PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1
-py=/Users/jarvis/projects/the-crease/.venv/bin/python
 [[ -d src/the_crease && -d tests && -f pyproject.toml ]]
 case "${1:-}" in
   test) exec "$py" -m pytest tests -q --disable-warnings --color=no -o addopts= ;;
@@ -42,3 +53,4 @@ SH
 chmod 700 "$tmp"
 for mode in lint types test; do "$tmp" "$mode"; done
 mv "$tmp" "$HOME/bin/crease-isolated-check"
+echo "Crease helper ready"

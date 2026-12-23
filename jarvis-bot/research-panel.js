@@ -48,6 +48,23 @@ function progress(l,now){
   return {gaps,ready:l.rows.filter(r=>r.inProgress).length,
     minutes:l.pending?Math.max(0,Math.ceil((l.nextGrade-now)/60000)):null};
 }
+// Optional session fields are counts only. A stale or inconsistent session
+// must not impersonate today's coverage or suppress seven-day gap warnings.
+function sessionCoverage(l,now){
+  const s=l.session,date=new Date(now).toISOString().slice(0,10);
+  if(s?.date!==date||!Array.isArray(s.rows)||s.rows.length!==l.rows.length||
+    !whole(s.measured,l.measured)||!whole(s.missing,l.missing)||s.pending!==l.pending||
+    (s.measured+s.pending+s.missing>0)!==(Math.floor(l.latest/86400000)===Math.floor(now/86400000)))return;
+  const rows=[];
+  for(const [i,week] of l.rows.entries()){
+    const r=s.rows[i];
+    if(r?.id!==week.id||!whole(r.eligible,Math.min(week.eligible,s.measured))||
+      !whole(r.selected,Math.min(week.selected,r.eligible))||r.inProgress!==week.inProgress||
+      week.eligible-r.eligible>l.measured-s.measured||week.selected-r.selected>week.eligible-r.eligible)return;
+    rows.push({name:watch.ruleNames[r.id],eligible:r.eligible,selected:r.selected,inProgress:r.inProgress});
+  }
+  return {date,measured:s.measured,missing:s.missing,covered:rows.filter(r=>r.eligible).length,rows};
+}
 function observations(j,now=Date.now()){
   const d=j?.desk,s=d?.research,l=s?.ruleObservations;
   const ids=Object.keys(watch.ruleNames);
@@ -72,6 +89,7 @@ function observations(j,now=Date.now()){
     rows.push(row);
   }
   const detail=progress(l,now);
+  if(detail.ready!=null&&l.session)detail.session=sessionCoverage(l,now);
   if(detail.ready!=null)rows.forEach((r,i)=>{r.inProgress=l.rows[i].inProgress;});
   const state=j.hardOff!==false||d.stopped!==false||s.enabled!==true||s.cryptoActive!==true?
     'Paused or unverified':s.active===true?'In session':'Between sessions';
@@ -81,7 +99,9 @@ function observationLine(j){
   const o=observations(j);
   return o?'Nine rules · observations only · '+o.measured+' complete · '+o.pending+' pending · '+o.missing+
     ' gaps · last sample '+o.age+'m ago'+(o.missing?' · scores withheld'+(o.gaps?.length?' · '+o.gaps.map(g=>g.label+' ×'+g.n).join(', '):''):'')+
-    (o.minutes!=null?' · '+o.ready+'/9 with pending inputs · '+(o.minutes?'first grade in ~'+o.minutes+'m':'grading due'):''):'';
+    (o.minutes!=null?' · '+o.ready+'/9 with pending inputs · '+(o.minutes?'first grade in ~'+o.minutes+'m':'grading due'):'')+
+    (o.session?'\nUS session '+o.session.date+' · '+o.session.covered+'/9 graded with inputs · '+o.session.measured+
+      ' observations · '+o.session.missing+' gaps'+(o.session.covered===8?' · awaiting '+o.session.rows.find(r=>!r.eligible).name:''):''):'';
 }
 function snapshot(j){
   const d=j?.desk,s=d?.research;
