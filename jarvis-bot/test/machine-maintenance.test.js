@@ -192,15 +192,29 @@ test('scheduled PA previews are version-specific, retry failed delivery and neve
   assert.doesNotMatch(f.sent.join(' ')+JSON.stringify(scout.last(f.dir)),/idleApps|confirm maintenance/);
   assert.deepEqual(f.calls,[]);
 });
-test('desk check reads one report, reveals no account details and never pauses or resumes',async()=>{
-  const d={report:true,running:true,mode:'paper',hardOff:false,stopped:false,entriesEnabled:false,positions:[],pendingOrders:[]};
-  const note=extra=>agent.deskNote(async(_,op)=>{assert.equal(op,'report');return {ok:true,out:JSON.stringify({...d,...extra})};},{});
+test('server work requires matching idle account and study reads without pausing or resuming',async()=>{
+  const d={report:true,running:true,mode:'paper',version:'0.4.190',savedStop:false,hardOff:false,stopped:false,entriesEnabled:false,
+    accountVerified:true,valuationMissing:false,lossLatched:false,pendingOrderCount:0,positions:[],pendingOrders:[]};
+  const research={busy:false,shadow:null,parallel:null};
+  const calls=[];
+  const note=extra=>agent.deskNote(async(_,op)=>{
+    calls.push(op);
+    const status={...d,desk:{...d,openVirtualPositions:0,research}};
+    return {ok:true,out:JSON.stringify(op==='report'?{...d,...extra}:status)};
+  },{});
   assert.match(await note({}),/Recheck locally/);
-  for(const change of [{mode:'live'},{entriesEnabled:true},{pendingOrders:[{symbol:'private'}]},{positions:[{}]},{positions:null},{stopped:true},{running:false}]){
+  assert.deepEqual(calls,['report','status']);
+  for(const change of [{mode:'live'},{entriesEnabled:true},{pendingOrders:[{symbol:'private'}]},{positions:[{}]},{positions:null},{stopped:true},{running:false},
+    {pendingOrderCount:1},{lossLatched:true},{accountVerified:false},{valuationMissing:true}]){
     const text=await note(change);
     assert.match(text,/Hold server/);
     assert.doesNotMatch(text,/private/);
   }
+  for(const change of [{busy:true},{parallel:undefined},{shadow:{holding:true,pending:false}},{shadow:{holding:false,pending:true}}]){
+    Object.assign(research,{busy:false,shadow:null,parallel:null},change);
+    assert.match(await note({}),/Hold server/);
+  }
+  assert.ok(calls.every(op=>op==='status'||op==='report'));
 });
 test('health follows newer apt snapshots across bot restarts without extra SSH or assuming an install',async t=>{
   const f=fixture(t),file=path.join(f.dir,'receipt.json');

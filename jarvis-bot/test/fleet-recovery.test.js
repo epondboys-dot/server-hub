@@ -11,9 +11,10 @@ function fixture(){
   const f={dir,now:Date.now(),calls:[],sent:[],config:{},busy:false};
   const service={key:'ts.desk',level:'ok'};
   f.server={name:'tradingserver',online:true,bootEstimate:f.now-500*minute,readings:[service,
-    {key:'ts.paper',level:'ok'},{key:'ts.packages',restart:false},{key:'ts.research',level:'ok'}]};
+    {key:'ts.startup',level:'ok'},{key:'ts.paper',level:'ok'},{key:'ts.packages',restart:false},{key:'ts.research',level:'ok'}]};
   f.hosts=[f.server];
-  f.desk={running:true,mode:'paper',report:true,hardOff:false,stopped:false,positions:[],pendingOrders:[],entriesEnabled:false,private:'never-store-this'};
+  f.desk={running:true,mode:'paper',report:true,hardOff:false,stopped:false,positions:[],pendingOrders:[],entriesEnabled:false,private:'never-store-this',
+    accountVerified:true,pendingOrderCount:0,savedStop:false,version:'0.4.190',lossLatched:false,valuationMissing:false};
   f.deps={busy:()=>f.busy,flPc:()=>f.fl,workerOp:async op=>{
     f.calls.push(op);return '@@updates '+JSON.stringify(win);
   },jarvis:async()=>{f.calls.push('mac');return {items:[],notes:[],summary:'checked'};},
@@ -21,6 +22,8 @@ function fixture(){
     f.calls.push(op);
     if(op==='updates')return {ok:true,out:f.output||'OS Ubuntu\nREBOOT-REQUIRED no\nAPT-COMPLETE 0'};
     if(op==='report')return {ok:true,out:JSON.stringify(f.desk)};
+    if(op==='status')return {ok:true,out:JSON.stringify({...f.desk,desk:{...f.desk,openVirtualPositions:0,
+      research:{busy:false,shadow:null,parallel:null}}})};
     throw Error('unexpected desk call');
   }};
   f.reopen=()=>{f.agent=create(dir,()=>f.now);};
@@ -37,7 +40,7 @@ test('baseline, rounded uptime jitter, bot restart and one real server boot',asy
   f.boot(f.server);f.next();f.busy=true;await f.tick();
   f.reopen();f.busy=false;
   await Promise.all([f.tick(),f.tick()]);f.next();await f.tick();
-  assert.deepEqual(f.calls,['updates','report']);
+  assert.deepEqual(f.calls,['updates','report','status']);
   assert.equal(f.sent.length,1);
   assert.match(f.sent[0],/SSH responding.*desk service active.*no restart flag.*0 offers.*entries off.*no positions/);
   assert.doesNotMatch(f.sent[0]+fs.readFileSync(path.join(f.dir,'recovery.json'),'utf8'),/never-store|pendingOrders/);
@@ -63,7 +66,7 @@ test('a delivery failure retries the read-only check, an expired check never res
   f.boot(f.server);f.next();f.busy=true;await f.tick();
   f.now+=13*60*minute;f.busy=false;await f.tick();await f.tick();
   assert.match(f.sent[1],/expired/);
-  assert.deepEqual(f.calls,['updates','report','updates','report']);
+  assert.deepEqual(f.calls,['updates','report','status','updates','report','status']);
 });
 test('Mac and PA scan one at a time and FL waits for a new local report',async()=>{
   const f=fixture();
@@ -118,6 +121,13 @@ test('gateway and persistence settings require explicit success, with a legacy f
   const status=health._test.startupStatus;
   const good={deskEnabled:true,gatewayActive:true,gatewayEnabled:true,linger:true,tailscaleActive:true,tailscaleEnabled:true};
   assert.equal(status(good).level,'ok');
+  const now=Date.now(),fresh={...good,at:now,untrusted:'private'};
+  assert.equal(status({},fresh,now).level,'ok');
+  assert.doesNotMatch(status({},fresh,now).value,/private/);
+  for(const at of [now-30001,now+1,null])assert.notEqual(status({},{...fresh,at},now).level,'ok');
+  assert.equal(status(good,{...fresh,linger:false},now).level,'warn');
+  assert.equal(status({gatewayEnabled:false},fresh,now).level,'warn');
+  assert.equal(status({},{...fresh,deskEnabled:'enabled'},now).level,'warn');
   assert.match(status({}).value,/unverified/);
   for(const key of Object.keys(good)){
     assert.equal(status({...good,[key]:false}).level,'warn');

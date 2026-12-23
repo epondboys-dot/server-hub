@@ -69,22 +69,12 @@ function gate(health,now){
 }
 // Throw away balances, positions and free text. Even a quiet report isn't permission to touch Ubuntu.
 async function deskQuiet(remote,cfg){
-  try{
-    const result=await remote(cfg,'report',30000);
-    const d=result.ok&&JSON.parse(result.out);
-    if(d.report===true && d.running===true && d.mode==='paper' && d.hardOff===false && d.stopped===false){
-      if(d.entriesEnabled===true || d.positions?.length || d.pendingOrders?.length)
-        return false;
-      if(d.entriesEnabled===false && Array.isArray(d.positions) && Array.isArray(d.pendingOrders))
-        return true;
-    }
-  }catch{}
-  return null;
+  return (await require('./desk').checkIdle(cfg,remote,{paused:true})).idle;
 }
 async function deskNote(remote,cfg){
   const quiet=await deskQuiet(remote,cfg);
-  if(quiet===true)return 'Desk reports entries off and no paper positions or pending orders. Recheck locally before Ubuntu work.';
-  return quiet===false?'Hold server work · entries enabled or paper activity reported.':'Hold server work · verify desk status and orders first.';
+  if(quiet===true)return 'Entries off, account and simulations idle. Recheck locally before Ubuntu work.';
+  return quiet===false?'Hold server work · entries enabled or paper activity reported.':'Hold server work · verify desk status, full orders and studies first.';
 }
 // An incomplete list can arrive after a useful package count. Keep any named
 // offers and restart warnings. A count never certifies a complete inventory.

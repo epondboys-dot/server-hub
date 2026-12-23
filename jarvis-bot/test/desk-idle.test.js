@@ -7,8 +7,8 @@ function fixture(){
   const idle={holding:false,pending:false};
   const research={busy:false,shadow:{...idle,missing:1,blocked:true},parallel:{rows:ids.map(id=>({id,...idle}))}};
   const flags={running:true,hardOff:false,savedStop:false,mode:'paper'};
-  const state={version:'0.4.183',mode:'paper',entriesEnabled:true,stopped:false};
-  const report={...flags,...state,report:true,positions:[],pendingOrders:[],valuationMissing:false,lossLatched:false};
+  const state={version:'0.4.190',mode:'paper',entriesEnabled:true,stopped:false,pendingOrderCount:0};
+  const report={...flags,...state,report:true,accountVerified:true,positions:[],pendingOrders:[],valuationMissing:false,lossLatched:false};
   const status={...flags,desk:{...state,openVirtualPositions:0,research}};
   const read=async(_,cmd)=>({ok:true,out:JSON.stringify({report,status}[cmd])});
   return {report,status,read,research};
@@ -28,6 +28,9 @@ test('historical gap is not an open hold, but any active study or pending signal
 });
 test('a restart needs two matching complete paper readings and an idle schedule',async()=>{
   for(const edit of [
+    f=>{delete f.report.accountVerified;},f=>{f.report.accountVerified=false;},
+    f=>{f.report.pendingOrderCount=1;},f=>{delete f.report.pendingOrderCount;},
+    f=>{f.status.desk.pendingOrderCount=1;},f=>{delete f.status.desk.pendingOrderCount;},
     f=>{f.report.pendingOrders=[{}];},f=>{f.report.positions=[{}];},f=>{f.report.lossLatched=true;},
     f=>{delete f.report.valuationMissing;},f=>{f.status.desk.openVirtualPositions=1;},
     f=>{f.status.savedStop=true;},f=>{f.report.hardOff=true;},f=>{f.status.desk.mode='live';},
