@@ -1,5 +1,15 @@
 # Jarvis Discord bot
 
+### Webull paper quote checks
+
+During an active research week on Desk 0.4.192 or later, use `desk status`,
+`desk research` or Brain → Trading → Research intelligence → Quotes.
+Advancing means two consecutive fresh book timestamps with at most 150
+seconds from the previous source time to the second check. The latest must
+still be within 90 seconds. This is a snapshot. Refresh to check progress.
+The account read expires separately after a minute. Even three advancing
+symbols cannot clear past gaps, unlock studies or authorize entries.
+
 ### Tradingserver recovery
 
 For the saved-pause check, install Desk 0.4.191 before this Hub revision.

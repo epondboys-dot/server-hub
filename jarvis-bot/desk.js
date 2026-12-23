@@ -239,12 +239,14 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
   const checks=s?.enabled===false?'Scheduled research off':
     s?.enabled!==true||typeof s.active!=='boolean'?'Stock checks unverified':
     paused?'Stock checks paused':active?'Stock checks active':'Stock checks waiting for market hours';
-  if(kind==='status')return [summarize(r.out),reader,s&&checks,researchWatch.simulation(s)?.text,
+  const pulse=require('./desk-evidence').pulseLine(j);
+  if(kind==='status')return [summarize(r.out),reader,s&&checks,pulse,researchWatch.simulation(s)?.text,
     researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,checks+(s.enabled===true?' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown'):''),
     'Scheduled Nasdaq halt checks '+(s.halts===true?'on':s.halts===false?'off':'unknown')];
   if(provider==='webull')lines.push('Paper '+entriesLabel(d.entriesEnabled));
+  if(pulse)lines.push(pulse);
   const audit=researchWatch.audit(s,true);
   if(audit&&!s.parallel)lines.push(audit);
   if(active&&Array.isArray(s.feeds)){

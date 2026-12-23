@@ -83,6 +83,30 @@ function live(s){
   }
   return result;
 }
+// This is the last poll pair in this Desk process. It cannot verify the
+// sandbox account, repair an older exit or authorize an entry.
+function pulse(j){
+  const d=j?.desk,s=d?.research,rows=s?.pulse;
+  if(j?.running!==true||j.hardOff!==false||d?.mode!=='paper'||d.stopped!==false||
+    d.reader!=='webull'||d.stockSource!=='webull'||s?.enabled!==true||
+    s.active!==true||s.cryptoActive!==true||!Array.isArray(rows)||rows.length!==core.length)return [];
+  const result=[];
+  for(const [i,r] of rows.entries()){
+    if(r?.symbol!==core[i])return [];
+    const {symbol,state,age,interval}=r;
+    if(!['waiting','checking','unavailable','repeat','stale','first','advancing'].includes(state))return [];
+    if(['first','repeat','advancing'].includes(state)?!count(age,90):age!==undefined)return [];
+    if(state==='advancing'?(!interval||!count(interval,150)):interval!==undefined)return [];
+    result.push({symbol,state,age,interval});
+  }
+  return result;
+}
+function pulseLine(j){
+  const rows=pulse(j);
+  if(!rows.length)return '';
+  return 'Webull quote pairs · '+rows.filter(r=>r.state==='advancing').length+'/3 advancing · '+
+    rows.map(r=>r.symbol+' '+(r.state==='advancing'?r.age+'s old':r.state)).join(' · ');
+}
 function research(d,active=true){
   const rows=read(d,active),lines=[];
   if(d?.mode==='paper'&&d.reader==='webull'&&d.stockSource==='webull'){
@@ -168,4 +192,4 @@ function compact(text){
   }
   return reply+footer;
 }
-module.exports={research,ticker,sizing,stale,compact,continuity,read,live,gapDetail};
+module.exports={research,ticker,sizing,stale,compact,continuity,read,live,gapDetail,pulse,pulseLine};
