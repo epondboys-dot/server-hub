@@ -29,6 +29,38 @@ function pairs(board){
   }
   return result;
 }
+function observations(j,now=Date.now()){
+  const d=j?.desk,s=d?.research,l=s?.ruleObservations;
+  const ids=Object.keys(watch.ruleNames);
+  if(j?.running!==true||d?.mode!=='paper'||d.reader!=='webull'||d.stockSource!=='webull'||
+    l?.version!==1||!Array.isArray(l.rows)||l.rows.length!==ids.length||
+    !whole(l.latest,now)||now-l.latest>7*86400000||!whole(l.measured)||!whole(l.pending,3)||
+    !whole(l.missing)||!whole(l.measured+l.pending+l.missing)||!l.measured&&!l.pending&&!l.missing)return null;
+  const rows=[],control=l.rows.at(-1);
+  const valid=(value,n)=>Number.isSafeInteger(value)&&value>=-10000*n&&value<=90000*n;
+  for(const [i,id] of ids.entries()){
+    const r=l.rows[i];
+    if(r?.id!==id||!whole(r.eligible,l.measured)||!whole(r.selected,r.eligible)||
+       id==='control'&&(r.eligible!==l.measured||r.selected!==l.measured))return null;
+    const row={name:watch.ruleNames[id],eligible:r.eligible,selected:r.selected};
+    if(!l.missing&&r.eligible){
+      if(!whole(r.positive,r.selected)||!valid(r.stress,r.selected)||!valid(r.baseline,r.eligible)||
+         !valid(r.baseline-r.stress,r.eligible-r.selected)||
+         !valid(control.baseline-r.baseline,l.measured-r.eligible)||
+         r.stress>r.positive*90000||r.stress<r.positive-10000*(r.selected-r.positive))return null;
+      Object.assign(row,{positive:r.positive,stress:r.stress,delta:r.stress-r.baseline});
+    }
+    rows.push(row);
+  }
+  const state=j.hardOff!==false||d.stopped!==false||s.enabled!==true||s.cryptoActive!==true?
+    'Paused or unverified':s.active===true?'In session':'Between sessions';
+  return {state,age:Math.floor((now-l.latest)/60000),measured:l.measured,pending:l.pending,missing:l.missing,rows};
+}
+function observationLine(j){
+  const o=observations(j);
+  return o?'Nine rules · observations only · '+o.measured+' complete · '+o.pending+' pending · '+o.missing+
+    ' gaps · last sample '+o.age+'m ago'+(o.missing?' · scores withheld':''):'';
+}
 function snapshot(j){
   const d=j?.desk,s=d?.research;
   if(j?.running!==true||d?.mode!=='paper'||d.reader!=='webull'||d.stockSource!=='webull'||!s)return null;
@@ -46,10 +78,11 @@ function snapshot(j){
       detail:evidence.gapDetail(c)}))})):[];
   const matched=watch.leaderboard(s).startsWith('Paper leaderboard')?pairs(s.standings):[];
   return {state,quotes,pulse:evidence.pulse(j),discovery:require('./desk-discovery').read(j),sessions,rules,matched,sources,validation:watch.validation(s),
+    observations:observations(j),
     investigation:paused?'':watch.investigate(d),alerts:watch.concerns(d).slice(0,18),
     drills:s.selfTest?.passed===true?'Passed':s.selfTest?.passed===false?'Failed':'Unknown',
     windows:evidence.read(d,!paused).filter(r=>r.w).map(({symbol,w})=>({
       symbol,graded:w.graded,missing:w.first+w.last,pending:w.pending,skipped:w.skipped,invalid:w.invalid
     }))};
 }
-module.exports={snapshot};
+module.exports={snapshot,observationLine};

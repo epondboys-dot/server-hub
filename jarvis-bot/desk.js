@@ -241,8 +241,9 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
     paused?'Stock checks paused':active?'Stock checks active':'Stock checks waiting for market hours';
   const pulse=require('./desk-evidence').pulseLine(j);
   const discovery=require('./desk-discovery').lines(j);
+  const observations=require('./research-panel').observationLine(j);
   if(kind==='status')return [summarize(r.out),reader,s&&checks,pulse,researchWatch.simulation(s)?.text,
-    ...discovery,researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
+    observations,...discovery,researchWatch.audit(s),researchWatch.leaderboard(s)].filter(Boolean).join('\n');
   if(!s)return 'Research schedule requires the next desk update.\n'+reader;
   const lines=[reader,checks+(s.enabled===true?' · next '+(researchWatch.stockNames.includes(s.next)?s.next:'unknown'):''),
     'Scheduled Nasdaq halt checks '+(s.halts===true?'on':s.halts===false?'off':'unknown')];
@@ -267,6 +268,7 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
     if(sim)lines.push(sim.text);
     const alerts=researchWatch.concerns(d);
     if(alerts.length)lines.push('Needs attention · '+alerts.join(', '));
+    if(observations)lines.push(observations);
     lines.push(...discovery);
     const evidence=require('./desk-evidence');
     const experiment=!paused&&researchWatch.investigate(d);

@@ -66,7 +66,7 @@ function simulation(s,includeNet=true){
   const status=v.holding?'holding':v.pending?'waiting for next quote':v.blocked?'new signals locked · '+lockLabel(v):'';
   const reason=['Insufficient time','Halt or missing halt check','Missing recent session data',
     'Outside study rule','Missing or wide book','Signal canceled','Observation gap during hold',
-    'Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
+    'Signal canceled for quote continuity','Simulated loss exit','Simulated time exit'].includes(v.last)?v.last:'';
   const text=['Stock simulation only',v.checks+' checks',v.signals+' signals',v.entries+' entries',
     v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason,gapReason(v)].filter(Boolean).join(' · ');
   const result=includeNet&&v.exits&&!v.missing&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<=1e8?
