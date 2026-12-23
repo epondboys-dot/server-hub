@@ -62,4 +62,11 @@ test('a brain message runs through the HQ handler as the owner and confirmations
   // Not an owner: no fallback answer either.
   await assert.rejects(brainOptions.ask('Merge 116',{}, {viewer:'3'.repeat(18)}),/Not an owner/);
   assert.deepEqual(posted,[]);
+  const receive=client.listeners('message')[0];
+  const msg={content:'autopilot overnight',author:{id:owner,bot:false},guild:channel.guild,
+    channel,channelId:hq,attachments:new Map(),mentions:{has:()=>false}};
+  await receive(msg);
+  assert.match(posted.at(-1),/No eligible|Overnight trials are available/);
+  await receive({...msg,brain:true,content:'confirm autopilot overnight'});
+  assert.match(posted.at(-1),/require the exact command in owner HQ/);
 });

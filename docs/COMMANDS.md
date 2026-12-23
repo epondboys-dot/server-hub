@@ -89,6 +89,10 @@ Generated from the bot's own help text by `jarvis-bot/commands-doc.js`; do not e
 
 - Owner HQ · “What will you work on next?” shows the autopilot queue, limits and blockers.
 
+### autopilot overnight
+
+- Owner HQ · `autopilot overnight` previews 8 starts and 20 attempts for existing Hub and isolated Mac Crease goals until 8 am Eastern. Use `confirm autopilot overnight` or `stop autopilot overnight`.
+
 ### Owner HQ · Show me the project roadmap
 
 - Owner HQ · “Show me the project roadmap” lists milestones and proposals. Ask Why is X3 stuck? for the next safe step. “Renew autopilot for all” previews eligible extensions.
@@ -806,6 +810,13 @@ chance. Suites (exam-cases.js):
 Every score has a 95% range, and models are compared question by question (a sign test says whether a gap could be
 luck). Read-only for Jarvis: reports go to ~/hub/bakeoff/exam-<id>.{md,json} and waits while Jarvis is warm.
 Usage: node model-exam.js --models=qwen4:35b-a3b,qwen3.8:27b [--suites=judgment,code,hard,fix,blindfix,facts,review] [--review-cases=30] [--reuse-review]
+```
+
+### overnight.js
+
+```text
+One evening at a time. Only the approved Hub and isolated Mac Crease
+goals in the preview may use extra slots. No new permission to edit or publish.
 ```
 
 ### reload.js

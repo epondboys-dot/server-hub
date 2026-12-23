@@ -95,7 +95,11 @@ function authorized(j){
 function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=()=>[],savedOnly=false}) {
   const pending=new Map();
   let active=null;
-  let limit=12;
+  const night=require('./overnight');
+  let limit=night.normal.calls;
+  const overnight=night.create({state,projects,now,save,configured:()=>limit,authorized});
+  const startCap=()=>overnight.current()?night.trial.starts:night.normal.starts;
+  const callCap=()=>overnight.current()?night.trial.calls:limit;
   function configureBudget(value) {
     const raw=String(value ?? '12').trim();
     limit=/^(?:0|[1-9]\d?)$/.test(raw)?Number(raw):0;
@@ -106,15 +110,22 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   function budget() {
     const calls=attempts();
     const used=calls.length;
-    let text='Autopilot · '+used+'/'+limit+' paid attempts in 24h';
-    if(!limit) text+=' · automatic calls disabled';
-    else if(used>=limit) {
-      const resume=calls[used-limit]+DAY;
+    const cap=callCap(),r=overnight.current();
+    let text='Autopilot · '+used+'/'+cap+' paid attempts in 24h';
+    if(r)text+=' · extra slots only for '+['hub','crease'].filter(name=>r.keys?.[name]).join(' and ')+
+      ' until <t:'+r.until/1000+':F>, then 4 starts and 12 attempts. Counts stay.';
+    if(!cap) text+=' · automatic calls disabled';
+    else if(used>=cap) {
+      const resume=calls[used-cap]+DAY;
       text+=' · next slot <t:'+Math.ceil(resume/1000)+':R>';
     }
     return text;
   }
-  const available=()=>attempts().length<limit;
+  const available=(j=active)=>attempts().length<(overnight.covers(j)?night.trial.calls:limit);
+  function saveReservation(){
+    const boosted=overnight.covers(active);
+    if(save()!==true && boosted)throw Error('Could not persist overnight reservation');
+  }
   // Teaching shares the rolling paid limit and leaves a slot for project work.
   function reserveTeacher(ready){
     if(active||attempts().length+1>=limit)return null;
@@ -134,7 +145,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     if(!live(active) || state.tasks[id]?.cancelRequested) throw Object.assign(Error('Stopped'),{cancelled:true});
     if(!available()) throw Error('Autopilot paid attempt budget exhausted');
     state.autopilot.calls=[...attempts(),now()];
-    save(); // Reserve before launch so failed attempts and restarts count.
+    saveReservation(); // Reserve before launch so failed attempts and restarts count.
   }
   const jobs=()=>Object.values(state.autopilot?.jobs || {});
   function claimKey(j,t){
@@ -313,7 +324,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     if(s.startsWith('waiting for verified') || s.startsWith('waiting for owner'))return 'Check the prerequisite evidence first.';
     if(s.startsWith('waiting for ') && s!=='waiting for merge')return 'Waiting for other work or a prerequisite.';
     if(s==='ready' || s.startsWith('plan saved') || s.includes('retry when idle')){
-      if(!available())return limit?'Waiting for paid capacity.':'Automatic paid attempts are disabled.';
+      if(!available(j))return limit?'Waiting for paid capacity.':'Automatic paid attempts are disabled.';
       if(s==='ready' && queueFor([j]).earliest>now())return 'Waiting for the next start slot.';
       if(j.retryAt>now() || j.reviewWait?.at>now())return 'Waiting for the scheduled retry and idle time.';
       return 'Automatic when idle. No action needed.';
@@ -366,8 +377,16 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       x.count-y.count || Number(Boolean(x.retryAt))-Number(Boolean(y.retryAt)) ||
       Number(y.name==='x3')-Number(x.name==='x3') || (x.started || 0)-(y.started || 0));
     const starts=(state.autopilot.starts||[]).filter(at=>at>now()-DAY).sort((a,b)=>a-b);
-    const earliest=Math.max(starts.length>=4?starts[starts.length-4]+DAY:0,
+    const slot=cap=>Math.max(starts.length>=cap?starts[starts.length-cap]+DAY:0,
       starts.length?starts.at(-1)+15*60000:0);
+    const normal=slot(night.normal.starts),extra=slot(night.trial.starts);
+    const until=overnight.current()?.until;
+    const firstSlot=j=>extra<until && overnight.covers(j)?extra:normal;
+    // Keep existing priority within a tier. An ineligible project must
+    // neither consume nor block another project's temporary slots.
+    const blocked=j=>!available(j)||firstSlot(j)>now();
+    ready.sort((x,y)=>Number(blocked(x))-Number(blocked(y)));
+    const earliest=firstSlot(ready[0]);
     const reviews=candidates.filter(j=>j.reviewWait?.at<=now() && retryable(j,state.tasks[j.task]));
     return {reviews,saved,ready,starts,earliest};
   }
@@ -377,8 +396,8 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     const {reviews,saved,ready,starts,earliest}=queueFor(scoped);
     const order=[...reviews,...saved,...ready];
     const pending=scoped.filter(j=>!order.includes(j));
-    return ['Your autopilot queue · '+starts.length+'/4 starts in 24h',
-      budget(),!available() && 'Automatic work is waiting for paid capacity.',
+    return ['Your autopilot queue · '+starts.length+'/'+startCap()+' starts in 24h',
+      budget(),!scoped.some(j=>available(j)) && 'Automatic work is waiting for paid capacity.',
       !order.length && 'No eligible work right now.',
       ready.length && earliest>now() && 'Fresh starts allowed <t:'+Math.ceil(earliest/1000)+':R> at the earliest.',
       ...order.map((j,i)=>[(i+1)+'. '+j.name+' · '+(reviews.includes(j)?'retry review '+j.task:saved.includes(j)?'resume '+j.task:
@@ -400,13 +419,15 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     }
     return lines.length?['Standing goals',...lines,budget()].join('\n'):'';
   }
-  function command(input,{user,channel,owner}) {
+  function command(input,{user,channel,owner,ownerHQ=false}) {
     const text=input.trim();
     const drafts=/^start autopilot (?:for |on )?(hub|x3|retro) with draft PRs:\s*(.+)$/i.exec(text);
     const isolated=/^start (?:isolated autopilot for crease|autopilot for crease on (?:the )?mac):\s*(.+)$/i.exec(text);
     const start=proposal(isolated?'start autopilot for crease: '+isolated[1]:drafts?'start autopilot for '+drafts[1]+': '+drafts[2]:text);
     const pause=/^(?:pause|stop|disable) autopilot(?: (?:for |on )?([\w-]+))?[.!]?$/i.exec(text);
     if(!owner || !user || !channel) return null;
+    if(/^(?:(?:confirm|stop) )?autopilot overnight$/i.test(text))
+      return ownerHQ===true?overnight.command(text,{user,channel}):'Overnight limits require the exact command in owner HQ on Discord.';
     if(/^(security station|security status|police station)[?!.]*$/i.test(text)){
       const lines=jobs().filter(j=>j.channel===channel && j.user===user && names.includes(j.name)).map(j=>{
         const scope=!authorized(j)||projects[j.name]!==j.repo?'HOLD - request a fresh goal':
@@ -493,7 +514,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
           t.merged && mask(t.summary).split('\n')[0].slice(0,130)].filter(Boolean).join(' · ')),
         ...(job.next || []).map(step=>'Proposed next · '+step),
         ...report.issues,
-        'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/4 starts in 24 hours',budget()
+        'Budget across projects · '+state.autopilot.starts.filter(at=>at>now()-DAY).length+'/'+startCap()+' starts in 24 hours',budget()
       ].join('\n').slice(0,1900);
     }
     if(/^(?:autopilot(?: status)?|what are you working on automatically)[?!.]*$/i.test(text))
@@ -502,6 +523,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const target=(pause[1] || 'all').toLowerCase();
       if(target!=='all' && !names.includes(target)) return 'Unknown project. Say “pause autopilot” to pause everything.';
       pending.clear();
+      if(target==='all')overnight.cancel();
       for(const j of jobs()) if(target==='all'||target===j.name) {
         j.paused='paused by owner';
         if(j===active) stop(j);
@@ -582,7 +604,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       'Say “confirm autopilot” within five minutes or “pause autopilot” to stop.'].filter(Boolean).join('\n');
   }
   async function tick({channel,owners,idle,handle,notify,agentsReady=()=>true,recheck,publish,restingUntil=()=>0}) {
-    if(active || !state.autopilot || !idle() || !agentsReady() || !available()) return;
+    if(active || !state.autopilot || !idle() || !agentsReady()) return;
     const a=state.autopilot;
     const scoped=jobs().filter(job=>job.channel===channel && owners.includes(job.user) &&
       Object.hasOwn(projects,job.name) && projects[job.name]===job.repo);
@@ -594,7 +616,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
         return;
       }
     }
-    const queue=queueFor(scoped.filter(authorized));
+    const queue=queueFor(scoped.filter(j=>authorized(j) && available(j)));
     a.starts=queue.starts;
     // The independent reviewer is back, or it will rest 45 minutes or more: then the fallback stages pre-review once,
     // and the task waits for the independent reviewer, which alone can lead to an automatic draft (owner's approval).
@@ -608,7 +630,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       delete due.reviewWait;
       due.inFlight=true;
       try{
-        save();
+        saveReservation();
         const head=t.checkedHead,result=await recheck(t,allowed,{fallback});
         const independent=result && (result.stage||'independent')==='independent' && result.agent===t.review.agent;
         if(allowed() && result?.head===head){
@@ -651,7 +673,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
     delete j.checkpoint;
     j.inFlight=true;
     try {
-      save(); // Fail closed across a restart, including before the task ID is allocated.
+      saveReservation(); // Fail closed across a restart, including before the task ID is allocated.
       const allowed=()=>live(j) && active===j && projects[j.name]===j.repo && owners.includes(j.user) && j.channel===channel;
       function waitForSetup(label,plan){
         const attempts=j.setupRetries || 0;
@@ -725,7 +747,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const t=state.tasks[j.task];
       const detail=j.completionKey && completion(j,t)?'Unverified planner report\n'+t.plan.trim().split(/\r?\n/).slice(1).join('\n'):t?.status==='planned'?t.plan:t?.summary;
       await notify(['Autopilot · '+j.name+' · '+(j.task || '')+' · '+status(j),
-        !available() && budget(),
+        !available(j) && budget(),
         completion(j,t) && !j.completionAccepted && (j.completionKey || jobs().some(g=>g.after?.requireEvidence && g.after.key===j.key && dependency(g))) &&
           'Verify the whole goal independently. If satisfied, say “accept completion '+t.id+'”.',
         t && flow.report(t),diagnostics.advice(t?.checkResults),
@@ -748,7 +770,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const phase=savedOnly && j.inFlight && !j.paused?'Activity unconfirmed':
         s==='owner verified completion'?'Owner verified':s==='agent reports goal complete'?'Completion reported':
         j.paused?'Paused':s==='expired'?'Expired':s==='running'?'Running':
-        s==='ready'?(available()?'Ready for idle time':'Waiting for budget'):
+        s==='ready'?(available(j)?'Ready for idle time':'Waiting for budget'):
         s.startsWith('review retry')?'Review retry pending':s.includes('retry when idle')?'Retry pending':
         s.startsWith('waiting for owner') || s.startsWith('waiting for verified')?'Verify prerequisite':s.startsWith('waiting for merge')?'Awaiting merge':
         s.startsWith('waiting for')?'Waiting on other work':s.startsWith('plan saved')?'Plan saved':
@@ -756,7 +778,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       const id=goalTask(j)?.id || null;
       goals[j.name]={phase,id,advice:phase==='Activity unconfirmed'?null:recovery(j,s),cycles:Number.isInteger(j.count)&&j.count>=0&&j.count<=3?j.count:null};
     }
-    return {goals,used:attempts().length,limit};
+    return {goals,used:attempts().length,limit:callCap()};
   }
   // Only look up the exact published head of a current owner goal. The usual
   // tick still decides whether another cycle is eligible, on a later pass.
