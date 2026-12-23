@@ -119,6 +119,24 @@ test('known study limits explain locks without displaying arbitrary server messa
   }
 });
 
+test('a coverage lock shows only a measured interval and allowlisted detection state',()=>{
+  const j=sample(),s=j.desk.research,r=s.parallel.rows[0];
+  Object.assign(r,{exits:1,missing:1,blocked:true,gap:'coverage',gapSeconds:151,gapState:'checking'});
+  s.shadow={...r};
+  const panel=snapshot(j);
+  assert.match(panel.stockGap,/quote gap 151s .*at detection request in flight/);
+  assert.equal(panel.rules[0].gap,panel.stockGap);
+  assert.equal(panel.rules[0].stress,null);
+  assert.match(watch.comparison(s),/at detection request in flight/);
+  for(const gapState of ['private','__proto__',null,{}]){
+    r.gapState=gapState;
+    assert.equal(snapshot(j).rules[0].gap,'quote gap 151s (limit 150s)');
+  }
+  delete r.gap;
+  assert.equal(snapshot(j).rules[0].gap,'cause unrecorded');
+  s.shadow.missing=2;
+  assert.equal(snapshot(j).stockGap,'');
+});
 test('three timely intervals end the alert without removing original gap evidence or missing prices',()=>{
   const j=sample(),s=j.desk.research;
   for(const r of s.continuity.live)r.rechecks=3;

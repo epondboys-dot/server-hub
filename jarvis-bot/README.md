@@ -49,6 +49,15 @@ tracks the next three successful responses after repeated misses. It also
 reports gaps and simulation locks. Recovery counts describe observations
 only. They cannot diagnose the cause, change settings or release a lock.
 
+On Desk 0.4.198 or newer, Rules also shows the number of pending windows
+with inputs for each rule and the next grading time. An opening breakout
+needs the first hour. A pending observation is separate from a paper
+position. The 19-minute observation can wait up to a minute for local
+grading without changing any eligible price. If grading fails, check
+the recorded reason before comparing results. When available, a paper
+hold with a gap shows the last quote state at detection. No later quote
+can supply a missing exit. All views are read-only.
+
 The panel uses the existing private research read once per refresh, every
 minute while visible. Closing or locking it cancels pending reads. Older
 desks may lack live timing, matched days or rechecks. The text views

@@ -45,8 +45,13 @@ function gapReason(v){
   if(!v.missing)return '';
   const labels={coverage:'quote gap over 150s',deadline:'exit deadline exceeded',inactive:'eligibility or day changed',
     clock:'clock moved backward',calculation:'invalid calculation',interrupted:'study interrupted'};
-  if(v.gap==='coverage'&&Number.isSafeInteger(v.gapSeconds)&&v.gapSeconds>150&&v.gapSeconds<=604800)
-    return 'quote gap '+v.gapSeconds+'s (limit 150s)';
+  if(v.gap==='coverage'&&Number.isSafeInteger(v.gapSeconds)&&v.gapSeconds>150&&v.gapSeconds<=604800){
+    const states={checking:'request in flight',waiting:'waiting for first quote',unchanged:'unchanged quote',
+      repeat:'repeated timestamp',stale:'stale quote',unavailable:'quote unavailable',
+      beforeEntry:'quote predates hold',late:'new quote arrived too late'};
+    const detail=typeof v.gapState==='string'&&Object.hasOwn(states,v.gapState)?' · at detection '+states[v.gapState]:'';
+    return 'quote gap '+v.gapSeconds+'s (limit 150s)'+detail;
+  }
   return typeof v.gap==='string'&&Object.hasOwn(labels,v.gap)?labels[v.gap]:'cause unrecorded';
 }
 function lockLabel(r){
@@ -71,7 +76,7 @@ function simulation(s,includeNet=true){
     v.exits+' exits',v.stops+' stops',v.expired+' canceled',v.missing+' unpriced',status,reason,gapReason(v)].filter(Boolean).join(' · ');
   const result=includeNet&&v.exits&&!v.missing&&Number.isSafeInteger(v.netCents)&&Math.abs(v.netCents)<=1e8?
     ' · closed net $'+(v.netCents/100).toFixed(2):'';
-  return {text:text+result,warning:v.missing?'unpriced stock simulations '+v.missing:''};
+  return {text:text+result,warning:v.missing?'unpriced stock simulations '+v.missing:'',gap:gapReason(v)};
 }
 const ruleNames={trend:'Trend',pullback:'Pullback',breakout:'Opening breakout',vwap:'VWAP reclaim',
   reversion:'Mean reversion',news:'News momentum',adaptive:'Regime switch',agreement:'Agreement',control:'No filter'};
@@ -363,4 +368,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={investigate,validation,ruleNames,lockLabel,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={investigate,validation,ruleNames,lockLabel,gapReason,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

@@ -29,6 +29,25 @@ function pairs(board){
   }
   return result;
 }
+function progress(l,now){
+  // Older desks supply completed votes only. Discard incomplete or
+  // inconsistent detail without hiding the original lock or gap count.
+  const empty={};
+  if(!l.rows.every(r=>whole(r.inProgress,l.pending))||l.rows.at(-1).inProgress!==l.pending)return empty;
+  if(l.pending?(!whole(l.nextGrade,now+19*60000)||l.nextGrade<=now-60000||
+     l.nextGrade>l.latest+19*60000||l.pending===1&&l.nextGrade!==l.latest+19*60000):l.nextGrade!==null)return empty;
+  const labels={start:'No entry quote',end:'No exit quote',wide:'Wide opening spread',
+    coverage:'Quote gap over 150s',invalid:'Invalid quote path',overdue:'Grading overdue',unknown:'Reason unavailable'};
+  if(!l.gaps||typeof l.gaps!=='object'||Array.isArray(l.gaps))return empty;
+  const gaps=[];
+  for(const [key,n] of Object.entries(l.gaps)){
+    if(!Object.hasOwn(labels,key)||!whole(n,l.missing)||!n)return empty;
+    gaps.push({label:labels[key],n});
+  }
+  if(gaps.reduce((sum,g)=>sum+g.n,0)!==l.missing)return empty;
+  return {gaps,ready:l.rows.filter(r=>r.inProgress).length,
+    minutes:l.pending?Math.max(0,Math.ceil((l.nextGrade-now)/60000)):null};
+}
 function observations(j,now=Date.now()){
   const d=j?.desk,s=d?.research,l=s?.ruleObservations;
   const ids=Object.keys(watch.ruleNames);
@@ -52,14 +71,17 @@ function observations(j,now=Date.now()){
     }
     rows.push(row);
   }
+  const detail=progress(l,now);
+  if(detail.ready!=null)rows.forEach((r,i)=>{r.inProgress=l.rows[i].inProgress;});
   const state=j.hardOff!==false||d.stopped!==false||s.enabled!==true||s.cryptoActive!==true?
     'Paused or unverified':s.active===true?'In session':'Between sessions';
-  return {state,age:Math.floor((now-l.latest)/60000),measured:l.measured,pending:l.pending,missing:l.missing,rows};
+  return {state,age:Math.floor((now-l.latest)/60000),measured:l.measured,pending:l.pending,missing:l.missing,rows,...detail};
 }
 function observationLine(j){
   const o=observations(j);
   return o?'Nine rules · observations only · '+o.measured+' complete · '+o.pending+' pending · '+o.missing+
-    ' gaps · last sample '+o.age+'m ago'+(o.missing?' · scores withheld':''):'';
+    ' gaps · last sample '+o.age+'m ago'+(o.missing?' · scores withheld'+(o.gaps?.length?' · '+o.gaps.map(g=>g.label+' ×'+g.n).join(', '):''):'')+
+    (o.minutes!=null?' · '+o.ready+'/9 with pending inputs · '+(o.minutes?'first grade in ~'+o.minutes+'m':'grading due'):''):'';
 }
 function snapshot(j){
   const d=j?.desk,s=d?.research;
@@ -69,7 +91,7 @@ function snapshot(j){
   const rules=watch.comparison(s).startsWith('Parallel paper tests since ')?s.parallel.rows.map(r=>({
     name:watch.ruleNames[r.id],exits:r.exits,wins:r.wins,missing:r.missing,
     state:r.missing?'Unpriced':r.holding?'Holding':r.pending?'Pending':r.blocked?watch.lockLabel(r):r.evaluated?'Idle':'Waiting',
-    stress:r.missing||!r.exits?null:r.stress
+    ...(r.missing?{gap:watch.gapReason(r)}:{}),stress:r.missing||!r.exits?null:r.stress
   })):[];
   const sources=watch.sources(s).map(({label,checks,ok,misses})=>({label,checks,ok,misses}));
   const quotes=paused?[]:evidence.live(s);
@@ -79,6 +101,7 @@ function snapshot(j){
   const matched=watch.leaderboard(s).startsWith('Paper leaderboard')?pairs(s.standings):[];
   return {state,quotes,pulse:evidence.pulse(j),discovery:require('./desk-discovery').read(j),sessions,rules,matched,sources,validation:watch.validation(s),
     observations:observations(j),
+    stockGap:watch.simulation(s)?.gap||'',
     investigation:paused?'':watch.investigate(d),alerts:watch.concerns(d).slice(0,18),
     drills:s.selfTest?.passed===true?'Passed':s.selfTest?.passed===false?'Failed':'Unknown',
     windows:evidence.read(d,!paused).filter(r=>r.w).map(({symbol,w})=>({
