@@ -12,6 +12,12 @@ test('Discord entry registers polling and restricts service readings to the HQ o
   const owner='1'.repeat(18),hq='2'.repeat(18);
   fs.writeFileSync(path.join(home,'.jarvis-bot.env'),
     'DISCORD_BOT_TOKEN=fixture\nOWNER_DISCORD_ID='+owner+'\nJARVIS_CHANNEL_ID='+hq+'\nAUTO_UPDATE=off\nJARVIS_PUSH_TOKEN=fixture');
+  // A failed job record carrying private text: only its fixed label may reach Security Station.
+  // AUTO_UPDATE=off turns the update check off here, so use the always-on PC checkpoint.
+  const secret='ghp_fixtureSecretToken0000',stranger='9'.repeat(18);
+  fs.mkdirSync(path.join(home,'hub','scheduled'),{recursive:true});
+  fs.writeFileSync(path.join(home,'hub','scheduled','backup.json'),
+    JSON.stringify({day:'2026-01-05',state:'failed',error:'token '+secret+' for '+stranger}));
   const client=new EventEmitter(),timers=[],probes=[],messages=[];
   client.login=async token=>assert.equal(token,'fixture');
   client.isReady=()=>false;
@@ -164,8 +170,22 @@ test('Discord entry registers polling and restricts service readings to the HQ o
     await merge('confirm push sixes');
     assert.match(messages.at(-1),/Nothing ran/);
     await merge('clear queue');
-    await merge('security station');
-    assert.match(messages.at(-1),/Security station/);
+    // The unrelated block history legitimately includes its own timestamp.
+    assert.throws(()=>require('../security-station').block('deskRead'),/blocked/);
+    for(const phrase of ['security station','Security status?','police station']){
+      const before=messages.length;
+      await merge(phrase);
+      assert.equal(messages.length,before+1,'expected a new reply for '+phrase);
+      const reply=messages.at(-1),list=reply.split('\n').find(l=>l.startsWith('Scheduled jobs needing attention:'));
+      assert.match(reply,/Security station/);
+      assert.match(reply,/latest deskRead \d{4}-/);
+      assert.ok(list,'jobs line missing for '+phrase);
+      assert.match(list,/^Scheduled jobs needing attention: \d+ · .*PC checkpoint/);
+      assert.doesNotMatch(list,/\d{4}-\d\d-\d\d|\b\d\d:\d\d\b|failed/i);
+      for(const leak of [secret,stranger,'ghp_','token ','2026-01-05'])assert.ok(!reply.includes(leak),'leak in '+phrase);
+    }
+    await merge('pause autopilot');
+    assert.doesNotMatch(messages.at(-1),/Scheduled jobs needing attention/);
     await merge('update desk');
     assert.match(messages.at(-1),/confirm update desk/);
     await merge('cancel desk');
