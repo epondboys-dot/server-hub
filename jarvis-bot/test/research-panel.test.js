@@ -3,6 +3,32 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),{snapshot}=require('../research-panel');
 const {brainRead}=require('../desk');
+test('HQ and Brain show consecutive book checks separately from the account and historical gaps',async()=>{
+  const j=sample(),s=j.desk.research;
+  j.desk.readerStatus='Pending paper read';
+  s.pulse=[{symbol:'AAPL',state:'advancing',age:90,interval:150,extra:'private'},
+    {symbol:'SPY',state:'repeat',age:75},{symbol:'QQQ',state:'checking'}];
+  const remote=async()=>({ok:true,out:JSON.stringify(j)});
+  for(const kind of ['status','research']){
+    const text=await brainRead({},kind,remote);
+    const reply=require('../desk-evidence').compact(text);
+    assert.match(reply,/Pending paper read/);
+    assert.match(reply,/1\/3 advancing · AAPL 90s old · SPY repeat · QQQ checking/);
+    assert.doesNotMatch(reply,/private/);
+  }
+  const p=snapshot(j);
+  assert.equal(p.pulse[0].interval,150);
+  assert.equal(p.quotes[0].state,'gap');
+  assert.doesNotMatch(JSON.stringify(p),/private/);
+  for(const fields of [{age:91},{interval:151},{interval:0},{age:'90'},{state:'private'},{symbol:'SPY'}]){
+    const copy=structuredClone(j);
+    Object.assign(copy.desk.research.pulse[0],fields);
+    assert.deepEqual(snapshot(copy).pulse,[]);
+  }
+  j.hardOff=true;assert.deepEqual(snapshot(j).pulse,[]);
+  j.hardOff=false;s.active=false;assert.deepEqual(snapshot(j).pulse,[]);
+  s.active=true;s.pulse.pop();assert.deepEqual(snapshot(j).pulse,[]);
+});
 function sample(){
   const ids=Object.keys(watch.ruleNames),symbols=['AAPL','SPY','QQQ'];
   const start=Date.parse('2026-12-21T22:35Z');

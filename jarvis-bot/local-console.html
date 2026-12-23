@@ -1491,6 +1491,14 @@ function renderLab(){
   }
   const usd=n=>(n<0?'−':'')+'$'+(Math.abs(n)/100).toFixed(2);
   if(labPage==='Quotes'){
+    if(p.pulse?.length){
+      const pair=group('Webull paper · '+p.pulse.filter(r=>r.state==='advancing').length+'/3 advancing');
+      for(const r of p.pulse)pair(r.symbol,r.state,r.state==='advancing'?
+        r.age+'s old · '+r.interval+'s from prior quote to latest check':
+        r.state==='first'?'Waiting for a second fresh timestamp':r.state==='repeat'?'Same timestamp as before':
+        r.state==='stale'?'Quote older than 90s':'Waiting for fresh evidence',r.state!=='advancing');
+      note('At last refresh. Two consecutive fresh timestamps measure quote flow only. Account checks and study locks are separate.');
+    }
     const current=group('Current session');
     if(!p.quotes.length)note('Current quote timing is unavailable outside an active session or on an older desk.');
     for(const r of p.quotes)current(r.symbol,r.state,r.samples?r.samples+' distinct · '+r.age+'s old · longest wait '+r.longest+'s'+
