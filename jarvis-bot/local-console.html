@@ -1535,6 +1535,15 @@ function renderLab(){
     const safety=group('Safety checks');
     safety('Last Stop drills',p.drills,p.alerts.join(' · '),p.drills!=='Passed'||!!p.alerts.length);
   }else if(labPage==='Rules'){
+    const lab=p.observations;
+    if(lab){
+      const show=group('Nine rules · observations only');
+      show(lab.state,lab.measured+' complete',lab.pending+' pending · '+lab.missing+' gaps · last sample '+lab.age+'m ago',!!lab.missing);
+      for(const r of lab.rows)show(r.name,lab.missing?'Withheld':!r.eligible?'Waiting for inputs':r.stress+' bp',
+        r.selected+' selected of '+r.eligible+' eligible · '+(lab.measured-r.eligible)+' unknown'+
+        (r.delta!=null?' · '+r.positive+' positive · '+r.delta+' bp vs matched no filter':''));
+      note('Seven days of scheduled Webull paper checks. First later ask to 15-minute bid at double costs. Skips score zero and unknowns are excluded. No fills or changes to paper locks.');
+    }
     for(const r of p.discovery||[]){
       if(!r.books)continue;
       const b=r.books,show=group(r.label+' · discovery exits');

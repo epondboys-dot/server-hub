@@ -15,6 +15,31 @@ function sample(now=Date.now()){
       weekUntil:now+60000,observationOnly:true},discovery:{version:1,allowed:true,
       stocks:lane('TEST'),crypto:lane('ALT-USD')}}};
 }
+test('scheduled observations stay separate from paper locks and malformed comparisons stay hidden',async()=>{
+  const j=sample(),s=j.desk.research;
+  const ids=Object.keys(require('../desk-research').ruleNames);
+  const base={version:1,latest:Date.now()-60000,measured:2,pending:1,missing:0,
+    rows:ids.map(id=>({id,eligible:2,selected:id==='control'?2:1,positive:1,
+      stress:id==='control'?20:25,baseline:20,secret:'private'}))};
+  s.ruleObservations=base;
+  const panel=snapshot(j),remote=async()=>({ok:true,out:JSON.stringify(j)});
+  assert.equal(panel.observations.rows.length,9);
+  assert.equal(panel.observations.rows[0].delta,5);
+  assert.equal(panel.rules.length,0);
+  assert.doesNotMatch(JSON.stringify(panel),/private/);
+  for(const command of ['status','research'])
+    assert.match(await brainRead({},command,remote),/Nine rules · observations only · 2 complete · 1 pending/);
+  for(const patch of [{id:'other'},{baseline:5},{eligible:3},{stress:Infinity},{selected:3},{positive:3}]){
+    s.ruleObservations=structuredClone(base);
+    Object.assign(s.ruleObservations.rows[0],patch);
+    assert.equal(snapshot(j).observations,null);
+  }
+  s.ruleObservations={...base,missing:1};
+  assert.ok(snapshot(j).observations.rows.every(r=>r.stress===undefined));
+  assert.match(await brainRead({},'status',remote),/scores withheld/);
+  j.hardOff=true;
+  assert.equal(snapshot(j).observations.state,'Paused or unverified');
+});
 test('owner status, research and tiles distinguish observed pairs from paper entries',async()=>{
   const j=sample(),remote=async()=>({ok:true,out:JSON.stringify(j)});
   for(const kind of ['status','research']){
