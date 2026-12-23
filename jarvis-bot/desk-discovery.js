@@ -1,11 +1,27 @@
 'use strict';
 // Desk discovery compares stocks and crypto beyond the core watchlist.
 // In HQ use desk research. In Brain Home open Trading → Research intelligence
-// → Quotes. Timed observations are separate from positions and the nine rules.
+// → Quotes for coverage or Rules for results after costs. Observations
+// are separate from positions and the nine paper rules.
 const whole=(n,max=100000000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 const inputs=['checking','observing','halt notice','notice unavailable','Stale bars',
   'Missing observations','Missing pattern','Outside session','inputs unavailable'];
 const states=['sampling','waiting','observing','measured','missing','wide','stale','notice','unavailable'];
+function comparison(b){
+  const rows=b.comparison;
+  if(b.missing||!b.measured||!Array.isArray(rows)||rows.length!==3)return [];
+  const clean=[];
+  for(const [i,key] of ['five','fifteen','adaptive'].entries()){
+    const r=rows[i];
+    if(r?.key!==key||!whole(r.samples,b.measured)||i<2&&r.samples!==b.measured||
+       !whole(r.wins,r.samples)||!Number.isSafeInteger(r.net)||!Number.isSafeInteger(r.stress)||
+       r.net>r.samples*90000||r.stress< -r.samples*10000||r.stress>r.net||
+       !whole(r.drawdown,r.samples*10000)||r.drawdown< -r.stress)return [];
+    clean.push({name:['5 min','15 min','Prior days or cash'][i],samples:r.samples,
+      wins:r.wins,net:r.net,stress:r.stress,drawdown:r.drawdown});
+  }
+  return clean;
+}
 function read(j,now=Date.now()){
   const d=j?.desk,data=d?.discovery;
   if(j?.running!==true||d?.mode!=='paper'||d.reader!=='webull'||d.stockSource!=='webull'||!data)return [];
@@ -37,7 +53,7 @@ function read(j,now=Date.now()){
        !whole(b.days,Math.min(8,b.measured+b.missing))||!whole(b.distinct,b.measured+b.missing)||
        !whole(b.attempts,r.attempts)||!whole(b.skips,b.attempts)||
        b.measured+b.missing+Number(!!b.watch)>b.attempts-b.skips)return invalid;
-    row.books={last:b.last,watch:b.watch,latest:b.latest,measured:b.measured,missing:b.missing,
+    row.books={last:b.last,watch:b.watch,latest:b.latest,measured:b.measured,missing:b.missing,comparison:comparison(b),
       days:b.days,distinct:b.distinct,attempts:b.attempts,skips:b.skips};
     return row;
   });

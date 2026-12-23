@@ -555,7 +555,8 @@ No project, filename, source, user text, model output or literal is included.
 ```text
 Desk discovery compares stocks and crypto beyond the core watchlist.
 In HQ use desk research. In Brain Home open Trading → Research intelligence
-→ Quotes. Timed observations are separate from positions and the nine rules.
+→ Quotes for coverage or Rules for results after costs. Observations
+are separate from positions and the nine paper rules.
 ```
 
 ### desk-research.js

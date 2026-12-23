@@ -72,3 +72,17 @@ test('long coverage reports keep both scanner rows and the locked rule visible',
   assert.match(reply,/Stocks.*\nCrypto.*\nNine paper rules.*\nRule 8 · 1 unpriced/);
   assert.ok(reply.length<=1850);
 });
+test('withhold incomplete pairs and reject inconsistent or unbounded research estimates',()=>{
+  const j=sample(),b=j.desk.discovery.crypto.books;
+  b.comparison=['five','fifteen','adaptive'].map(key=>({key,wins:0,samples:1,
+    net:-30,stress:-70,drawdown:70,url:'private'}));
+  const results=()=>read(j)[1].books.comparison;
+  assert.deepEqual(results(),[]);
+  b.missing=0;b.distinct=1;
+  assert.equal(results().length,3);
+  assert.doesNotMatch(JSON.stringify(results()),/private/);
+  for(const patch of [{samples:2},{key:'private'},{wins:2},{net:NaN},{stress:0},{drawdown:10},{drawdown:1e7}]){
+    const original=b.comparison[0];b.comparison[0]={...original,...patch};
+    assert.deepEqual(results(),[]);b.comparison[0]=original;
+  }
+});
