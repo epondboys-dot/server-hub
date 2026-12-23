@@ -58,7 +58,7 @@ function report(task) {
 // Retain only numeric summaries, including when the runner exits nonzero.
 function counts(key,raw) {
   if(key==='creaseTests'){
-    const m=/^(\d+) passed(?:, (\d+) skipped)? in [\d.]+s(?: \([\d:]+\))?$/.exec(String(raw).trim().split('\n').at(-1));
+    const m=/^(\d+) passed(?:, (\d+) skipped)?(?:, \d+ warnings?)? in \d+(?:\.\d+)?s(?: \([\d:]+\))?$/.exec(String(raw).trim().split('\n').at(-1));
     return m?{total:Number(m[1])+Number(m[2]||0),skipped:Number(m[2]||0),expectedFailures:0}:{};
   }
   if(!['hub','x3','unit','browser','firefox'].includes(key))return {};

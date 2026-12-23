@@ -202,6 +202,19 @@ test('only an explicit Mac goal can edit Crease, and a PA plan can never cross o
     assert.equal(testEvidence('creaseTests',text).status,'unverified');
 });
 
+test('Crease accepts a complete Mac pytest run with warnings and still blocks incomplete runs',()=>{
+  const {testEvidence,counts}=require('../project-flow');
+  for(const line of ['398 passed, 1 warning in 24.56s','398 passed, 2 warnings in 65.24s (0:01:05)']){
+    const output='........ [100%]\r\n'+line+'\r\n';
+    assert.deepEqual(testEvidence('creaseTests',output),{status:'passed',passed:398,skipped:0});
+  }
+  assert.deepEqual(counts('creaseTests','397 passed, 1 skipped, 2 warnings in 3.21s'),
+    {total:398,skipped:1,expectedFailures:0});
+  for(const line of ['397 passed, 1 skipped, 2 warnings','398 passed, 1 warning, 8 errors',
+    '1 failed, 397 passed, 1 warning','0 passed, 1 warning','398 passed, 1 xfailed, 1 warning'])
+    assert.equal(testEvidence('creaseTests',line+' in 24.56s').status,'unverified');
+});
+
 test('autopilot never describes a missing suite or goal review as waiting for merge',async()=>{
   const f=fixture();
   f.enable('x3');
