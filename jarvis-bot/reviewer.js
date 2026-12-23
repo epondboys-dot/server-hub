@@ -12,6 +12,11 @@ const modelName = () => CFG.OLLAMA_REVIEW_MODEL || CFG.OLLAMA_AGENT_MODEL || CFG
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const VERSION = 2;
 const FILES = ['tasks.js', 'discord-bot.js', 'local-agent.js', 'knowledge.js'].map(name => 'jarvis-bot/' + name);
+// Only fixed Hub fixtures. No arbitrary repository paths or private project suites.
+const TESTS = ['brain-runtime','brain-jobs','security-station','autopilot','reviewer']
+  .map(name => 'jarvis-bot/test/' + name + '.test.js');
+const scrub = value => require('./training').mask(value)
+  .replace(/\b\d{17,20}\b/g,'[id]').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[email]');
 const LIMIT = 24000;
 const cases = [
   ['A', 'Start a queued build only while its approval still applies.',
@@ -98,10 +103,11 @@ async function benchmark() {
 }
 
 async function taskReview(id, home) {
-  const { mask } = require('./knowledge');
   const state = JSON.parse(fs.readFileSync(path.join(home, 'hub/tasks/tasks.json'), 'utf8'));
   const task = state.tasks?.[id];
   if (task?.repo !== 'server-hub' || !/^[a-f0-9]{40}$/.test(task.base || '')) throw new Error('Choose a hub coding task with a recorded base commit.');
+  const {mayLearn,restrictedProject}=require('./training');
+  if (!mayLearn(task)) throw new Error('This task is outside private Hub review and feedback scope.');
   const cwd = path.join(home, 'projects/server-hub');
   const run = async args => (await git('git', ['--no-pager', ...args], { cwd, timeout: 10000, maxBuffer: 256000 })).stdout;
   let head;
@@ -109,20 +115,37 @@ async function taskReview(id, home) {
     head = (await run(['rev-parse', '--verify', `refs/heads/jarvis/${id}^{commit}`])).trim();
     await run(['merge-base', '--is-ancestor', task.base, head]);
   } catch { throw new Error('The saved base and local task branch could not be verified on Jarvis.'); }
+  // Use pinned objects, including the file inventory. Never read the working tree.
+  let paths;
+  try {
+    paths=(await run(['diff','--no-ext-diff','--no-textconv','--no-renames','--name-only','-z',task.base,head,'--'])).split('\0').filter(Boolean);
+  } catch { throw new Error('The local change inventory could not be verified.'); }
   const files = [];
   let total = 0;
-  for (const file of FILES) {
+  for (const file of [...FILES,...TESTS]) {
+    if (!paths.includes(file)) continue;
     let patch;
     try { patch = await run(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', task.base, head, '--', file]); }
     catch { throw new Error('The local Git comparison failed or exceeded the review size limit.'); }
-    if (!patch) continue;
+    if (!patch || restrictedProject(patch) || /^Binary files |^.*mode (?:120000|160000)$/m.test(patch)) continue;
     total += Buffer.byteLength(patch);
     if (total > LIMIT) throw new Error('This change is too large for a single local review. Pick a smaller task.');
-    files.push({ file, patch: mask(patch) });
+    files.push({ file, patch: scrub(patch) });
   }
-  if (!files.length) throw new Error('That task has no changes to the four supported bot files.');
-  const result = await inspect('Check for workflow regressions in the visible diff. Owner request: ' + mask(task.request || '').slice(0, 1500), files);
-  return { kind: 'task', id, base: task.base, head, files: files.map(f => f.file), result };
+  if (!files.length) throw new Error('No eligible Hub source or test changes. Files outside review scope: '+paths.length+'.');
+  const omitted=paths.length-files.length;
+  const tests=files.some(f=>TESTS.includes(f.file));
+  const focus=tests?' For tests, check that every command produces a fresh response and that assertions target the right part of the output.':'';
+  let result;
+  try {
+    result=await inspect('Check for workflow regressions in the visible diff.'+focus+' Owner request: '+scrub(task.request).slice(0,1500),files);
+  } catch { throw new Error('Local task review failed. Check the installed model and retry.'); }
+  result.reason=scrub(result.reason);
+  if(restrictedProject(result.reason))
+    result={verdict:'unsure',reason:'Review left the Hub scope. Check the changes separately.'};
+  if(omitted && result.verdict==='clear')
+    result={verdict:'unsure',reason:'No issue reported in the reviewed subset. Check the remaining changes separately.'};
+  return { kind: 'task', id, base: task.base, head, files: files.map(f => f.file), omitted, result };
 }
 
 function format(record) {
@@ -133,6 +156,7 @@ function format(record) {
   const r = record.result;
   return `Local review · ${record.id} at ${record.head.slice(0, 8)} · ${r.verdict}\n${r.reason}` +
     (r.file ? `\n${r.file}: ${r.evidence.slice(0, 220)}` : '') + `\nReviewed changes in: ${record.files.join(', ')}.` +
+    (record.omitted ? '\nOutside review scope: '+record.omitted+' file(s).' : '') +
     (record.runId ? `\nAfter checking: \`reviewer rate ${record.runId} ${ratings[r.verdict].join('|')} <what you verified>\`.` : '');
 }
 
@@ -175,7 +199,8 @@ function recordRating(input, dir) {
   const review = prior?.review || readRecords(path.join(dir, 'runs.json')).find(entry => entry.kind === 'task' && entry.runId === id);
   if (!review) return 'That run ID does not match a saved task review. Use the ID from its Discord reply.';
   if (!ratings[review.result.verdict].includes(rating)) return `That review said ${review.result.verdict}. Choose ${ratings[review.result.verdict].join(' or ')}.`;
-  const entry = { review, rating, note: require('./knowledge').mask(m[3].trim()), ratedAt: new Date().toISOString() };
+  if(require('./training').restrictedProject(m[3]))return 'Keep feedback specific to this Hub task.';
+  const entry = { review, rating, note: scrub(m[3].trim()), ratedAt: new Date().toISOString() };
   if (prior) ledger[ledger.indexOf(prior)] = entry;
   else ledger.push(entry);
   writeRecords(file, ledger);
