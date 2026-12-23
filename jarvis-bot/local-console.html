@@ -1491,6 +1491,23 @@ function renderLab(){
   }
   const usd=n=>(n<0?'−':'')+'$'+(Math.abs(n)/100).toFixed(2);
   if(labPage==='Quotes'){
+    if(p.discovery?.length){
+      const scan=group('Beyond the watchlist');
+      for(const r of p.discovery){
+        if(!r.queue){scan(r.label,r.state,'No current scan to display.',true);continue;}
+        const problem=!['recent scan','between sessions'].includes(r.state);
+        scan(r.label,r.state,r.screened+' screened · '+r.qualified+' qualified · '+r.queue+' rotating · scanned '+r.scanAge+'m ago',problem);
+        scan(r.label+' · bars',r.measured+' measured',
+          (r.latest?r.latest+' checked '+r.age+'m ago · '+(r.input||'unknown input'):'Awaiting a sample')+
+          ' · '+r.pending+' pending · '+r.missing+' missing · '+r.skips+'/'+r.attempts+' skipped since setup',r.missing>0);
+        const b=r.books;
+        if(b)scan(r.label+' · bid/ask',b.measured+' pairs',
+          (b.watch?'Tracking '+b.watch+' · ':'')+(b.latest?'Last finished '+b.latest+' · ':'')+
+          b.last+' · '+b.missing+' incomplete · '+b.distinct+' symbols · '+b.days+' UTC days · '+
+          b.skips+'/'+b.attempts+' skipped since setup',b.missing>0||['unavailable','stale','notice'].includes(b.last));
+      }
+      note('Up to seven days. Bid/ask tests compare 5 and 15 minutes on the same symbol. These observations never open positions. A scan alone gives no evidence of profit.');
+    }
     if(p.pulse?.length){
       const pair=group('Webull paper · '+p.pulse.filter(r=>r.state==='advancing').length+'/3 advancing');
       for(const r of p.pulse)pair(r.symbol,r.state,r.state==='advancing'?
@@ -1516,6 +1533,18 @@ function renderLab(){
     const safety=group('Safety checks');
     safety('Last Stop drills',p.drills,p.alerts.join(' · '),p.drills!=='Passed'||!!p.alerts.length);
   }else if(labPage==='Rules'){
+    for(const r of p.discovery||[]){
+      if(!r.books)continue;
+      const b=r.books,show=group(r.label+' · discovery exits');
+      if(!b.comparison?.length){
+        note(b.missing?'Incomplete quote pairs. Results withheld.':'Waiting for complete, verified quote pairs.');
+        continue;
+      }
+      for(const c of b.comparison)show(c.name,c.samples?c.net+' bp':'Cash only',
+        c.samples?c.wins+' positive of '+c.samples+' · '+c.stress+' bp at double cost · '+c.drawdown+' bp drawdown at double cost':
+        'No horizon qualified on prior days.');
+      note('Cumulative basis points at constant size after modeled costs. Cash scores zero. No orders were filled in this study.');
+    }
     const rules=group('Current paper study · '+p.rules.length+' rules');
     if(!p.rules.length)note('No verified comparison records yet.');
     for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · totals withheld':

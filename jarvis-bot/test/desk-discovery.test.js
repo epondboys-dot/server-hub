@@ -1,0 +1,88 @@
+'use strict';
+require('./isolate-home');
+const test=require('node:test'),assert=require('node:assert/strict');
+const {read,lines}=require('../desk-discovery');
+const {brainRead}=require('../desk');
+const {compact}=require('../desk-evidence');
+const {snapshot}=require('../research-panel');
+function sample(now=Date.now()){
+  const lane=latest=>({state:'recent',at:now-60000,screened:3000,qualified:90,queue:60,
+    measured:4,missing:1,pending:2,attempts:10,skips:3,latest,checked:now-50000,
+    input:'Missing observations',secret:'private',books:{last:'observing',watch:latest,
+      latest:null,measured:1,missing:1,days:1,distinct:2,attempts:5,skips:2,ask:998877}});
+  return {running:true,hardOff:false,desk:{mode:'paper',stopped:false,entriesEnabled:false,
+    stockSource:'webull',reader:'webull',research:{active:true,enabled:true,cryptoActive:true,
+      weekUntil:now+60000,observationOnly:true},discovery:{version:1,allowed:true,
+      stocks:lane('TEST'),crypto:lane('ALT-USD')}}};
+}
+test('owner status, research and tiles distinguish observed pairs from paper entries',async()=>{
+  const j=sample(),remote=async()=>({ok:true,out:JSON.stringify(j)});
+  for(const kind of ['status','research']){
+    const text=await brainRead({},kind,remote);
+    const reply=compact(text+'\n'+'x'.repeat(2000));
+    assert.ok(reply.length<=1850);assert.match(reply,/observations only/);
+    assert.match(reply,/TEST 0m ago/);assert.match(reply,/ALT-USD/);
+    assert.match(reply,/bid\/ask 1 pairs \/ 1 gaps/);
+    assert.doesNotMatch(reply,/998877|private/);
+    if(kind==='research')assert.match(reply,/study entries locked/);
+  }
+  const panel=snapshot(j);
+  assert.equal(panel.discovery[0].books.watch,'TEST');
+  assert.doesNotMatch(JSON.stringify(panel),/998877|private/);
+  delete j.desk.discovery;
+  assert.deepEqual(lines(j),[]);
+  assert.deepEqual(snapshot(j).discovery,[]);
+});
+test('only bounded fields reach the owner and malformed evidence fails per market',()=>{
+  for(const patch of [{latest:'@everyone'},{input:'private'},{queue:73},{measured:-1},{attempts:3},
+      {checked:Date.now()+60000},{state:'private'},{books:{last:'private'}},{skips:11},{missing:500}]){
+    const j=sample();Object.assign(j.desk.discovery.stocks,patch);
+    assert.deepEqual(read(j)[0],{label:'Stocks',state:'unavailable'});
+    assert.equal(read(j)[1].latest,'ALT-USD');
+  }
+  const j=sample();j.desk.discovery.crypto.books.watch='TEST';
+  assert.equal(read(j)[1].state,'unavailable');
+  j.desk.mode='live';assert.deepEqual(lines(j),[]);
+});
+test('stale scans, quiet sampling, closed markets and pauses are distinct',()=>{
+  const now=Date.now(),j=sample(now);
+  assert.equal(read(j,now+18*60000)[0].state,'check sampling');
+  assert.equal(read(j,now+40*60000)[1].state,'old scan');
+  j.desk.research.active=false;
+  assert.equal(read(j,now)[0].state,'between sessions');
+  assert.equal(read(j,now)[1].state,'recent scan');
+  j.desk.discovery.allowed=false;
+  assert.ok(read(j,now).every(r=>r.state==='paused'));
+  j.desk.discovery.allowed=true;j.hardOff=true;
+  assert.ok(read(j,now).every(r=>r.state==='paused'));
+});
+test('mobile research tiles show both markets and preserve safety details',()=>{
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../local-console.html'),'utf8');
+  const source=html.slice(html.indexOf('function renderLab()'),html.indexOf('async function loadLab()'));
+  const text=[],element=(_tag,value)=>{text.push(value);return {style:{},append(){}};};
+  const target={append(){},replaceChildren(){},scrollTop:17};
+  new Function('labData','labPage','$','element',source+';renderLab()')(snapshot(sample()),'Quotes',()=>target,element);
+  assert.match(text.join(' '),/Beyond the watchlist.*TEST.*ALT-USD.*Safety checks/);
+  assert.doesNotMatch(text.join(' '),/private|998877/);
+  assert.equal(target.scrollTop,17);
+});
+test('long coverage reports keep both scanner rows and the locked rule visible',()=>{
+  const rules=Array.from({length:9},(_,i)=>'Rule '+i+' · 4 evaluated of 5 · '+(i===8?'1 unpriced':'0/1'));
+  const reply=compact([...lines(sample()),'History '.repeat(300),'Parallel paper tests since Monday',...rules].join('\n'));
+  assert.match(reply,/Stocks.*\nCrypto.*\nNine paper rules.*\nRule 8 · 1 unpriced/);
+  assert.ok(reply.length<=1850);
+});
+test('withhold incomplete pairs and reject inconsistent or unbounded research estimates',()=>{
+  const j=sample(),b=j.desk.discovery.crypto.books;
+  b.comparison=['five','fifteen','adaptive'].map(key=>({key,wins:0,samples:1,
+    net:-30,stress:-70,drawdown:70,url:'private'}));
+  const results=()=>read(j)[1].books.comparison;
+  assert.deepEqual(results(),[]);
+  b.missing=0;b.distinct=1;
+  assert.equal(results().length,3);
+  assert.doesNotMatch(JSON.stringify(results()),/private/);
+  for(const patch of [{samples:2},{key:'private'},{wins:2},{net:NaN},{stress:0},{drawdown:10},{drawdown:1e7}]){
+    const original=b.comparison[0];b.comparison[0]={...original,...patch};
+    assert.deepEqual(results(),[]);b.comparison[0]=original;
+  }
+});

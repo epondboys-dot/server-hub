@@ -45,7 +45,7 @@ function snapshot(j){
     checks:r.checks.map(c=>({symbol:c.symbol,state:c.state,longest:c.state==='missing'?null:c.longest,
       detail:evidence.gapDetail(c)}))})):[];
   const matched=watch.leaderboard(s).startsWith('Paper leaderboard')?pairs(s.standings):[];
-  return {state,quotes,pulse:evidence.pulse(j),sessions,rules,matched,sources,validation:watch.validation(s),
+  return {state,quotes,pulse:evidence.pulse(j),discovery:require('./desk-discovery').read(j),sessions,rules,matched,sources,validation:watch.validation(s),
     investigation:paused?'':watch.investigate(d),alerts:watch.concerns(d).slice(0,18),
     drills:s.selfTest?.passed===true?'Passed':s.selfTest?.passed===false?'Failed':'Unknown',
     windows:evidence.read(d,!paused).filter(r=>r.w).map(({symbol,w})=>({

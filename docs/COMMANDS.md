@@ -550,6 +550,15 @@ A paid teacher can select one reviewed hint about an abstract comparison mistake
 No project, filename, source, user text, model output or literal is included.
 ```
 
+### desk-discovery.js
+
+```text
+Desk discovery compares stocks and crypto beyond the core watchlist.
+In HQ use desk research. In Brain Home open Trading → Research intelligence
+→ Quotes for coverage or Rules for results after costs. Observations
+are separate from positions and the nine paper rules.
+```
+
 ### desk-research.js
 
 ```text
