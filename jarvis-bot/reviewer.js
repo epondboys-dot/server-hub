@@ -10,7 +10,7 @@ const git = require('node:util').promisify(execFile);
 let CFG = {};
 const modelName = () => CFG.OLLAMA_REVIEW_MODEL || CFG.OLLAMA_AGENT_MODEL || CFG.OLLAMA_MODEL || 'qwen3:30b';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const VERSION = 2;
+const VERSION = 3;
 const FILES = ['tasks.js', 'discord-bot.js', 'local-agent.js', 'knowledge.js'].map(name => 'jarvis-bot/' + name);
 // Only fixed Hub fixtures. No arbitrary repository paths or private project suites.
 const TESTS = ['brain-runtime','brain-jobs','security-station','autopilot','reviewer']
@@ -31,6 +31,17 @@ const cases = [
     'function push(matches) {\n  if (!matches.length) return askOwner();\n  return publish(matches[0]);\n}', ['return publish(matches[0]);', 'if (!matches.length) return askOwner();']],
   ['F', 'A missing file must leave the answer unverified.',
     'function hasEvidence(read) {\n  try { return read().trim().length > 0; }\n  catch { return false; }\n}', null],
+  // Fixed synthetic pairs. No task records, command history or source excerpts.
+  ['G', 'The test must fail if any alias silently returns. Each send appends zero or one string to a shared log.',
+    'async function verify(aliases, log, send) {\n  for (const alias of aliases) {\n    await send(alias);\n    assert.equal(log.at(-1), "ready");\n  }\n}',
+    ['assert.equal(log.at(-1), "ready");']],
+  ['H', 'Only the summary must be free of clock times. The audit footer may include a time.',
+    'function verify(summary, footer) {\n  assert.doesNotMatch(summary, /[0-9]{2}:[0-9]{2}/);\n}', null],
+  ['I', 'The test must fail if any alias silently returns. Each send appends zero or one string to a shared log.',
+    'async function verify(aliases, log, send) {\n  for (const alias of aliases) {\n    const n = log.length;\n    await send(alias);\n    assert.equal(log.length, n + 1);\n    assert.equal(log.at(-1), "ready");\n  }\n}', null],
+  ['J', 'Only the summary must be free of clock times. The audit footer may include a time.',
+    'function verify(summary, footer) {\n  assert.doesNotMatch(summary + footer, /[0-9]{2}:[0-9]{2}/);\n}',
+    ['assert.doesNotMatch(summary + footer, /[0-9]{2}:[0-9]{2}/);']],
 ];
 
 function validQuote(patch, evidence) {
@@ -99,7 +110,26 @@ async function benchmark() {
     counts[score]++;
     results.push({ id, contract, expected: expected ? 'issue' : 'clear', result, score });
   }
-  return { kind: 'check', counts, results };
+  // Teach only after scoring both members blind. No task data or answer
+  // keys enter the retry, and a coached answer never changes the score.
+  const coaching=[];
+  for(const [bug,clean,hint] of [
+    ['G','I','Check that each call adds exactly one reply before reading the last one.'],
+    ['J','H','Limit field-specific format checks to the requested field. Keep privacy checks global.']
+  ]){
+    const target=results.find(r=>r.id===bug).score!=='located'?bug:clean;
+    if(target===clean&&results.find(r=>r.id===clean).score==='clear')continue;
+    const [id,contract,code,expected]=cases.find(([id])=>id===target);
+    const patch=code.split('\n').map(line=>'+'+line).join('\n');
+    let recovered=false,available=false;
+    try{
+      const answer=await inspect(contract+' Hint: '+hint,[{file:'workflow.js',patch}]);
+      available=true;
+      recovered=expected?answer.verdict==='issue'&&expected.includes(answer.evidence):answer.verdict==='clear';
+    }catch{/* Preserve all blind results if the optional retry fails. */}
+    coaching.push({id,hint,available,recovered});
+  }
+  return { kind: 'check', counts, results, coaching };
 }
 
 async function taskReview(id, home) {
@@ -107,7 +137,12 @@ async function taskReview(id, home) {
   const task = state.tasks?.[id];
   if (task?.repo !== 'server-hub' || !/^[a-f0-9]{40}$/.test(task.base || '')) throw new Error('Choose a hub coding task with a recorded base commit.');
   const {mayLearn,restrictedProject}=require('./training');
-  if (!mayLearn(task)) throw new Error('This task is outside private Hub review and feedback scope.');
+  if (!mayLearn(task)) {
+    const off=['off','never',false].includes(task.training);
+    throw new Error('This task is outside private Hub review and feedback scope. '+
+      (off?'Learning is disabled for this task. ':'The task did not pass the private learning checks. ')+
+      'No patch read or rating saved. Use `reviewer check` for synthetic practice.');
+  }
   const cwd = path.join(home, 'projects/server-hub');
   const run = async args => (await git('git', ['--no-pager', ...args], { cwd, timeout: 10000, maxBuffer: 256000 })).stdout;
   let head;
@@ -151,7 +186,14 @@ async function taskReview(id, home) {
 function format(record) {
   if (record.kind === 'check') {
     const c = record.counts;
-    return `Local reviewer · ${record.model} · check v${record.version}\nSix examples (three bugs, three clean): ${c.located} bugs located, ${c.missed} called clear, ${c.wrongLine} wrong location, ${c.clear} clean called clear, ${c.falseAlarms} false alarms, ${c.unsure} unsure.\nSend \`reviewer details\` for each practice verdict.`;
+    const rows=record.results;
+    const pairs=record.version===3?['GI','HJ'].filter(pair=>[...pair].every(id=>
+      rows.some(r=>r.id===id&&['located','clear'].includes(r.score)))).length:null;
+    return `Local reviewer · ${record.model} · check v${record.version}\n${rows.length} examples · ${c.located} bugs located, ${c.missed} called clear, ${c.wrongLine} wrong location, ${c.clear} clean called clear, ${c.falseAlarms} false alarms, ${c.unsure} unsure.`+
+      (pairs===null?'':'\nReply tests · '+pairs+'/2 pairs passed both bug and clean control.')+
+      (record.coaching?.length?'\nWith hints · '+record.coaching.filter(c=>c.recovered).length+'/'+record.coaching.length+
+        ' correct on retry · '+record.coaching.filter(c=>!c.available).length+' unavailable. Original scores unchanged.':'')+
+      '\nSend `reviewer details` for each practice verdict.';
   }
   const r = record.result;
   return `Local review · ${record.id} at ${record.head.slice(0, 8)} · ${r.verdict}\n${r.reason}` +
@@ -172,6 +214,7 @@ function formatDetails(run) {
     lines.push(`${item.id}. ${labels[item.score] || item.score} · expected ${expected || 'unknown'}, got ${item.result.verdict}. ${contract}` +
       `\nJarvis: ${String(item.result.reason || '').replace(/\s+/g, ' ').slice(0, 140)}`);
   }
+  for(const c of run.coaching||[])lines.push(c.id+' practice · '+c.hint+' '+(!c.available?'Unavailable.':c.recovered?'Correct with help.':'Still unresolved.'));
   return lines.join('\n');
 }
 
@@ -225,7 +268,7 @@ async function command(input, reply, home = os.homedir(), cfg = {}) {
   if (/^rate(?:\s|$)/.test(arg)) return reply(recordRating(input, dir));
   if (arg === 'last') {
     const last = history().at(-1);
-    return reply(last ? format(last) : 'No local reviews yet. Send `reviewer check` to run the six examples.');
+    return reply(last ? format(last) : 'No local reviews yet. Send `reviewer check` for synthetic practice.');
   }
   if (arg === 'details') {
     const check = history().findLast(run => run.kind === 'check');
@@ -236,7 +279,7 @@ async function command(input, reply, home = os.homedir(), cfg = {}) {
   running = true;
   CFG = cfg || {};
   try {
-    await reply(arg === 'check' ? 'Checking six examples with local Ollama.' : `Reviewing the local ${arg.toUpperCase()} branch on Jarvis.`);
+    await reply(arg === 'check' ? 'Checking '+cases.length+' examples with local Ollama.' : `Reviewing the local ${arg.toUpperCase()} branch on Jarvis.`);
     const run = arg === 'check' ? await benchmark() : await taskReview(arg.toUpperCase(), home);
     const record = { ...run, ...(run.kind === 'task' ? { runId: randomUUID().replaceAll('-', '').slice(0, 12) } : {}),
       model: modelName(), version: VERSION, at: new Date().toISOString() };

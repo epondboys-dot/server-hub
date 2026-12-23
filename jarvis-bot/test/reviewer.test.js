@@ -36,24 +36,50 @@ test('scorecard distinguishes misses, false alarms, bad citations, and a correct
   const verdicts = [
     ['issue', 'return build(task);'], ['issue', 'return publish(matches[0]);'], ['clear'],
     ['clear'], ['issue', 'invented();'], ['unsure'],
+    ['issue', 'assert.equal(log.at(-1), "ready");'], ['clear'], ['clear'], ['clear'],
+    ['issue', 'assert.doesNotMatch(summary + footer, /[0-9]{2}:[0-9]{2}/);'],
   ];
   let n = 0;
-  mockModel(t, () => {
+  mockModel(t, input => {
+    assert.equal(input.contract.includes('Hint:'),n>=10);
     const [verdict, evidence] = verdicts[n++];
     return { verdict, evidence, file: 'workflow.js', reason: 'Fixture prediction.' };
   });
   await run('check');
-  assert.deepEqual(records()[0].counts, { located: 1, missed: 1, falseAlarms: 1, clear: 1, unsure: 2, wrongLine: 0 });
+  assert.deepEqual(records()[0].counts, { located: 2, missed: 2, falseAlarms: 1, clear: 3, unsure: 2, wrongLine: 0 });
   const report = replies.at(-1);
+  assert.match(report,/1\/2 pairs passed/);
   await run('last');
   assert.equal(replies.at(-1), report);
-  assert.equal(n, 6);
+  assert.equal(n, 11);
+  assert.match(report,/1\/1 correct on retry/);
   await run('details');
   assert.match(replies.at(-1), /A\. Bug located · expected issue, got issue/);
   assert.match(replies.at(-1), /B\. False alarm · expected clear, got issue/);
   assert.match(replies.at(-1), /C\. Missed bug · expected issue, got clear/);
   assert.match(replies.at(-1), /F\. Unsure · expected clear, got unsure/);
-  assert.equal(n, 6, 'details must not re-run the model');
+  assert.match(replies.at(-1), /G\. Bug located/);
+  assert.match(replies.at(-1), /J\. Missed bug/);
+  assert.equal(n, 11, 'details must not re-run the model');
+});
+
+test('a clean control false alarm and an unavailable retry do not inflate blind scores',async t=>{
+  const {run,records,replies}=setup(t);
+  let calls=0;
+  mockModel(t,({contract})=>{
+    calls++;
+    if(calls===11)throw Error('fixture unavailable');
+    if(calls===7||calls===9)return {verdict:'issue',evidence:'assert.equal(log.at(-1), "ready");',file:'workflow.js',reason:'Check log.'};
+    if(calls===10)return {verdict:'issue',evidence:'assert.doesNotMatch(summary + footer, /[0-9]{2}:[0-9]{2}/);',file:'workflow.js',reason:'Scope.'};
+    return {verdict:'clear',reason:contract};
+  });
+  await run('check');
+  const r=records()[0];
+  assert.equal(calls,11);
+  assert.equal(r.coaching[0].id,'I');
+  assert.equal(r.coaching[0].available,false);
+  assert.equal(r.counts.falseAlarms,1);
+  assert.match(replies.at(-1),/1 unavailable/);
 });
 
 test('details recalls older v1 cases after a task review', async t => {
@@ -83,7 +109,7 @@ test('a missing model on retry reports the final error and the case that stopped
   });
   await run('check');
   assert.equal(calls, 2);
-  assert.match(replies.at(-1), /Case A stopped after 0\/6 completed.*HTTP 404.*model not found/);
+  assert.match(replies.at(-1), /Case A stopped after 0\/10 completed.*HTTP 404.*model not found/);
 });
 
 test('real task review pins the local branch, omits unrelated files and leaves the worktree unchanged', async t => {
@@ -171,6 +197,11 @@ test('Hub test review masks identifiers, excludes private data and refuses parti
   });
   save({training:'off'});await run('T89');
   assert.equal(calls,0);assert.match(replies.at(-1),/outside private Hub/);
+  assert.match(replies.at(-1),/Learning is disabled.*No patch read/);
+  save({request:'Bridges private fixture'});await run('T89');
+  assert.equal(calls,0);assert.match(replies.at(-1),/private learning checks/);
+  assert.doesNotMatch(replies.at(-1),/Bridges|fixture/);
+  assert.ok(!fs.existsSync(path.join(home,'hub/reviewer/runs.json')));
   save({});await run('T89');
   const first=records()[0];
   assert.equal(first.result.verdict,'clear');assert.equal(first.omitted,0);
@@ -220,6 +251,6 @@ test('a model that loops on one example counts it as unsure and keeps going', as
     return { ok: true, json: async () => ({ message: { content: JSON.stringify({ verdict: 'clear', reason: 'Looks fine.' }) } }) };
   });
   await run('check');
-  assert.equal(calls, 7);
+  assert.equal(calls, 13);
   assert.match(replies.at(-1), /1 unsure/);
 });
