@@ -845,3 +845,21 @@ Bridges and Bridges TEST stay in their own project views. Personal Drive ingesti
 With a compatible desk, **Research status** reports recent timestamp counts separately for simulated order books and minute bars. A recent source timestamp alone cannot establish live Nasdaq access or authorize a trade. Desk 0.4.171 adds seven observed trading dates of scheduled attempts and counts the checks where both timestamps were recent. Missed intervals over ten minutes are counted between observations on the same date.
 
 Workplace compares an agent's last two groups of five current grades when available for the same model and task type. Coding windows exclude assisted edits and count distinct revisions. These are different tasks and only a description of practice. Approval thresholds and permissions stay unchanged.
+
+### Local task review and feedback
+
+In owner HQ, `reviewer T89` checks the saved Hub branch against its recorded
+base. The reviewer can read changes to tasks, discord-bot, local-agent and
+knowledge, plus the brain-runtime, brain-jobs, security-station, autopilot
+and reviewer test files. Other files count as omissions. A partial review
+cannot return clear. The 24,000-byte limit applies across selected diffs.
+
+Check the commit in the reply against the work you tested. A corrected PR
+can have a newer tip than the original local task. Rate only the matching
+review using the run ID and choices in its reply. The next knowledge refresh
+indexes owner feedback. A rating never promotes a model or approves a merge.
+
+For Discord regression tests, require a new response for each alias.
+Check scheduled-job fields for forbidden dates and states separately from
+legitimate timestamps in block history. Check the entire reply for private
+fixture data. Keep the test home disposable.

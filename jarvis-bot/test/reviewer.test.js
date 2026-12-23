@@ -118,6 +118,8 @@ test('real task review pins the local branch, omits unrelated files and leaves t
   const [record] = records();
   assert.equal(record.base, base);
   assert.equal(record.head, head);
+  assert.equal(record.omitted,1);
+  assert.match(replies.at(-1),/Outside review scope: 1/);
   assert.equal(record.result.verdict, 'issue');
   assert.match(replies.at(-1), new RegExp('reviewer rate ' + record.runId));
   await run(`rate ${record.runId} clear ignored`);
@@ -139,6 +141,54 @@ test('real task review pins the local branch, omits unrelated files and leaves t
   assert.match(replies.at(-1), /Choose a hub coding task/);
   assert.deepEqual(mock.mock.calls.map(c=>new URL(c.arguments[0]).pathname),['/api/show','/api/chat']);
   assert.equal(records().length, 1);
+});
+
+test('Hub test review masks identifiers, excludes private data and refuses partial clearance', async t => {
+  const {home,run,replies,records}=setup(t);
+  const repo=path.join(home,'projects/server-hub'),dir=path.join(repo,'jarvis-bot/test');
+  fs.mkdirSync(dir,{recursive:true});
+  const git=(...args)=>execFileSync('git',['-c','user.name=Fixture','-c','user.email=fixture@localhost',
+    '-c','commit.gpgsign=false',...args],{cwd:repo,encoding:'utf8',stdio:'pipe'}).trim();
+  git('init','-q');git('commit','--allow-empty','-qm','base');
+  const base=git('rev-parse','HEAD');
+  git('checkout','-qb','jarvis/T89');
+  const taskDir=path.join(home,'hub/tasks');
+  fs.mkdirSync(taskDir,{recursive:true});
+  const save=opts=>fs.writeFileSync(path.join(taskDir,'tasks.json'),JSON.stringify({
+    tasks:{T89:{repo:'server-hub',base,request:'Check job labels',...opts}}}));
+  const id='9'.repeat(18),email='tester@example.org';
+  fs.writeFileSync(path.join(dir,'brain-runtime.test.js'),'assert.ok(reply);\n// '+id+' '+email+'\n');
+  const commit=()=>{git('add','.');git('commit','-qm','test');};
+  commit();
+  let calls=0;
+  mockModel(t,input=>{
+    calls++;
+    assert.match(input.contract,/fresh response/);
+    assert.deepEqual(input.files.map(f=>f.file),['jarvis-bot/test/brain-runtime.test.js']);
+    assert.match(input.files[0].patch,/\[id\] \[email\]/);
+    assert.doesNotMatch(JSON.stringify(input),/private fixture|Bridges/);
+    return {verdict:'clear',reason:'Checked '+email};
+  });
+  save({training:'off'});await run('T89');
+  assert.equal(calls,0);assert.match(replies.at(-1),/outside private Hub/);
+  save({});await run('T89');
+  const first=records()[0];
+  assert.equal(first.result.verdict,'clear');assert.equal(first.omitted,0);
+  assert.ok(!JSON.stringify(first).includes(email));
+  await run('rate '+first.runId+' clear Bridges private fixture');
+  assert.match(replies.at(-1),/specific to this Hub/);
+  await run('progress');assert.match(replies.at(-1),/No owner-checked/);
+  await run('rate '+first.runId+' clear Confirmed by '+email);
+  const saved=fs.readFileSync(path.join(home,'hub/reviewer/feedback.json'),'utf8');
+  assert.ok(!saved.includes(email));assert.match(saved,/Confirmed by \[email\]/);
+  fs.writeFileSync(path.join(dir,'other.test.js'),'private fixture');
+  fs.writeFileSync(path.join(dir,'brain-jobs.test.js'),'// Bridges private fixture\n');
+  commit();await run('T89');
+  assert.equal(records()[1].result.verdict,'unsure');
+  assert.equal(records()[1].omitted,2);
+  assert.match(replies.at(-1),/Outside review scope: 2/);
+  fs.writeFileSync(path.join(dir,'brain-runtime.test.js'),'x'.repeat(24001));commit();
+  await run('T89');assert.match(replies.at(-1),/too large/);assert.equal(calls,2);
 });
 
 test('an Ollama server error is retried once and its message is shown', async t => {
