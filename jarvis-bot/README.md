@@ -214,6 +214,13 @@ After updating Hub, run the following on the Mac as the admin account. Setup lea
 sudo -H -u jarvis bash /Users/jarvis/projects/server-hub/jarvis-crease/setup-isolated.sh
 ```
 
+For an existing checkout with unfinished work, use a separate clean copy of master. Run this only after the updated script is installed. Each run creates a new workspace under the jarvis account. Keep the workspace referenced by the helper. It replaces the helper only after Ruff, mypy and pytest pass.
+
+```bash
+s=/Users/jarvis/projects/server-hub/jarvis-crease/setup-isolated.sh
+grep -q -- '--separate' "$s" && sudo -H -u jarvis bash "$s" --separate
+```
+
 ### Optional external monitoring and personal calendar
 
 Create separate Healthchecks.io checks and an independent notification destination. Keep the UUID portion of each private ping URL in the bot settings only. Use a ten-minute period with twenty minutes of grace for HC_BOT (Discord connected and polling), HC_OLLAMA (API and both model probes), HC_PA (worker Codex response), HC_DESK (active desk service) and HC_BACKUP (healthy Time Machine reading). HC_MORNING signals a complete morning post once per day, allow at least an hour of grace. Pings contain no body. Missing signals can mean disabled polling, stale backups, service or network failure. Check “brain status” for configuration and verify receipt on the monitoring site. Leave unused IDs unset.

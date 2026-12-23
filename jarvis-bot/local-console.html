@@ -1537,6 +1537,12 @@ function renderLab(){
   }else if(labPage==='Rules'){
     const lab=p.observations;
     if(lab){
+      if(lab.session){
+        const s=lab.session,today=group('US session · '+s.date);
+        today('Graded inputs',s.covered+'/9 rules',s.measured+' complete · '+s.missing+' gaps',!!s.missing);
+        for(const r of s.rows)today(r.name,r.eligible?r.selected+' selected of '+r.eligible:'No graded inputs',
+          r.inProgress?r.inProgress+' pending with inputs':r.name==='Opening breakout'&&!r.eligible?'Opening window only':'Observation only');
+      }
       const show=group('Nine rules · observations only');
       show(lab.state,lab.measured+' complete',lab.pending+' pending · '+lab.missing+' gaps · last sample '+lab.age+'m ago',!!lab.missing);
       if(lab.minutes!=null)note(lab.ready+' of 9 rules have inputs in at least one pending window. '+

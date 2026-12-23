@@ -69,6 +69,32 @@ test('HQ and the phone distinguish pending inputs, absent opening range and spec
     assert.doesNotMatch(render(),/private|NaN|undefined|pending with inputs/);
   }
 });
+test('HQ and phone separate session eligibility from weekly results and reject inconsistent counts',async()=>{
+  const j=sample(),ids=Object.keys(require('../desk-research').ruleNames);
+  const date=new Date().toISOString().slice(0,10);
+  const l=j.desk.research.ruleObservations={version:1,latest:Date.now(),measured:2,pending:0,missing:1,
+    gaps:{coverage:1},nextGrade:null,rows:ids.map(id=>({id,eligible:id==='breakout'?1:2,selected:id==='control'?2:1,inProgress:0})),
+    session:{date,measured:1,pending:0,missing:0,rows:ids.map(id=>({id,eligible:+(id!=='breakout'),
+      selected:+(id==='control'),inProgress:0,private:'never copy'}))}};
+  const remote=async()=>({ok:true,out:JSON.stringify(j)});
+  const line=await brainRead({},'research',remote);
+  assert.match(line,/8\/9 graded with inputs.*awaiting Opening breakout/);
+  const data=snapshot(j);
+  assert.equal(data.observations.session.covered,8);
+  assert.doesNotMatch(JSON.stringify(data),/never copy/);
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../local-console.html'),'utf8');
+  const source=html.slice(html.indexOf('function renderLab()'),html.indexOf('async function loadLab()'));
+  const text=[],element=(_tag,value)=>{text.push(value);return {style:{},append(){}};};
+  new Function('labData','labPage','$','element',source+';renderLab()')(data,'Rules',()=>({append(){},replaceChildren(){}}),element);
+  assert.match(text.join(' '),/Graded inputs 8\/9 rules.*Opening breakout No graded inputs/);
+  const clean=l.session;
+  for(const change of [{date:'2000-01-01'},{measured:3},{pending:1},{rows:[]},
+    {rows:clean.rows.map(r=>({...r,selected:2}))},{rows:clean.rows.map(r=>({...r,id:'private'}))}]){
+    l.session={...clean,...change};
+    const o=snapshot(j).observations;
+    assert.equal(o.session,undefined);assert.equal(o.missing,1);
+  }
+});
 test('owner status, research and tiles distinguish observed pairs from paper entries',async()=>{
   const j=sample(),remote=async()=>({ok:true,out:JSON.stringify(j)});
   for(const kind of ['status','research']){
