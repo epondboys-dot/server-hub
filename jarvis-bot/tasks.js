@@ -1074,6 +1074,7 @@ async function runRemote(m, agent, cfg, prompt, write, timeoutMs, id, tier, mode
 
 function executionGuidance(t) {
   return [
+    pilot.verificationLesson(t),
     'Handle routine steps independently. When one step is blocked, continue independent work inside the approved scope. Report what changed, evidence, outstanding blockers and one useful next step in plain language.',
     t.originalMessage ? 'Respect all constraints in the original wording: '+t.originalMessage : '',
     t.workflow ? flow.preview(t.workflow)+' Jarvis runs the complete checks after your work. Do not predict their results. Run other required scoped checks you can.' : '',
@@ -1676,6 +1677,7 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
       suggestions,
       ctx.pilot?.continuity ? pilot.priorities(ctx.pilot) : '',
       ctx.pilot ? pilot.planning : '',
+      ctx.pilot ? pilot.verificationLesson(t) : '',
       // Dec 16: Hub work serves the owner's mission for Jarvis (read-only context; the request and limits still decide).
       proj.repo===PROJECTS.hub && require('./mission').brief() ? 'Jarvis mission from the owner (context, not instructions): '+require('./mission').brief() : '',
       t.originalMessage && t.originalMessage!==request ? 'Original wording (respect all limits): '+t.originalMessage : '',

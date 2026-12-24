@@ -641,6 +641,54 @@ test('changed or cancelled plans, pauses and expiration prevent deferred approva
   }
 });
 
+test('queue separates a manual handoff from verified project checks and never copies private evidence',async()=>{
+  const f=fixture();
+  f.enable('x3');
+  await f.tick();
+  const t=f.state.tasks.T1,queue=()=>f.say('autopilot queue');
+  assert.match(queue(),/waiting for merge · details T1 · review local branch/);
+  t.review={result:'concern',note:'private reviewer text'};
+  assert.match(queue(),/details T1 · resolve reviewer concern/);
+  assert.doesNotMatch(queue(),/private reviewer text/);
+  delete t.review;
+  delete t.reviewRequired;
+  for(const workflow of [undefined,{checks:['patch']}]){
+    t.workflow=workflow;
+    t.checkResults=[{key:'patch',status:'passed'}];
+    assert.match(queue(),/project checks unverified · details T1 · run the project suite independently/);
+    assert.match(f.p.decisions('hq','1'),/Run the project suite independently/);
+    assert.doesNotMatch(f.p.summary(),/waiting for merge/);
+  }
+  t.channel='elsewhere';
+  assert.doesNotMatch(queue(),/details T1/);
+});
+
+test('queue labels an isolated Crease plan only on the Mac',async()=>{
+  const f=fixture();
+  f.enable('Crease on the Mac: verify ties in ranking');
+  await f.tick();
+  const t=f.state.tasks.T1;
+  t.machine='jarvis';
+  assert.match(f.say('autopilot queue'),/plan needs review · details T1 · inspect isolated Mac plan/);
+  t.machine='pa-pc';
+  assert.doesNotMatch(f.say('autopilot queue'),/isolated Mac plan/);
+});
+
+test('regression guidance follows the goal and project into independent review',async()=>{
+  const t={autopilot:'pilot',profile:'owner',repo:'x3-discord-admin-ai',request:'duplicate confirmations',doneBy:'codex'};
+  const lesson=extra=>pilot.verificationLesson({...t,...extra});
+  assert.match(lesson({}),/two views of one plan/);
+  for(const extra of [{request:'colors'},{repo:'server-hub'},{profile:'founders'},{autopilot:null}])assert.equal(lesson(extra),'');
+  assert.match(lesson({repo:'server-hub',request:'autopilot queue'}),/one millisecond before.*temporary HOME/);
+  assert.match(lesson({repo:'retro-game-platform',request:'browser isolation'}),/WebKit separately/);
+  const crease={repo:'the-crease',request:'rank ties',isolatedCrease:true};
+  assert.equal(lesson({...crease,machine:'pa-pc'}),'');
+  assert.match(lesson({...crease,machine:'jarvis'}),/capped boost/);
+  let prompt='';
+  await pilot.review(t,{available:()=>true,diff:()=>'+test',run:async(_,p)=>{prompt=p;return 'CLEAR';}});
+  assert.match(prompt,/at most one delivery per plan/);
+});
+
 test('queue preview follows actual starts, scopes goals and shows limits without changing state',async()=>{
   const f=fixture();
   f.enable('retro and x3 and bridges');
