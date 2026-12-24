@@ -1500,7 +1500,8 @@ function renderLab(){
         scan(r.label+' · bars',r.measured+' measured',
           (r.latest?r.latest+' checked '+r.age+'m ago · '+(r.input||'unknown input'):'Awaiting a sample')+
           ' · '+r.pending+' pending · '+r.missing+' missing · '+r.skips+'/'+r.attempts+' skipped since setup'+
-          (r.retrying?' · '+r.retrying+' rechecking':'')+(r.gap?' · Last gap '+r.gap.symbol+' · '+r.gap.reason:''),r.missing>0);
+          (r.retrying?' · '+r.retrying+' rechecking':'')+(r.gap?' · Last gap '+r.gap.symbol+' · '+r.gap.reason:'')+
+          (r.causes?' · '+r.causes:'')+(r.recovered?' · '+r.recovered+' measured on retry':''),r.missing>0);
         const b=r.books;
         if(b)scan(r.label+' · bid/ask',b.measured+' pairs',
           (b.watch?'Tracking '+b.watch+' · ':'')+(b.latest?'Last finished '+b.latest+' · ':'')+
@@ -1579,6 +1580,15 @@ function renderLab(){
     for(const r of p.rules)rules(r.name,r.state,r.missing?r.missing+' unpriced · '+r.gap+' · totals withheld':
       r.exits?'Wins / exits · '+r.wins+' / '+r.exits+' · '+usd(r.stress)+' at double costs':'No closed examples',
       r.missing>0||r.state==='Locked'||r.state.endsWith('loss limit'));
+    if(p.rules.some(r=>r.costs)){
+      const costs=group('What modeled costs changed');
+      note('Same bid and ask paths, including the spread. Added costs are 20 basis points per side. Some rules share exits.');
+      for(const r of p.rules)if(r.costs){
+        const c=r.costs;
+        costs(r.name,c.count+' of '+r.exits+' exits',usd(c.gross)+' before → '+usd(c.base)+' after · '+
+          c.flips+' of '+c.grossWins+' gross wins erased');
+      }
+    }
     const pairs=group('Shared exit days vs No filter');
     if(!p.matched.length)note('Matched evidence unavailable. Check the desk version and study records.');
     for(const r of p.matched)pairs(r.name,r.state==='gap'?'Withheld':r.days+' days',
@@ -1589,6 +1599,7 @@ function renderLab(){
   }else if(labPage==='Sources'){
     const sources=group('Scheduled checks this week');
     if(!p.sources.length)note('Waiting for source counters.');
+    for(const line of p.diagnostics||[])note(line);
     for(const r of p.sources)sources(r.label,r.ok+'/'+r.checks,r.misses?r.misses+' consecutive misses':'Latest check passed',r.misses>0,r.ok/r.checks);
     note('A valid empty search counts as a response. Source coverage cannot verify a claim.');
     const windows=group('Follow-up windows · last seven days');

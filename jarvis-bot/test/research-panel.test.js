@@ -3,6 +3,31 @@ require('./isolate-home');
 const test=require('node:test'),assert=require('node:assert/strict');
 const watch=require('../desk-research'),{snapshot}=require('../research-panel');
 const {brainRead}=require('../desk');
+test('cost comparison reconciles the paired subset and rejects inconsistent or unpriced records',()=>{
+  const j=sample(),s=j.desk.research,r=s.parallel.rows[0];
+  r.paired={count:2,gross:20,base:-20,stress:-60,grossWins:2,costFlips:1,text:'private'};
+  const panel=()=>snapshot(j).rules[0].costs;
+  assert.deepEqual(panel(),{count:2,gross:20,base:-20,grossWins:2,flips:1});
+  assert.match(watch.comparison(s),/Paired exits · 2 of 18 .*1 of 2 gross wins erased/);
+  const good=r.paired;
+  for(const patch of [{grossWins:3},{costFlips:-1},{count:3},{gross:-30},{base:1},{stress:-59},{costFlips:0}]){
+    r.paired={...good,...patch};assert.equal(panel(),null);
+  }
+  r.paired={count:1,gross:4,base:-16,stress:-36,grossWins:1,costFlips:1};
+  assert.equal(panel().base,-16);
+  r.missing=1;
+  assert.equal(watch.costs(r),null);
+});
+test('source diagnoses are bounded by actual misses and never relay arbitrary labels',()=>{
+  const j=sample(),s=j.desk.research;
+  s.report.newsIssues={throttled:2,items:1};
+  s.expandedStudy={measured:32,pending:2,missing:1,scores:['private']};
+  assert.match(snapshot(j).diagnostics.join(' '),/throttled ×2, items ×1.*32 measured.*estimates withheld/);
+  for(const newsIssues of [{private:1},{items:4},{network:-1},{timeout:'private'}]){
+    s.report.newsIssues=newsIssues;s.expandedStudy.pending=4;
+    assert.deepEqual(snapshot(j).diagnostics,[]);
+  }
+});
 test('HQ and Brain show consecutive book checks separately from the account and historical gaps',async()=>{
   const j=sample(),s=j.desk.research;
   j.desk.readerStatus='Pending paper read';

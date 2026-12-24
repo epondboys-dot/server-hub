@@ -126,6 +126,34 @@ function leaderboard(s){
   }
   return lines.join('\n');
 }
+// Only compare paths that have paired observations. The base is the net
+// on that subset, which need not equal the net for all exits.
+function costs(r){
+  const p=r?.paired;
+  if(!p||r.missing||!count(p.count)||!p.count||p.count>Math.min(24,r.exits)||
+    ![p.gross,p.base,p.stress].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e8)||
+    p.gross<p.base||p.base<p.stress||!count(p.grossWins)||p.grossWins>p.count||
+    !count(p.costFlips)||p.costFlips>p.grossWins||
+    p.grossWins-p.costFlips>r.wins||p.count-(p.grossWins-p.costFlips)>r.exits-r.wins||
+    (!p.grossWins&&p.gross>0)||(p.grossWins===p.count&&p.gross<p.count)||
+    (p.count===r.exits&&(p.base!==r.net||p.stress!==r.stress)))return null;
+  return {count:p.count,gross:p.gross,base:p.base,grossWins:p.grossWins,flips:p.costFlips};
+}
+function diagnostics(s){
+  const lines=[],issues=s?.report?.newsIssues,news=sources(s).find(r=>r.id==='news');
+  const allowed=['throttled','denied','provider','http','oversize','format','timeout','network','items','unknown'];
+  if(news&&issues&&typeof issues==='object'&&!Array.isArray(issues)){
+    const entries=Object.entries(issues);
+    if(entries.length&&entries.every(([k,n])=>allowed.includes(k)&&count(n)&&n>0)&&
+       entries.reduce((a,[,n])=>a+n,0)<=news.checks-news.ok)
+      lines.push('News misses since diagnostics began · '+entries.map(([k,n])=>k+' ×'+n).join(', '));
+  }
+  const x=s?.expandedStudy;
+  if(x&&[x.measured,x.pending,x.missing].every(count)&&x.pending<=3&&x.measured+x.missing<=503)
+    lines.push('MSFT, NVDA and IWM · 7 days · '+x.measured+' measured · '+x.pending+' pending · '+
+      x.missing+' gaps · bar observations only'+(x.missing?' · estimates withheld':''));
+  return lines;
+}
 function comparison(s){
   const v=s?.parallel;
   if(v==null)return '';
@@ -149,6 +177,13 @@ function comparison(s){
     const checks=r.evaluated+' evaluated of '+r.checks;
     const detail=r.id==='breakout'&&!r.evaluated?'opening window only':gapReason(r);
     lines.push([ruleNames[r.id],checks,value,state,detail].filter(Boolean).join(' · '));
+  }
+  const pairs=v.rows.map(costs).filter(Boolean);
+  if(pairs.length){
+    const sum=k=>pairs.reduce((a,p)=>a+p[k],0);
+    lines.push('Paired exits · '+sum('count')+' of '+v.rows.reduce((a,r)=>a+r.exits,0)+
+      ' · before added costs '+usd(sum('gross'))+' · after '+usd(sum('base'))+
+      ' · '+sum('flips')+' of '+sum('grossWins')+' gross wins erased · rules can overlap');
   }
   return lines.join('\n');
 }
@@ -368,4 +403,4 @@ async function health(cfg,remote,onMaintenance,onDesk) {
     return reading('ok',summary(d)||'scheduled');
   }catch{return reading('info','status unavailable');}
 }
-module.exports={investigate,validation,ruleNames,lockLabel,gapReason,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};
+module.exports={costs,diagnostics,investigate,validation,ruleNames,lockLabel,gapReason,studyActivity,stockNames,expanded,performance,renewal,weeklyBrief,simulation,comparison,leaderboard,audit,trials,summary,health,sources,concerns,sec,secReport,times};

@@ -15,6 +15,18 @@ function sample(now=Date.now()){
       weekUntil:now+60000,observationOnly:true},discovery:{version:1,allowed:true,
       stocks:lane('TEST'),crypto:lane('ALT-USD')}}};
 }
+test('recovery requires measured windows and gap causes must account for every miss',()=>{
+  const j=sample(),r=j.desk.discovery.stocks;
+  r.recovered=2;r.gapCounts={'missing minute':1};
+  assert.equal(read(j)[0].recovered,2);
+  assert.equal(read(j)[0].causes,'missing minute ×1');
+  r.recovered=5;
+  for(const counts of [{private:1},{'missing minute':2},{'invalid close':0},[]]){
+    r.gapCounts=counts;
+    assert.equal(read(j)[0].causes,undefined);
+    assert.equal(read(j)[0].recovered,undefined);
+  }
+});
 test('scheduled observations stay separate from paper locks and malformed comparisons stay hidden',async()=>{
   const j=sample(),s=j.desk.research;
   const ids=Object.keys(require('../desk-research').ruleNames);

@@ -283,6 +283,7 @@ async function brainRead(cfg,kind,runRead=remote,includePanel=false){
       lines.push(comparison);
     }
     if(s.parallel&&audit)lines.push(audit);
+    lines.push(...researchWatch.diagnostics(s));
     const coverage=researchWatch.sources(s);
     if(coverage.length)lines.push('Source checks since monitoring began · '+coverage.map(x=>x.label+' '+x.ok+'/'+x.checks).join(' · '));
     const count=k=>Number.isSafeInteger(s.report?.[k])&&s.report[k]>=0&&s.report[k]<=1500?s.report[k]:'?';

@@ -111,7 +111,8 @@ function snapshot(j){
   const rules=watch.comparison(s).startsWith('Parallel paper tests since ')?s.parallel.rows.map(r=>({
     name:watch.ruleNames[r.id],exits:r.exits,wins:r.wins,missing:r.missing,
     state:r.missing?'Unpriced':r.holding?'Holding':r.pending?'Pending':r.blocked?watch.lockLabel(r):r.evaluated?'Idle':'Waiting',
-    ...(r.missing?{gap:watch.gapReason(r)}:{}),stress:r.missing||!r.exits?null:r.stress
+    ...(r.missing?{gap:watch.gapReason(r)}:{}),stress:r.missing||!r.exits?null:r.stress,
+    costs:watch.costs(r)
   })):[];
   const sources=watch.sources(s).map(({label,checks,ok,misses})=>({label,checks,ok,misses}));
   const quotes=paused?[]:evidence.live(s);
@@ -120,7 +121,7 @@ function snapshot(j){
       detail:evidence.gapDetail(c)}))})):[];
   const matched=watch.leaderboard(s).startsWith('Paper leaderboard')?pairs(s.standings):[];
   return {state,quotes,pulse:evidence.pulse(j),discovery:require('./desk-discovery').read(j),sessions,rules,matched,sources,validation:watch.validation(s),
-    observations:observations(j),
+    observations:observations(j),diagnostics:watch.diagnostics(s),
     stockGap:watch.simulation(s)?.gap||'',
     investigation:paused?'':watch.investigate(d),alerts:watch.concerns(d).slice(0,18),
     drills:s.selfTest?.passed===true?'Passed':s.selfTest?.passed===false?'Failed':'Unknown',
