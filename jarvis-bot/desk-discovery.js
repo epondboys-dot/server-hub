@@ -7,7 +7,8 @@ const whole=(n,max=100000000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 const inputs=['checking','observing','halt notice','notice unavailable','Stale bars',
   'Missing observations','Missing pattern','Outside session','inputs unavailable'];
 const states=['sampling','waiting','observing','measured','missing','wide','stale','notice','unavailable'];
-const gapReasons=['incomplete bars','late bars','discontinuity','read failed','window expired','unrecorded'];
+const gapReasons=['incomplete bars','late bars','discontinuity','read failed','window expired','unrecorded',
+  'missing minute','invalid close','invalid volume'];
 // Only forward rows from the newer protocol. Validate complementary paths
 // and matched denominators before putting any estimate on the phone.
 function variants(b){
@@ -71,6 +72,13 @@ function read(j,now=Date.now()){
     const {screened,qualified,queue,measured,missing,pending,latest,input,attempts,skips}=r;
     const row={label,state,scanAge,age,screened,qualified,queue,measured,missing,pending,latest,input,attempts,skips};
     if(whole(r.retrying,pending))row.retrying=r.retrying;
+    if(whole(r.recovered,measured))row.recovered=r.recovered;
+    if(missing&&r.gapCounts&&typeof r.gapCounts==='object'&&!Array.isArray(r.gapCounts)){
+      const pairs=Object.entries(r.gapCounts);
+      if(pairs.every(([k,n])=>gapReasons.includes(k)&&whole(n,missing)&&n>0)&&
+         pairs.reduce((sum,[,n])=>sum+n,0)===missing)
+        row.causes=pairs.map(([k,n])=>k+' ×'+n).join(', ');
+    }
     if(missing&&r.gap?.symbol&&valid(r.gap.symbol)&&gapReasons.includes(r.gap.reason))
       row.gap={symbol:r.gap.symbol,reason:r.gap.reason};
     const b=r.books;
