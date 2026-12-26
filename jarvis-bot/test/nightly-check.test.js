@@ -61,6 +61,23 @@ test('night checks catch up once, never run disabled or outside their slots',asy
   assert.deepEqual(calls,['04:24','04:44']);
 });
 
+test('diagnose embedded answers without relaxing grading or retaining replies',async()=>{
+  const qs=questions(cfg),posts=[];
+  const examples={reload:'Do not reload',files:'librarian delete-all',undo:'Use librarian   undo now',
+    learn:'02:30:00',index:'private learn status',agent:'current:other'};
+  const answer=async q=>{
+    const i=qs.findIndex(row=>q.startsWith(row[1])),[id,,target]=qs[i];
+    return (examples[id]||target)+' [1]\n\n_Sources:_\n- [1] server-hub · '+
+      (id==='index'?'private':i<14?'docs/COMMANDS.md':'Jarvis settings');
+  };
+  await assert.rejects(check('quiz',{cfg,version,answer,idle:()=>true,post:async s=>posts.push(s)}));
+  const saved=JSON.parse(fs.readFileSync(path.join(os.homedir(),'hub','scheduled','quiz-score.json')));
+  assert.equal(saved.passed,12);
+  assert.deepEqual(saved.containsTarget,['reload','undo']);
+  assert.match(posts[0],/Expected text present on 2 of 5 mismatches/);
+  assert.doesNotMatch(JSON.stringify([posts,saved]),/private|Do not|current:other/);
+});
+
 test('knowledge checks recover one transport error, preserve misses and stop on contention',async()=>{
   const qs=questions(cfg),transport=()=>{throw Object.assign(Error('private'),{cause:{code:'ECONNRESET'}});};
   let calls=0;
