@@ -1634,6 +1634,11 @@ async function handleCommand(text, author, cfg, reply, ctx = {}) {
     }
     const t = state.tasks[id] = { id, n, agent, kind, ...(tierPick ? { tier: tierPick } : {}), ...(modelAsk ? { modelAsk } : {}), ownChoice, repo: proj.repo, machine: machine ? machine.id : 'jarvis', request, author, profile: ctx.ownerProfile ? 'owner' : ctx.profile, training: ctx.training, channel: ctx.channel || null, status: 'planning', created: new Date().toISOString(), plannedOn: latest };
     if (kind==='plan' && ctx.ownerProfile) {
+      const previous=state.tasks[ctx.revisionOf];
+      if(previous?.status==='superseded' && previous.profile==='owner' &&
+          previous.repo===t.repo && previous.channel===t.channel && t.channel &&
+          previous.machine===t.machine && !previous.dismissed && !previous.cancelRequested)
+        t.revisionOf=previous.id;
       if (ctx.originalMessage) t.originalMessage=training.mask(ctx.originalMessage);
       if (ctx.multiProject) t.multiProject=true;
     }
@@ -2457,7 +2462,7 @@ async function revise({ task, changes, approveAfter }, author, cfg, reply, ctx =
   await reply(`Revising **${task.id}** (${word}) with your answers. A new plan comes back here${approveAfter ? '; send `go` when it looks right' : ''}. Nothing is built until you approve it.`);
   const keep = task.ownChoice && ['claude', 'codex'].includes(task.agent) ? ` (using ${task.agent})` : '';
   const base = String(task.request || '').split(/\. Revise the earlier plan/)[0]; // a second revision doesn't nest the first
-  return handle(`plan ${word} ${base}${keep}. Revise the earlier plan (${task.id}) with the owner's answers and changes: ${changes}\nEarlier plan:\n${task.plan}`, author, cfg, reply, ctx);
+  return handle(`plan ${word} ${base}${keep}. Revise the earlier plan (${task.id}) with the owner's answers and changes: ${changes}\nEarlier plan:\n${task.plan}`, author, cfg, reply, {...ctx,revisionOf:task.id});
 }
 
 function latestTask(channel, statuses, maxAgeMs = 6 * 3600 * 1000) {
@@ -2953,7 +2958,7 @@ async function converse(text, author, cfg, reply, ctx = {}) {
   if (first && c.intent === 'work' && c.revise && lastPlan && lastPlan.repo === repo) {
     lastPlan.status = 'superseded'; save();
     await reply(`Revising ${lastPlan.id} (${word}) with that change.`);
-    await handle(`plan ${word} ${lastPlan.request}. Revise the earlier plan below with this change from the owner: ${c.request}\nEarlier plan:\n${lastPlan.plan}`, author, cfg, reply, planCtx);
+    await handle(`plan ${word} ${lastPlan.request}. Revise the earlier plan below with this change from the owner: ${c.request}\nEarlier plan:\n${lastPlan.plan}`, author, cfg, reply, {...planCtx,revisionOf:lastPlan.id});
     return;
   }
   await reply(c.intent === 'look' ? `On it: looking into **${word}** (read-only).` : `On it: **${word}**. I'll read the project and bring back a plan; nothing changes until you say go.`);

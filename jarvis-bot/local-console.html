@@ -1558,6 +1558,13 @@ function renderLab(){
     for(const r of p.discovery||[]){
       if(!r.books)continue;
       const b=r.books,show=group(r.label+' · discovery exits');
+      if(b.director){
+        const d=b.director,s=d.score;
+        show(d.open?'Open study':'Last study',d.choice,d.reason+' · '+d.count+' prior matches across '+d.days+' UTC days and '+d.names+' symbols');
+        note(d.finished+' finished · '+d.cash+' cash including '+d.unknown+' with missing context. '+
+          (s?s.total+' bp vs cash · '+s.delta+' bp vs prior-day rule · '+s.drawdown+' bp drawdown at double costs.':'Waiting for complete results.')+
+          ' Equal-size observations only. No orders.');
+      }
       if(!b.comparison?.length){
         note(b.missing?'Incomplete quote pairs. Results withheld.':'Waiting for complete, verified quote pairs.');
         continue;

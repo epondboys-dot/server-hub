@@ -138,6 +138,23 @@ test('bounded recovery notes distinguish an attempted check from a successful qu
   assert.doesNotMatch(lines(j).join(' '),/private|rechecking/);
   j.hardOff=true;assert.equal(evidence.pulseLine(j),'');
 });
+test('paper director shows the last study, withholds unmatched estimates and filters untrusted fields',()=>{
+  const j=sample(),b=j.desk.discovery.stocks.books;
+  b.director={latest:{category:'mention',reason:'positive',choice:'five',count:13,days:3,names:4,raw:'private'},
+    open:true,finished:1,five:0,fifteen:0,cash:1,unknown:1,score:{total:0,baseline:-70,drawdown:0}};
+  const view=()=>snapshot(j).discovery[0].books.director;
+  assert.equal(view().score,undefined);
+  assert.match(lines(j)[1],/last study 5 min \(positive stress test\)/);
+  b.missing=0;b.distinct=1;
+  b.comparison=['five','fifteen','adaptive'].map(key=>({key,wins:0,samples:1,net:-30,stress:-70,drawdown:70}));
+  assert.deepEqual(view().score,{total:0,delta:70,drawdown:0});
+  assert.doesNotMatch(JSON.stringify(view()),/private/);
+  b.director.score.baseline=10;
+  assert.equal(view().score,undefined);
+  b.director.latest.reason='private';
+  assert.equal(view(),undefined);
+  assert.doesNotMatch(lines(j).join(' '),/private/);
+});
 test('mobile rule comparisons keep the same cohort, ignore extra fields and withhold malformed outcomes',()=>{
   const j=sample(),b=j.desk.discovery.stocks.books;
   b.missing=0;b.distinct=1;

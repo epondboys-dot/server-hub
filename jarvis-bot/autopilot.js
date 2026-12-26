@@ -283,6 +283,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       return j.reason+' · retry when idle after <t:'+Math.ceil(j.retryAt/1000)+':R>';
     if(j.task && !last?.merged) {
       if(!last || last.dismissed) return 'paused for review';
+      if(last.status==='superseded')return replacement(j)?'revised manually, review separately':'superseded, check replacement';
       if(resumable(j,last)) return 'plan saved, waiting for idle time';
       if(last.status==='planned') return 'plan needs review';
       if(last.status==='done' && (evidence.missingChecks(last).length || last.checkResults?.some(c=>c.status!=='passed'))) return 'checks need attention';
@@ -302,7 +303,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
   function summary() {
     const lines=jobs().map(j=>{
       const t=state.tasks[j.task];
-      const progress=[j.name,status(j),!authorized(j)?'Security hold: request a new goal':j.drafts?'Reviewed draft allowed':canEdit(j.name,j.goal,j.isolated)?'Local branch only':'Plan only',j.count+'/3',j.task,t?.merged?'merged':t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
+      const progress=[j.name,status(j),!authorized(j)?'Security hold: request a new goal':j.drafts?'Reviewed draft allowed':canEdit(j.name,j.goal,j.isolated)?'Local branch only':'Plan only',j.count+'/3',j.task,replacement(j)?.id,t?.merged?'merged':t?.review && 'review '+(evidence.reviewGap(t)||t.review.result)];
       if(t?.repair?.finished && evidence.verified(t)) progress.push('retest passed');
       if(t?.merged && status(j)==='ready') progress.push('next step queued');
       return progress.filter(Boolean).join(' · ');
@@ -326,12 +327,32 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       t.autopilot===j.key && t.channel===j.channel && t.repo===j.repo &&
       t.profile==='owner' && t.kind==='plan' && !t.dismissed && !t.cancelRequested ? t:null;
   }
+  // A manual revision is a navigation hint only. Do not transfer standing
+  // consent, mark a prerequisite complete or let a new branch auto-publish.
+  function replacement(j){
+    let t=goalTask(j);
+    if(t?.status!=='superseded'||!t.channel||!t.machine)return null;
+    const rows=Object.values(state.tasks);
+    for(let depth=0;depth<8;depth++){
+      const matches=rows.filter(r=>r.kind==='plan'&&r.profile==='owner'&&r.repo===j.repo&&
+        r.channel===j.channel&&r.machine===t.machine&&!r.autopilot&&r.n>t.n&&
+        /^T\d{1,12}$/.test(r.id)&&state.tasks[r.id]===r&&
+        (r.revisionOf===t.id||(!r.revisionOf&&t.revisedWith&&t.plan&&typeof r.request==='string'&&
+          r.request.includes(". Revise the earlier plan ("+t.id+") with the owner's answers and changes: "+t.revisedWith)&&
+          r.request.endsWith("Earlier plan: "+t.plan.replace(/\s+/g,' ').trim()))));
+      if(matches.length!==1||matches[0].dismissed||matches[0].cancelRequested)return null;
+      t=matches[0];
+      if(t.status!=='superseded')return t;
+    }
+    return null;
+  }
   function recovery(j,s){
     const t=goalTask(j);
     if(s==='owner verified completion')return 'Completion verified by owner.';
     if(t && s==='project checks unverified')return 'Run the project suite independently before accepting this change.';
     if(j.inFlight && active!==j)return 'Confirm the previous run stopped before retrying.';
     if(s==='running')return 'Wait for the current run.';
+    if(s==='revised manually, review separately')return 'Inspect details '+replacement(j).id+'. The revised task needs separate verification.';
     if(s==='agent reports goal complete')return j.until<=now()?
       'Verification window expired. Review the result before starting another goal.':
       'Check the reported result independently before accepting it.';
@@ -419,7 +440,7 @@ function create({state,projects,save,stop,now=Date.now,isStale=()=>false,setup=(
       else if(s==='project checks unverified')hint='run the project suite independently';
       else if(s==='waiting for merge')hint=t.pushed?'review published branch':'review local branch';
     }
-    return [j.name,s,t && !t.merged && 'details '+t.id,hint,renewable(j) && 'eligible for renewal'].filter(Boolean).join(' · ');
+    return [j.name,s,t && !t.merged && 'details '+(replacement(j)||t).id,hint,renewable(j) && 'eligible for renewal'].filter(Boolean).join(' · ');
   }
   function queueReport(channel,user) {
     const scoped=jobs().filter(j=>j.channel===channel && j.user===user && projects[j.name]===j.repo);

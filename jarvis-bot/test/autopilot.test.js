@@ -663,6 +663,35 @@ test('queue separates a manual handoff from verified project checks and never co
   assert.doesNotMatch(queue(),/details T1/);
 });
 
+test('a manual correction leads to the replacement without automatic approval or goal credit',async()=>{
+  const f=fixture();
+  f.enable('hub');
+  await f.tick();
+  const a=f.state.tasks.T1;
+  Object.assign(a,{n:1,machine:'jarvis',status:'superseded',revisedWith:'test exact limits'});
+  const b=f.state.tasks.T2={id:'T2',n:2,repo:a.repo,machine:a.machine,profile:'owner',channel:'hq',
+    kind:'plan',status:'planned',revisionOf:'T1'};
+  const queue=()=>f.say('autopilot queue');
+  assert.match(queue(),/revised manually.*details T2/);
+  assert.match(f.p.decisions('hq','1'),/details T2/);
+  for(const patch of [{profile:'other'},{channel:'other'},{repo:'other'},{dismissed:true},{machine:'pa-pc'},{autopilot:'another'}]){
+    f.state.tasks.T2={...b,...patch};
+    assert.doesNotMatch(queue(),/details T2/);
+  }
+  f.state.tasks.T2=b;
+  delete b.revisionOf;
+  b.request=a.request+". Revise the earlier plan (T1) with the owner's answers and changes: test exact limits Earlier plan: "+a.plan.replace(/\s+/g,' ').trim();
+  assert.match(queue(),/details T2/);
+  f.state.tasks.T3={...b,id:'T3',n:3};
+  assert.doesNotMatch(queue(),/details T[23]/);
+  delete f.state.tasks.T3;
+  b.status='done';b.merged=true;
+  const n=f.actions.length;
+  f.advance();await f.tick();
+  assert.equal(f.actions.length,n);
+  assert.equal(f.state.autopilot.jobs.hub.task,'T1');
+  assert.equal(b.autopilot,undefined);
+});
 test('queue labels an isolated Crease plan only on the Mac',async()=>{
   const f=fixture();
   f.enable('Crease on the Mac: verify ties in ranking');
