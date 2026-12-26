@@ -27,6 +27,9 @@ function questions(cfg){
 }
 async function quiz(cfg,answer,idle){
   const missed=[],reasons={source:0,value:0,unverified:0};
+  // Diagnostic only. Even a negated command can contain the expected text.
+  // Record question IDs only and never turn a partial match into a pass.
+  const containsTarget=[];
   let retries=0;
   for(const [id,q,target] of questions(cfg)){
     if(!idle())return null;
@@ -48,8 +51,19 @@ async function quiz(cfg,answer,idle){
       !sources.split('\n').some(s=>s.endsWith(' server-hub · '+source))?'source':
       value.toLowerCase()!==target.toLowerCase()?'value':null;
     if(reason){missed.push(id);reasons[reason]++;}
+    if(reason==='value'){
+      const words=s=>s.toLowerCase().trim().replace(/\s+/g,' ');
+      const expected=words(target),bodyText=words(value);
+      const token=/[\p{L}\p{N}_:./-]/u;
+      for(let i=bodyText.indexOf(expected);i>=0&&expected;i=bodyText.indexOf(expected,i+1)){
+        if(!token.test(bodyText[i-1]||'')&&!token.test(bodyText[i+expected.length]||'')){
+          containsTarget.push(id);
+          break;
+        }
+      }
+    }
   }
-  return {passed:18-missed.length,missed,reasons,retries};
+  return {passed:18-missed.length,missed,reasons,retries,containsTarget};
 }
 function count(tap){
   const n={};
@@ -86,7 +100,9 @@ async function check(key,{repo,version,cfg,answer,idle,post,test=suite,home=os.h
       if(report.passed<16){
         const {source,value,unverified}=report.reasons;
         warning='Knowledge check '+report.passed+'/18. Missed '+report.missed.join(', ')+'. '+
-          unverified+' unverified, '+source+' wrong source, '+value+' exact answer mismatches. Check learn status.';
+          unverified+' unverified, '+source+' wrong source, '+value+' exact answer mismatches. '+
+          (value?'Expected text present on '+report.containsTarget.length+' of '+value+' mismatches. ':'')+
+          'Check learn status.';
       }
     }
     const dir=path.join(home,'hub','scheduled');

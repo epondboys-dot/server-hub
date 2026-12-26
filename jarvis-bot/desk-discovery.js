@@ -47,6 +47,29 @@ function comparison(b){
   }
   return clean;
 }
+function director(b,checked){
+  const d=b.director,r=d?.latest;
+  const reasons={thin:'too few matches',weak:'weak after costs',unknown:'missing context',gap:'prior quote gap',positive:'positive stress test'};
+  if(!r||!['mention','quiet','unknown'].includes(r.category)||!Object.hasOwn(reasons,r.reason)||
+    typeof r.reason!=='string'||!['cash','five','fifteen'].includes(r.choice)||
+    !whole(r.count,500)||!whole(r.days,Math.min(6,r.count))||!whole(r.names,r.count)||
+    typeof d.open!=='boolean'||d.open!==!!b.watch||!whole(d.finished,b.measured+b.missing)||
+    (!d.open&&!d.finished)||![d.five,d.fifteen,d.cash].every(v=>whole(v,d.finished))||
+    d.five+d.fifteen+d.cash!==d.finished||!whole(d.unknown,d.cash)||
+    (!d.open&&!d[r.choice])||(r.reason==='unknown')!==(r.category==='unknown')||
+    (r.choice!=='cash')!==(r.reason==='positive'))return;
+  const thin=r.days<3||r.names<3||r.count<12;
+  if(thin&&['positive','weak'].includes(r.reason)||!thin&&r.reason==='thin')return;
+  const result={choice:{cash:'Cash',five:'5 min',fifteen:'15 min'}[r.choice],reason:reasons[r.reason],
+    open:d.open,count:r.count,days:r.days,names:r.names,finished:d.finished,cash:d.cash,unknown:d.unknown};
+  const s=d.score,n=d.finished-d.cash;
+  if(checked&&!b.missing&&d.finished&&s&&[s.total,s.baseline].every(Number.isSafeInteger)&&
+    s.total>=-10000*n&&s.total<=90000*n&&whole(s.drawdown,10000*n)&&s.drawdown>=-s.total&&
+    s.baseline>=-10000*d.finished&&s.baseline<=90000*d.finished&&
+    (d.finished!==b.measured||s.baseline===b.comparison[2].stress))
+    result.score={total:s.total,delta:s.total-s.baseline,drawdown:s.drawdown};
+  return result;
+}
 function read(j,now=Date.now()){
   const d=j?.desk,data=d?.discovery;
   if(j?.running!==true||d?.mode!=='paper'||d.reader!=='webull'||d.stockSource!=='webull'||!data)return [];
@@ -91,6 +114,8 @@ function read(j,now=Date.now()){
     row.books={last:b.last,watch:b.watch,latest:b.latest,measured:b.measured,missing:b.missing,comparison:comparison(b),
       days:b.days,distinct:b.distinct,attempts:b.attempts,skips:b.skips};
     if(row.books.comparison.length)row.books.variants=variants(b);
+    const decision=director(b,row.books.comparison.length);
+    if(decision)row.books.director=decision;
     return row;
   });
 }
@@ -103,7 +128,8 @@ function lines(j){
     return r.label+' · '+r.state+' · '+r.queue+' rotating'+(r.latest?' · '+r.latest+' '+r.age+'m ago':'')+
       ' · bars '+r.measured+' done / '+r.pending+' pending / '+r.missing+' gaps'+
       (r.gap?' ('+r.gap.symbol+' '+r.gap.reason+')':'')+(r.retrying?' · '+r.retrying+' rechecking':'')+
-      (b?' · bid/ask '+b.measured+' pairs / '+b.missing+' gaps'+(b.watch?' · '+b.watch:' · '+b.last):'');
+      (b?' · bid/ask '+b.measured+' pairs / '+b.missing+' gaps'+(b.watch?' · '+b.watch:' · '+b.last):'')+
+      (b?.director?' · last study '+b.director.choice+' ('+b.director.reason+')':'');
   })];
 }
 module.exports={read,lines};
